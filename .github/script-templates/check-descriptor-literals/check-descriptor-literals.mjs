@@ -151,8 +151,12 @@ function declared(checker, declaration, seen) {
 
 /** The key a destructuring element reads, when it is written out. */
 function keyOf(element) {
-  let key = element.propertyName ?? element.name
-  if (ts.isComputedPropertyName(key)) key = key.expression
+  if (element.dotDotDotToken !== undefined) return undefined
+  const key = element.propertyName ?? element.name
+  if (ts.isComputedPropertyName(key)) {
+    // Only a string written in the brackets names the key; an identifier there is a variable.
+    return ts.isStringLiteralLike(key.expression) ? key.expression.text : undefined
+  }
   return ts.isIdentifier(key) || ts.isStringLiteralLike(key) ? key.text : undefined
 }
 

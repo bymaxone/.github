@@ -124,6 +124,11 @@ describe('check-descriptor-literals: sites it counts', () => {
       'a nested destructuring of globalThis',
       'const {\n  Object: { defineProperty: d }\n} = globalThis\nd(t, 1, {})'
     ],
+    ['a template computed key', 'const { [`defineProperty`]: d } = Object\nd(t, 1, {})'],
+    [
+      'a variable key that names another method',
+      "const freeze = 'entries'\nconst { [freeze]: wrap } = Object\nObject.defineProperty(t, 1, wrap({ __proto__: null }))"
+    ],
     ['the built-in invoked through call', 'Object.defineProperty.call(Object, t, 1, {})']
   ])('counts %s', (_label, text) => {
     expect(sitesIn(text)).toBe(1)
@@ -210,6 +215,14 @@ describe('check-descriptor-literals: sites it accepts', () => {
     [
       'a local object of that name',
       'const Reflect = { defineProperty: f }\nReflect.defineProperty(t, 1, {})'
+    ],
+    [
+      'a variable key spelled like a sink',
+      "const defineProperty = 'keys'\nconst { [defineProperty]: k } = Object\nk(a, b, {})"
+    ],
+    [
+      'a rest element spelled like a sink',
+      'const { ...defineProperty } = Object\ndefineProperty(t, 1, {})'
     ]
   ])('accepts %s', (_label, text) => {
     expect(sitesIn(text)).toBe(0)
