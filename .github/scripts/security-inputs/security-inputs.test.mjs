@@ -1,4 +1,4 @@
-// Guards two opt-in inputs: `dependency-review` of security.yml and `allow-private` of codeql.yml.
+// Guards three inputs: `dependency-review` of security.yml, and `allow-private` and `harden-runner` of codeql.yml.
 // Layer: CI tooling. The workflows are parsed by Ruby's Psych, as the other guards do, and the
 // visibility step of codeql.yml is run against a fake `gh`, so these tests need `ruby` and `bash`.
 import assert from 'node:assert/strict';
@@ -16,15 +16,34 @@ const inputsOf = (doc) => (doc.on ?? doc.true).workflow_call.inputs;
 const security = load('security.yml');
 const codeql = load('codeql.yml');
 
-test('dependency-review is a boolean that defaults to on and gates only its own job', () => {
+test('dependency-review is a boolean that defaults to on and is read only by its own job', () => {
   const input = inputsOf(security)['dependency-review'];
   assert.equal(input.type, 'boolean');
   assert.equal(input.default, true);
-  assert.equal(security.jobs['dependency-review'].if, "github.event_name == 'pull_request' && inputs['dependency-review']");
+  // A public repository runs the job whatever the input says, so only a private one can turn it off.
+  assert.equal(security.jobs['dependency-review'].if, "github.event_name == 'pull_request' && (inputs['dependency-review'] || !github.event.repository.private)");
   // The other jobs must not read it: turning the review off cannot turn a scan off.
   for (const [name, job] of Object.entries(security.jobs)) {
     if (name !== 'dependency-review') assert.doesNotMatch(String(job.if ?? ''), /dependency-review/, name);
   }
+});
+
+test('dependency-review: false fails the job before anything else on a public repository', () => {
+  const [first] = security.jobs['dependency-review'].steps;
+  // The job runs with the input off only on a public repository, so the input alone decides the step.
+  assert.equal(first.if, "${{ !inputs['dependency-review'] }}");
+  const r = spawnSync('bash', ['-c', first.run], { encoding: 'utf8' });
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /^::error title=security::dependency-review: false /);
+});
+
+test('codeql runs harden-runner unless the caller turns it off', () => {
+  const input = inputsOf(codeql)['harden-runner'];
+  assert.equal(input.type, 'boolean');
+  assert.equal(input.default, true);
+  const [first] = codeql.jobs.analyze.steps;
+  assert.match(first.uses, /^step-security\/harden-runner@[0-9a-f]{40}$/);
+  assert.equal(first.if, "${{ inputs['harden-runner'] }}");
 });
 
 test('allow-private is a boolean that defaults to off and is read only by the visibility step', () => {
