@@ -77,10 +77,10 @@ scripts, with `--base origin/<default branch>` on pull requests, and the test wi
 Fails when a step that uses `trufflesecurity/trufflehog` does not set `with.version` to the release named in the
 `# vX.Y.Z` comment of its pin. The action runs the scanner image tagged by that input, which defaults to `latest`, so
 the commit pin alone does not fix the binary, and a Dependabot SHA bump moves the comment and leaves the input as it
-was. It reads `.github/workflows/*.yml` and every `action.yml` under `.github/actions`; a step it cannot read, and a
-repository with no such step, fail. Wire it as `"check:trufflehog-version": "node scripts/check-trufflehog-version.mjs"`,
-run it in the CI job that runs the other `check:*` scripts, and run its test with
-`node --test scripts/check-trufflehog-version.test.mjs`. Only a library that uses the action takes it.
+was. The script and its test hold which files and step shapes it reads; a repository with no such step fails. Wire it
+as `"check:trufflehog-version": "node scripts/check-trufflehog-version.mjs"`, run it in the CI job that runs the other
+`check:*` scripts, and run its test with `node --test scripts/check-trufflehog-version.test.mjs`. Only
+a library that uses the action takes it.
 
 ## commitlint-no-ai-attribution
 
