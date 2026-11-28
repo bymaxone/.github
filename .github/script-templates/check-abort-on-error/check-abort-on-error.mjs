@@ -7,9 +7,10 @@
  * instead of rejecting the call (measured on `create` and `createApplicationContext` of @nestjs/core 11.2.11). A
  * test runner then loses its worker rather than failing the test.
  *
- * The check reads the syntax tree and accepts only what the source shows: the call's last argument, after the
- * module, is an object literal whose `abortOnError` is the literal `false`, with no spread or computed key after
- * it. Options held in a variable are written `{ ...options, abortOnError: false }`.
+ * The check reads the syntax tree and accepts only what the source shows: the options argument is an object literal
+ * whose `abortOnError` is the literal `false`, with no spread or computed key after it. That argument is the second,
+ * or the third of `create` after an HTTP adapter, the only places Nest reads it from. Options held in a variable are
+ * written `{ ...options, abortOnError: false }`.
  *
  * Read: tracked `*.spec.ts`, `*.test.ts` and `*-spec.ts` files (and `.tsx`) under `src/` or `test/`; the
  * `create`, `createApplicationContext` and `createMicroservice` calls on `NestFactory`, or on the name an import
@@ -41,12 +42,28 @@ function unwrap(node) {
   return wrapper ? unwrap(node.expression) : node
 }
 
+/** The local name a node gives to `NestFactory` under another one, or null. */
+function aliasOf(node) {
+  if (ts.isImportSpecifier(node) || ts.isBindingElement(node)) {
+    return node.propertyName?.text === 'NestFactory' ? node.name.text : null
+  }
+  // A destructuring assignment, `({ NestFactory: Factory } = core)`, parses as an object literal.
+  const assigns =
+    ts.isBinaryExpression(node) &&
+    node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+    ts.isObjectLiteralExpression(node.left)
+  if (!assigns) return null
+  const entry = node.left.properties.find((property) => property.name?.text === 'NestFactory')
+  const target = entry && ts.isPropertyAssignment(entry) ? entry.initializer : null
+  return target && ts.isIdentifier(target) ? target.text : null
+}
+
 /** The names a file gives to `NestFactory`: its own, and every import or destructuring alias of it. */
 function factoryNames(file) {
   const names = new Set(['NestFactory'])
   const visit = (node) => {
-    const aliased = ts.isImportSpecifier(node) || ts.isBindingElement(node)
-    if (aliased && node.propertyName?.text === 'NestFactory') names.add(node.name.text)
+    const alias = aliasOf(node)
+    if (alias !== null) names.add(alias)
     ts.forEachChild(node, visit)
   }
   visit(file)
@@ -90,10 +107,22 @@ function turnsAbortOff(literal) {
   return off
 }
 
+/** Whether the source leaves it possible that an argument is an HTTP adapter. */
+function mayBeAdapter(argument) {
+  const value = unwrap(argument)
+  return !(
+    ts.isObjectLiteralExpression(value) ||
+    value.kind === ts.SyntaxKind.NullKeyword ||
+    (ts.isIdentifier(value) && value.text === 'undefined')
+  )
+}
+
 /** Whether a boot call shows, in its own text, that a failed initialisation rejects. */
-function rejectsOnFailure(call) {
+function rejectsOnFailure(call, method) {
   const args = call.arguments
-  if (args.length < 2 || args.some((argument) => ts.isSpreadElement(argument))) return false
+  if (args.some((argument) => ts.isSpreadElement(argument))) return false
+  const afterAdapter = method === 'create' && args.length === 3 && mayBeAdapter(args[1])
+  if (args.length !== 2 && !afterAdapter) return false
   const options = unwrap(args[args.length - 1])
   return ts.isObjectLiteralExpression(options) && turnsAbortOff(options)
 }
@@ -115,7 +144,7 @@ export function checkText(path, text) {
     const method = ts.isCallExpression(node) ? bootMethod(node, names) : null
     if (method !== null) {
       boots += 1
-      if (!rejectsOnFailure(node)) {
+      if (!rejectsOnFailure(node, method)) {
         const { line } = file.getLineAndCharacterOfPosition(node.getStart(file))
         problems.push({ line: line + 1, method })
       }

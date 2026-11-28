@@ -76,6 +76,18 @@ describe('a call that does not show it', () => {
     'a spread among the arguments': 'NestFactory.create(...args, { abortOnError: false })',
     'the option on the adapter, not the options':
       'NestFactory.create(App, { abortOnError: false }, options)',
+    'a destructuring assignment alias':
+      "let Factory\n;({ NestFactory: Factory } = await import('@nestjs/core'))\nFactory.create(App)",
+    'a third argument without an adapter':
+      'NestFactory.create(App, undefined, { abortOnError: false })',
+    'a third argument after a null': 'NestFactory.create(App, null, { abortOnError: false })',
+    'a third argument after an object literal':
+      'NestFactory.create(App, { logger: false }, { abortOnError: false })',
+    'a fourth argument': 'NestFactory.create(App, adapter, options, { abortOnError: false })',
+    'a third argument of an application context':
+      'NestFactory.createApplicationContext(App, options, { abortOnError: false })',
+    'a third argument of a microservice':
+      'NestFactory.createMicroservice(App, options, { abortOnError: false })',
     'an import alias': "import { NestFactory as Factory } from '@nestjs/core'\nFactory.create(App)",
     'a destructuring alias':
       "const { NestFactory: Factory } = await import('@nestjs/core')\nFactory.create(App)",
@@ -100,6 +112,8 @@ describe('text that is not a boot', () => {
     'another factory': 'ClientProxyFactory.create(options)',
     'another method': 'NestFactory.preview(App)',
     'a testing module': 'moduleRef.createNestApplication()',
+    'a name held under a NestFactory key':
+      'const fake = { NestFactory: Fake }\nFake.create(App)\nholder.value = { NestFactory: Fake }',
     'a type reference': 'type C = Parameters<typeof core.NestFactory.create>'
   }
   for (const [name, text] of Object.entries(ignored)) {
