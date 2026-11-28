@@ -32,6 +32,15 @@ test('the pull-request test step runs one glob over every script directory, not 
   assert.equal(testStepCommand(), `node --test '${STEP_GLOB}'`);
 });
 
+test('a pull-request job runs the root fixture suite', () => {
+  const guards = readFileSync(join(ROOT, '.github/workflows/repo-guards.yml'), 'utf8');
+  assert.match(guards, /^on:\n  pull_request:\n/m);
+  const job = guards.split(/^  (?=[a-z][a-z0-9-]*:$)/m).find((block) => block.startsWith('fixture-suite:'));
+  assert.ok(job, 'the job exists');
+  assert.match(job, /^        run: pnpm test$/m);
+  assert.doesNotMatch(job, /^ +(?:if|continue-on-error):/m);
+});
+
 test('every test file of the repository is a direct child of a script directory, so the glob reaches it', () => {
   const outside = filesBelow('.github')
     .filter((path) => path.endsWith('.test.mjs'))
