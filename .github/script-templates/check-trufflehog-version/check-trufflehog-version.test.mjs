@@ -50,7 +50,8 @@ describe('a step that agrees', () => {
     ),
     '`uses` on the dash line': job(`      - ${PIN}`, '        with:', '          version: 3.100.1'),
     '`with` before `uses`': job('      - with:', '          version: 3.100.1', `        ${PIN}`),
-    'comments at any indentation': step('# outdented', '        with:', '              # deeper', '          version: 3.100.1')
+    'comments at any indentation': step('# outdented', '        with:', '              # deeper', '          version: 3.100.1'),
+    'the action name in another case': job(`      - uses: TruffleSecurity/TruffleHog@${SHA} # v3.100.1`, '        with:', '          version: 3.100.1')
   }
   for (const [name, text] of Object.entries(agreeing)) {
     it(name, () => assert.deepEqual(checkText(text), { steps: 1, problems: [] }))
@@ -94,6 +95,19 @@ describe('a step that fails', () => {
     const text = job(`      - ${PIN}`, `      - uses: 'TruffleSecurity/TruffleHog@${SHA}' # v3.100.1`)
     assert.deepEqual(checkText(text).problems.map((problem) => problem.line), [4, 5])
   })
+
+  const otherForms = {
+    'a flow mapping step': `      - { uses: trufflesecurity/trufflehog@${SHA}, with: { version: 3.100.0 } }`,
+    'a value on the line after `uses`': `      - uses: >-\n          trufflesecurity/trufflehog@${SHA}`,
+    'a quoted key': `      - "uses": trufflesecurity/trufflehog@${SHA} # v3.100.1`
+  }
+  for (const [name, line] of Object.entries(otherForms)) {
+    it(`fails on ${name}, even beside a step that agrees`, () => {
+      const text = `${step('        with:', '          version: 3.100.1')}${line}\n`
+      assert.equal(checkText(text).steps, 2)
+      assert.match(messages(text).join(), /a form this check cannot read/)
+    })
+  }
 
   it('ignores a commented-out step', () => {
     assert.equal(checkText(job(`      # - ${PIN}`)).steps, 0)

@@ -6,9 +6,9 @@
  *
  *   node scripts/check-trufflehog-version.mjs [<repository root>]
  *
- * It reads `.github/workflows/*.yml` and every `action.yml` under `.github/actions`. A step passes only when its
- * `uses:` line ends in `# vX.Y.Z` and its `with:` block holds `version: X.Y.Z`. A form it cannot read fails, and so
- * does a tree with no such step. Exit status: 0 every step agrees, 1 otherwise.
+ * It reads the YAML files in `.github/workflows` and the action manifests under `.github/actions`. A step passes only
+ * when its `uses:` line ends in `# vX.Y.Z` and its `with:` block holds `version: X.Y.Z`. The action named on a line it
+ * cannot read as a step fails, and so does a tree with no such step. Exit status: 0 every step agrees, 1 otherwise.
  * @layer scripts
  */
 
@@ -16,7 +16,10 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const USES = /^( *)(- +)?uses: *["']?trufflesecurity\/trufflehog@/i
+const USES = /^ *(- +)?uses: *["']?trufflesecurity\/trufflehog@/i
+
+/** The action named anywhere on a line, such as inside a flow mapping or on the line after `uses:`. */
+const ACTION = /trufflesecurity\/trufflehog@/i
 
 const indentOf = (line) => line.length - line.trimStart().length
 
@@ -55,9 +58,13 @@ export function checkText(text) {
   const problems = []
   let steps = 0
   lines.forEach((line, at) => {
-    if (!USES.test(line)) return
+    if (!isContent(line) || !ACTION.test(line)) return
     steps += 1
     const report = (message) => problems.push({ line: at + 1, message })
+    if (!USES.test(line)) {
+      report('the action is named in a form this check cannot read: write the step with `uses:` on its own line.')
+      return
+    }
     const pinned = /# *v(\d+\.\d+\.\d+) *$/.exec(line)?.[1]
     if (!pinned) {
       report('the `uses:` line does not end in `# vX.Y.Z`, so the pinned release cannot be read.')
