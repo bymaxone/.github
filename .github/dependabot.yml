@@ -1,6 +1,7 @@
 # Version and security updates for the two npm manifests in this repository: the test fixture the
 # mutation-full self-test runs on, and the Jest toolchain the template specs run on (see README).
-# Their lockfiles are what Dependabot reads.
+# Their lockfiles are what Dependabot reads. The toolchain sits outside `.github/` because the update
+# run for it there ended with its pull request refused (HTTP 400); dependabot-core#15721 reports the same.
 #
 # The `github-actions` ecosystem is deliberately absent. The actions in these workflows are pinned
 # to commits and moved on purpose, with the allow-list and the pinning guard watching them, and a
@@ -10,7 +11,7 @@ updates:
   - package-ecosystem: npm
     directories:
       - /
-      - /.github/template-specs
+      - /template-specs
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
