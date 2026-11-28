@@ -571,7 +571,7 @@ must be explicit.)
 | `harden-runner` | `true` | run `step-security/harden-runner` in egress-audit mode first |
 | `allow-private` | `false` | also analyse a private or internal repository; set it only where the repository has GitHub Code Security, since the SARIF upload is refused without it |
 
-On the `actions` leg the workflow adds `bymaxone` to the trusted owners of `actions/unpinned-tag`, so a caller's `@v1` reference to these reusables is not reported. Tag references to other owners still are; [`codeql-selftest.yml`](.github/workflows/codeql-selftest.yml) proves both on a real analysis.
+On the `actions` leg the workflow adds `bymaxone` to the trusted owners of `actions/unpinned-tag`, so a caller's `@v1` reference to these reusables is not reported. [`codeql-selftest.yml`](.github/workflows/codeql-selftest.yml) proves it on a real analysis, with a third-party tag reference that is still reported.
 
 ### CodeQL: default setup vs. a version-controlled `codeql.yml`
 
