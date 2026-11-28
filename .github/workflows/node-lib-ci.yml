@@ -331,12 +331,14 @@ jobs:
       - run: ${{ inputs.build-command }}
 
   # The lockfile holds one version of each peer, while a consumer installs whatever the
-  # declared range allows. Opt-in, and not a check to require in a ruleset: it can turn red
-  # on a day nothing in the repository changed.
+  # declared range allows. It can turn red on a day nothing in the repository changed, and an
+  # upstream release must not block unrelated merges: `continue-on-error` keeps the caller's
+  # job from failing with it.
   peer-latest:
     name: Latest peers in range
     needs: install
     if: inputs.peer-latest != ''
+    continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -370,17 +372,16 @@ jobs:
           const peers = manifest.peerDependencies ?? {}
 
           // The lockfile records the overrides in force, wherever they were declared. A key is
-          // `name`, `name@range` or `parent>name`.
+          // `name`, `name@range` or `parent>name`; the last one sets only that parent's dependency.
           const overridden = new Set()
           let inOverrides = false
           for (const line of readFileSync('pnpm-lock.yaml', 'utf8').split('\n')) {
             if (/^\S/.test(line)) inOverrides = line.trimEnd() === 'overrides:'
             else if (inOverrides) {
               const key = /^ {2}('[^']+'|[^\s'][^:]*):/.exec(line)?.[1].replaceAll("'", '')
-              if (!key) continue
-              const selector = key.split(/(?<=[^ |@])>/).pop()
-              const at = selector.lastIndexOf('@')
-              overridden.add(at > 0 ? selector.slice(0, at) : selector)
+              if (!key || /[^ |@]>/.test(key)) continue
+              const at = key.indexOf('@', 1)
+              overridden.add(at > 0 ? key.slice(0, at) : key)
             }
           }
 

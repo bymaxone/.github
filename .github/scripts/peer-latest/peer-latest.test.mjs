@@ -68,6 +68,8 @@ for (const [name, version] of Object.entries(${JSON.stringify(newest)}))
 
 test('the job is off unless the input names something, and reads it only from the environment', () => {
   assert.equal(job.if, "inputs.peer-latest != ''");
+  // An upstream release must not fail the caller's job, and with it every merge.
+  assert.equal(job['continue-on-error'], true);
   assert.equal(step.env.PEER_LATEST, '${{ inputs.peer-latest }}');
   assert.doesNotMatch(step.run, /\$\{\{/);
 });
@@ -105,8 +107,8 @@ test('a peer set by a pnpm override fails with the reason, in every spelling of 
   for (const [name, line] of [
     ['bullmq', 'bullmq: 6.7.10'],
     ['bullmq', "bullmq@6: '^6.7.0'"],
-    ['bullmq', 'some-parent>bullmq: 6.7.10'],
-    ['bullmq', "'some-parent@>=2>bullmq@<7': 6.7.10"],
+    ['bullmq', "'bullmq@>=6': 6.7.10"],
+    ['bullmq', "'bullmq@<6 || >7': 6.7.10"],
     ['@nestjs/common', "'@nestjs/common': 11.0.0"],
     ['@nestjs/common', "'@nestjs/common@11': 11.0.0"],
   ]) {
@@ -117,9 +119,15 @@ test('a peer set by a pnpm override fails with the reason, in every spelling of 
   }
 });
 
-test('an override of another package does not block a peer', (t) => {
+test('an override that does not set the peer itself does not block it', (t) => {
   const result = run(t, 'bullmq', {
-    overrides: ['bullmq-otel: 2.0.1', 'bullmq>ioredis: 5.1.0'],
+    overrides: [
+      'bullmq-otel: 2.0.1',
+      'bullmq>ioredis: 5.1.0',
+      'some-parent>bullmq: 6.7.10',
+      "'some-parent@>=2>bullmq@<7': 6.7.10",
+      "'@scope/parent>bullmq': 6.7.10",
+    ],
     installed: { bullmq: '6.0.0' },
   });
   assert.equal(result.status, 0, result.out);
