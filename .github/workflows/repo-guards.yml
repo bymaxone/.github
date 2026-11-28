@@ -314,13 +314,33 @@ jobs:
         with:
           node-version: 24
           # The root package.json names pnpm, and setup-node would then try to cache through it
-          # and fail on the missing binary. This job installs nothing, so there is nothing to cache.
+          # and fail on the missing binary. This job runs no package manager, so there is nothing to cache.
           package-manager-cache: false
 
-      # Built-ins only, so no install. It also holds the check that the two copies of the
-      # "decide whether anything moved the score" step in mutation-full.yml are identical, and the
-      # fixtures of the release-template family check, and the link-gate probe, whose isolation test runs
-      # `unshare` and `setpriv` through the runner's passwordless sudo.
+      # The check-test-comments template reads the TypeScript syntax tree, so its test needs the package.
+      # TypeScript has no dependencies: one tarball at an exact version, checked against the sha512 the
+      # registry publishes for it, unpacked where Node's resolution finds it. No package script runs.
+      - name: Fetch TypeScript for the template tests
+        env:
+          TYPESCRIPT_VERSION: 5.9.3
+          TYPESCRIPT_SHA512: jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==
+        run: |
+          set -euo pipefail
+          tarball="$RUNNER_TEMP/typescript.tgz"
+          curl --fail --silent --show-error --location --proto '=https' --retry 3 --output "$tarball" \
+            "https://registry.npmjs.org/typescript/-/typescript-${TYPESCRIPT_VERSION}.tgz"
+          actual=$(openssl dgst -sha512 -binary "$tarball" | openssl base64 -A)
+          if [ "$actual" != "$TYPESCRIPT_SHA512" ]; then
+            echo "::error title=typescript::the downloaded tarball does not match the pinned sha512"
+            exit 1
+          fi
+          mkdir -p node_modules/typescript
+          tar -xzf "$tarball" -C node_modules/typescript --strip-components=1
+
+      # The scripts use built-ins, plus the package fetched above. The step also holds the check that the
+      # two copies of the "decide whether anything moved the score" step in mutation-full.yml are
+      # identical, and the fixtures of the release-template family check, and the link-gate probe, whose
+      # isolation test runs `unshare` and `setpriv` through the runner's passwordless sudo.
       - name: Run the tests
         run: node --test '.github/scripts/*/*.test.mjs'
 
