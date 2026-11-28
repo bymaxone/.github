@@ -148,6 +148,12 @@ jobs:
     uses: bymaxone/.github/.github/workflows/security.yml@v1
 ```
 
+The [starter](.github/workflow-templates/node-ci.yml) also adds a `ci-pass` job, reported as `CI passed`.
+Require that one check in the branch ruleset: it fails unless `ci` succeeded and `security` succeeded or
+was skipped, while GitHub reports a skipped job as
+["Success"](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-jobs-with-conditions).
+It adds one short job to every run.
+
 Then copy [`.github/workflow-templates/dependabot.yml`](.github/workflow-templates/dependabot.yml)
 to your repo's `.github/dependabot.yml`.
 
