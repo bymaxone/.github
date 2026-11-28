@@ -31,7 +31,14 @@ function run(
   if (overrides.length) lock.push('overrides:', ...overrides.map((line) => `  ${line}`), '');
   lock.push('importers:', '', '  .:', '    devDependencies:', '      ioredis:', '        version: 5.1.0', '');
   put('pnpm-lock.yaml', lock.join('\n'));
-  put('package.json', JSON.stringify({ peerDependencies: PEERS, dependencies: { ioredis: '5.1.0' } }));
+  put(
+    'package.json',
+    JSON.stringify({
+      peerDependencies: PEERS,
+      devDependencies: { ioredis: '5.1.0' },
+      dependencies: { '@nestjs/common': '11.0.0' },
+    }),
+  );
   for (const [name, version] of Object.entries(installed))
     put(`node_modules/${name}/package.json`, JSON.stringify({ version }));
   put(
