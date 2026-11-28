@@ -19,8 +19,8 @@ const SCRIPT = fileURLToPath(new URL('./check-suppressions-baseline.mjs', import
 function baseline(counts) {
   return JSON.stringify(
     Object.fromEntries(
-      Object.entries(counts).map(([file, count]) => [file, { 'max-lines-per-function': { count } }]),
-    ),
+      Object.entries(counts).map(([file, count]) => [file, { 'max-lines-per-function': { count } }])
+    )
   )
 }
 
@@ -53,7 +53,7 @@ describe('growthOf', () => {
     assert.equal(problems.length, 1)
     assert.match(
       problems[0],
-      /a\.ts: 3 `max-lines-per-function` suppression\(s\), the base revision has 2/,
+      /a\.ts: 3 `max-lines-per-function` suppression\(s\), the base revision has 2/
     )
   })
 
@@ -95,7 +95,7 @@ describe('a file or rule name that holds a tab', () => {
       git('commit', '-q', '-m', 'base')
       writeFileSync(join(root, 'eslint-suppressions.json'), newText)
       const result = spawnSync('node', [SCRIPT, '--root', root, '--base', 'HEAD'], {
-        encoding: 'utf8',
+        encoding: 'utf8'
       })
       assert.equal(result.status, 1)
     } finally {

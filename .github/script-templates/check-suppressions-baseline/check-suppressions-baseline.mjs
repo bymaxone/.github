@@ -66,7 +66,7 @@ export function growthOf(current, base) {
     if (count > before) {
       const [file, rule] = JSON.parse(key)
       problems.push(
-        `${file}: ${String(count)} \`${rule}\` suppression(s), the base revision has ${String(before)}. Fix the violation instead of suppressing it.`,
+        `${file}: ${String(count)} \`${rule}\` suppression(s), the base revision has ${String(before)}. Fix the violation instead of suppressing it.`
       )
     }
   }
@@ -84,7 +84,7 @@ function baselineAt(root, ref) {
   try {
     execFileSync('git', ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], {
       cwd: root,
-      stdio: 'ignore',
+      stdio: 'ignore'
     })
   } catch {
     throw new Error(`${ref}: not a revision in this repository`)
