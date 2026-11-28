@@ -192,7 +192,7 @@ Every pair of an `entry: { ... }` object in `tsup.config.ts` counts, with a quot
 
 Every spec a template carries runs in this repository under Jest, in a layout built from its `template.json`
 (`../scripts/template-specs/run.mjs`). If a spec reads a file the adopter owns, add that
-file under `../template-specs/fixtures/<template>/` at its repository path; a fixture cannot replace a template file.
+file under `../../template-specs/fixtures/<template>/` at its repository path; a fixture cannot replace a template file.
 
 ## Exempt entries
 

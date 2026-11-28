@@ -358,7 +358,7 @@ jobs:
       # The version is the toolchain's own `packageManager`, not the one of the root mutation fixture.
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
         with:
-          package_json_file: .github/template-specs/package.json
+          package_json_file: template-specs/package.json
 
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
@@ -368,11 +368,36 @@ jobs:
           package-manager-cache: false
 
       - name: Install the Jest toolchain
-        working-directory: .github/template-specs
+        working-directory: template-specs
         run: pnpm install --frozen-lockfile
 
       - name: Run the template specs
         run: node .github/scripts/template-specs/run.mjs
+
+  fixture-suite:
+    name: Root fixture suite passes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      # The version is the root `packageManager`, the mutation fixture's.
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Install the fixture dependencies
+        run: pnpm install --frozen-lockfile
+
+      # `fixture/test/workspace.spec.js` lists the repository's top-level entries. The mutation self-test
+      # runs it only after a merge, so an entry missing from that list would be found on main.
+      - name: Run the fixture suite
+        run: pnpm test
 
   semgrep-rules:
     name: Vendored Semgrep rules pass their tests

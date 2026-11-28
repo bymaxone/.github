@@ -4,7 +4,7 @@
  * A template ships its spec to the libraries, which run it under Jest. This repository publishes the file, so a
  * spec that cannot pass is found here only if it runs here. Templates are discovered from their `template.json`.
  * What a spec expects the adopter to own (a baseline, a data file, a build
- * configuration) comes from `.github/template-specs/fixtures/<template>/`, overlaid on the materialised layout.
+ * configuration) comes from `template-specs/fixtures/<template>/`, overlaid on the materialised layout.
  *
  * Usage: node .github/scripts/template-specs/run.mjs [--templates <dir>] [--fixtures <dir>] [--modules <dir>]
  */
@@ -178,8 +178,8 @@ function option(name, fallback) {
 function main() {
   const problems = run({
     templatesDir: option('--templates', join(ROOT, '.github/script-templates')),
-    fixturesDir: option('--fixtures', join(ROOT, '.github/template-specs/fixtures')),
-    modulesDir: option('--modules', join(ROOT, '.github/template-specs/node_modules'))
+    fixturesDir: option('--fixtures', join(ROOT, 'template-specs/fixtures')),
+    modulesDir: option('--modules', join(ROOT, 'template-specs/node_modules'))
   })
   for (const problem of problems) console.log(`::error title=template-specs::${problem}`)
   process.exit(problems.length === 0 ? 0 : 1)
