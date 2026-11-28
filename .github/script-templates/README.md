@@ -204,6 +204,10 @@ Every spec a template carries runs in this repository under Jest, in a layout bu
 (`../scripts/template-specs/run.mjs`). If a spec reads a file the adopter owns, add that
 file under `../../template-specs/fixtures/<template>/` at its repository path; a fixture cannot replace a template file.
 
+A template's tests, Jest or `node:test`, also run here with the variables a git hook exports pointed at another
+repository, which they must leave unchanged. A test that runs git strips every `GIT_` variable first; under Jest
+it passes the stripped environment to each child, since deleting from `process.env` there does not reach them.
+
 ## Exempt entries
 
 One entry per spec, `{ "file": "<spec>", "reason": "<line>" }`, in `scripts/mutation-inventory.exempt.json`. The family check

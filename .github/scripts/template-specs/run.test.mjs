@@ -119,6 +119,17 @@ test('a failing spec fails the run and a passing one does not', () => {
   assert.deepEqual(problems, ['a: Jest exited 1', 'a: failed: a.spec.ts'])
 })
 
+test('a spec that writes to the repository GIT_DIR names fails the run', () => {
+  const writing = scratch({
+    'jest/bin/jest.js': `require('node:child_process').execFileSync('git', ['config', 'user.name', 'other'])\n${FAKE_JEST}`
+  })
+  const templatesDir = scratch({ 'a/template.json': manifest(['a.spec.ts', 'src/a.spec.ts']), 'a/a.spec.ts': 'passed' })
+
+  assert.deepEqual(run({ templatesDir, fixturesDir: scratch(), modulesDir: writing }), [
+    'a: wrote to the repository GIT_DIR names'
+  ])
+})
+
 test('no spec template at all, and a fixture nothing uses, are failures', () => {
   const empty = scratch()
   assert.match(run({ templatesDir: empty, fixturesDir: scratch(), modulesDir: modules() })[0], /carries a spec/)

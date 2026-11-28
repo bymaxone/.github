@@ -6,14 +6,18 @@
 
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { growthOf, parseSuppressions } from './check-suppressions-baseline.mjs'
 
 const SCRIPT = fileURLToPath(new URL('./check-suppressions-baseline.mjs', import.meta.url))
+
+// A git hook exports GIT_DIR, GIT_INDEX_FILE and others. Left set, the fixtures' git commands would write to
+// that repository instead of the temporary one.
+for (const name of Object.keys(process.env)) if (name.startsWith('GIT_')) delete process.env[name]
 
 /** A baseline text with the given counts for one rule. */
 function baseline(counts) {
@@ -144,6 +148,33 @@ describe('the command', () => {
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
+  })
+
+  // A skipped run exits 0, so a spelling that does not run the script passes the gate.
+  it('runs when its path goes through a symlink', () => {
+    const root = repository(baseline({ 'a.ts': 2 }), baseline({ 'a.ts': 3 }))
+    try {
+      symlinkSync(dirname(SCRIPT), join(root, 'linked'), 'dir')
+      const linked = join(root, 'linked', 'check-suppressions-baseline.mjs')
+      const result = spawnSync(process.execPath, [linked, '--root', root, '--base', 'HEAD'], {
+        encoding: 'utf8'
+      })
+      assert.equal(result.status, 1)
+      assert.match(result.stderr, /the base revision has 2/)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('does not run when it is only imported', () => {
+    const importer = `await import(${JSON.stringify(new URL('./check-suppressions-baseline.mjs', import.meta.url).href)})`
+    const result = spawnSync(
+      process.execPath,
+      ['--input-type=module', '-e', importer, 'no-such-file'],
+      { cwd: tmpdir(), encoding: 'utf8' }
+    )
+    assert.equal(result.status, 0)
+    assert.equal(result.stdout + result.stderr, '')
   })
 
   it('refuses an option that has no value instead of skipping the base comparison', () => {

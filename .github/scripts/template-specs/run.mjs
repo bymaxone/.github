@@ -14,6 +14,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { victim } from '../template-git-env/victim.mjs'
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url))
 const SPEC = /\.(spec|test)\.tsx?$/
@@ -127,6 +128,8 @@ export function judge({ status, report, expected }) {
 /** Materialises one template in a temporary git repository, runs its specs and returns what went wrong. */
 function runTemplate(template, { templatesDir, fixturesDir, modulesDir }) {
   const into = realpathSync(mkdtempSync(join(tmpdir(), 'template-spec-')))
+  // The specs run with the variables a git hook exports, and must leave the repository these name alone.
+  const other = victim()
   try {
     materialise(template, { templatesDir, fixturesDir, into })
     symlinkSync(modulesDir, join(into, 'node_modules'))
@@ -139,13 +142,15 @@ function runTemplate(template, { templatesDir, fixturesDir, modulesDir }) {
     const jest = spawnSync(
       process.execPath,
       [join(into, 'node_modules/jest/bin/jest.js'), '--ci', '--runInBand', '--json', `--outputFile=${reportFile}`],
-      { cwd: into, encoding: 'utf8', timeout: 240_000, maxBuffer: 32 * 1024 * 1024 }
+      { cwd: into, env: { ...process.env, ...other.env }, encoding: 'utf8', timeout: 240_000, maxBuffer: 32 * 1024 * 1024 }
     )
     process.stdout.write(jest.stderr ?? '')
     const report = existsSync(reportFile) ? JSON.parse(readFileSync(reportFile, 'utf8')) : null
     const expected = template.specs.map((spec) => join(into, spec))
-    return judge({ status: jest.status, report, expected })
+    const written = other.changes().length > 0 ? ['wrote to the repository GIT_DIR names'] : []
+    return [...written, ...judge({ status: jest.status, report, expected })]
   } finally {
+    other.remove()
     rmSync(into, { recursive: true, force: true })
   }
 }
