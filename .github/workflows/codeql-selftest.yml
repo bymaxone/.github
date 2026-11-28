@@ -20,6 +20,10 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+    env:
+      # On a pull request the action keeps only the alerts on changed lines, and the fixture is
+      # written at run time, so it has none.
+      CODEQL_ACTION_DIFF_INFORMED_QUERIES: 'false'
     strategy:
       fail-fast: false
       matrix:

@@ -32,6 +32,11 @@ test('the self-test runs the same step and the same action revisions', () => {
   assert.deepEqual(codeqlActions(selftest), codeqlActions(reusable));
 });
 
+test('the self-test reads every alert, not only those on the lines a pull request changed', () => {
+  const workflow = parse(readFileSync(new URL('../../workflows/codeql-selftest.yml', import.meta.url), 'utf8'));
+  assert.equal(workflow.jobs['unpinned-tag'].env?.CODEQL_ACTION_DIFF_INFORMED_QUERIES, 'false');
+});
+
 test('the step writes a model pack that trusts this organization and nobody else', () => {
   const workspace = mkdtempSync(join(tmpdir(), 'trusted-owner-'));
   try {
