@@ -17,6 +17,16 @@ A script or a spec that every library copies, kept here once so that a copy that
   `scripts/mutation-inventory.exempt.json` (see the table at the end); the family check reports an unlisted
   spec with the repository's name.
 
+## check-abort-on-error
+
+Fails when a spec boots Nest through `NestFactory` without `abortOnError: false` written in the options at the call:
+with the default, a provider that throws while the application initialises ends the process instead of failing the
+test. The script and its test hold which files, calls and option shapes it reads; it has no baseline and no
+exemption, so a library takes it once its specs are clean, and a repository with no spec under `src/` or `test/`
+fails. It needs `typescript`. Wire it as `"check:abort-on-error": "node scripts/check-abort-on-error.mjs"`, run it
+in the CI job that runs the other `check:*` scripts, and run its test with
+`node --test scripts/check-abort-on-error.test.mjs`.
+
 ## check-dist-fresh
 
 Fails when `dist/` is older than the sources it was built from, so a script that measures the build (the size budget,
@@ -201,6 +211,7 @@ reads the `file` of each entry; the reason is the line below.
 
 | Template | Spec files | Reason |
 | --- | --- | --- |
+| `check-abort-on-error` | none | Its test is `scripts/check-abort-on-error.test.mjs`, not a `src/` spec, so the mutation inventory does not list it. |
 | `check-descriptor-literals` | `src/check-descriptor-literals.spec.ts` | Runs `scripts/check-descriptor-literals.mjs` as a child process and imports nothing from `src/`, so it judges no mutant. |
 | `check-dist-fresh` | none | Its test is `scripts/check-dist-fresh.test.mjs`, not a `src/` spec, so the mutation inventory does not list it. |
 | `check-double-assertions` | `src/check-double-assertions.spec.ts` | Runs `scripts/check-double-assertions.mjs` as a child process and imports nothing from `src/`, so it judges no mutant. |
