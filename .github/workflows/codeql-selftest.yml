@@ -1,0 +1,116 @@
+# Proves, on a real analysis, what the trusted-owner model pack of `codeql.yml` does: a tag
+# reference to this organization is no longer reported by `actions/unpinned-tag`, and a tag
+# reference to anyone else still is. The leg without the pack is the control. Nothing is uploaded.
+name: codeql-selftest
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/codeql.yml
+      - .github/workflows/codeql-selftest.yml
+
+permissions:
+  contents: read
+
+jobs:
+  unpinned-tag:
+    name: Unpinned tags (trusted owner ${{ matrix.trusted }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      # Without it the action cannot ask which CodeQL version callers run and falls back to the
+      # older one it ships with, which does not look at reusable workflow references.
+      security-events: read
+    env:
+      # On a pull request the action keeps only the alerts on changed lines, and the fixture is
+      # written at run time, so it has none.
+      CODEQL_ACTION_DIFF_INFORMED_QUERIES: 'false'
+    strategy:
+      fail-fast: false
+      matrix:
+        trusted: [true, false]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Written at run time, so the repository holds no workflow with an unpinned reference.
+      - name: Write the fixture workflow
+        run: |
+          cat > .github/workflows/zz-selftest-fixture.yml <<'EOF'
+          name: fixture
+          on: workflow_dispatch
+          jobs:
+            own:
+              uses: bymaxone/.github/.github/workflows/codeql.yml@v1
+            other:
+              runs-on: ubuntu-latest
+              steps:
+                - uses: example-vendor/example-action@v1
+                - uses: bymaxone/.github/.github/actions/setup-node-pnpm@v1
+          EOF
+
+      - name: Trust this organization's own tag references
+        if: ${{ matrix.trusted }}
+        run: |
+          pack=.github/codeql/extensions/bymaxone-trusted-owners
+          mkdir -p "$pack/models"
+          cat > "$pack/codeql-pack.yml" <<'EOF'
+          name: bymaxone/trusted-owners
+          version: 0.0.0
+          library: true
+          extensionTargets:
+            codeql/actions-all: '*'
+          dataExtensions:
+            - models/**/*.yml
+          EOF
+          cat > "$pack/models/trusted-owner.model.yml" <<'EOF'
+          extensions:
+            - addsTo:
+                pack: codeql/actions-all
+                extensible: trustedActionsOwnerDataModel
+              data:
+                - ["bymaxone"]
+          EOF
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@f205ea1c3313d32999d8d6a48b4f6530d4437b38 # v4.37.4
+        with:
+          languages: actions
+          build-mode: none
+          queries: security-extended
+
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@f205ea1c3313d32999d8d6a48b4f6530d4437b38 # v4.37.4
+        with:
+          upload: never
+          upload-database: false
+          output: ${{ runner.temp }}/sarif
+
+      - name: Check which references were reported
+        env:
+          TRUSTED: ${{ matrix.trusted }}
+          SARIF: ${{ runner.temp }}/sarif/actions.sarif
+        run: |
+          set -euo pipefail
+          reported=$(jq -r '.runs[].results[]
+            | select(.ruleId == "actions/unpinned-tag")
+            | select(.locations[0].physicalLocation.artifactLocation.uri == ".github/workflows/zz-selftest-fixture.yml")
+            | .message.text' "$SARIF")
+          printf 'reported on the fixture:\n%s\n' "$reported"
+          if ! grep -qF "'example-vendor/example-action'" <<<"$reported"; then
+            echo "::error::the third-party tag reference was not reported"
+            exit 1
+          fi
+          # A reusable workflow reference and a step reference are reported separately, and both must
+          # follow the pack.
+          for reference in .github/workflows/codeql.yml .github/actions/setup-node-pnpm; do
+            own=false
+            if grep -qF "'bymaxone/.github/$reference'" <<<"$reported"; then own=true; fi
+            if [ "$own" = "$TRUSTED" ]; then
+              echo "::error::trusted owner is $TRUSTED and the reference to $reference reported is $own"
+              exit 1
+            fi
+          done
