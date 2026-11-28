@@ -74,6 +74,7 @@ afterAll(() => {
 })
 
 describe('check-double-assertions', () => {
+  /** A clean tree must pass, otherwise the gate blocks every change. */
   it('passes when no file holds a double assertion', () => {
     const result = run(repo({ 'src/a.ts': 'export const a = 1\n', 'test/b.ts': 'export {}\n' }))
 
@@ -81,6 +82,7 @@ describe('check-double-assertions', () => {
     expect(result.output).toContain('No tracked source or test file')
   })
 
+  /** Library code, tests and TSX are all in scope; skipping one would leave room for new sites. */
   it.each(['src/a.ts', 'test/a.ts', 'src/view.tsx'])('fails a new site in %s', (path) => {
     const result = run(repo({ [path]: SITE }))
 
@@ -88,6 +90,10 @@ describe('check-double-assertions', () => {
     expect(result.output).toContain(`${path} has 1 \`as unknown as\` site(s)`)
   })
 
+  /**
+   * Formatting must not hide a site, and two on one line count twice,
+   * which is why the tree is parsed instead of the lines being searched.
+   */
   it('counts a site that is parenthesized, split over lines, or nested in a call', () => {
     const text = [
       'const a = (value as unknown) as string',
@@ -101,6 +107,10 @@ describe('check-double-assertions', () => {
     expect(result.output).toContain('src/a.ts has 4 `as unknown as` site(s)')
   })
 
+  /**
+   * Text that only mentions the pattern, a single assertion and out-of-scope files are not sites;
+   * flagging them would block harmless changes.
+   */
   it('does not count a mention in a string or a comment, a single assertion, or a file out of scope', () => {
     const files = {
       'src/a.ts':
@@ -111,12 +121,14 @@ describe('check-double-assertions', () => {
     expect(run(repo(files)).status).toBe(0)
   })
 
+  /** Recorded debt is tolerated, so the gate can be adopted without fixing everything first. */
   it('passes a baselined file at its recorded count', () => {
     const result = run(repo({ 'src/a.ts': SITE }, { files: { 'src/a.ts': 1 } }))
 
     expect(result.status).toBe(0)
   })
 
+  /** An entry allows only its recorded number, not any number of sites in that file. */
   it('fails a baselined file that gained a site', () => {
     const result = run(repo({ 'src/a.ts': SITE + SITE }, { files: { 'src/a.ts': 1 } }))
 
@@ -126,6 +138,7 @@ describe('check-double-assertions', () => {
     )
   })
 
+  /** A count left too high would let the removed site come back unnoticed. */
   it('fails until the entry of a file that lost a site is lowered', () => {
     const result = run(repo({ 'src/a.ts': SITE }, { files: { 'src/a.ts': 2 } }))
 
@@ -133,6 +146,7 @@ describe('check-double-assertions', () => {
     expect(result.output).toContain('Lower its baseline entry from 2 to 1')
   })
 
+  /** A leftover entry for a clean file would let it regress later without failing. */
   it('fails until the entry of a file with no site left is removed', () => {
     const result = run(repo({ 'src/a.ts': 'export {}\n' }, { files: { 'src/a.ts': 1 } }))
 
@@ -140,6 +154,7 @@ describe('check-double-assertions', () => {
     expect(result.output).toContain('Remove its entry')
   })
 
+  /** A malformed count must stop the run, not be compared as if it were a real allowance. */
   it.each([0, -1, 1.5, 'x'])(
     'refuses the baseline count %j, which is not a positive integer',
     (count) => {
@@ -151,6 +166,7 @@ describe('check-double-assertions', () => {
   )
 
   describe('against a base revision', () => {
+    /** The baseline is part of the change, which must not be able to list its own new site. */
     it('refuses a baseline entry the base did not have', () => {
       const root = repo({ 'src/a.ts': SITE }, { files: {} })
       commitBase(root)
@@ -162,6 +178,7 @@ describe('check-double-assertions', () => {
       expect(result.output).toContain('the base revision does not have it')
     })
 
+    /** Raising an existing entry is the other way to admit a new site, and is refused too. */
     it('refuses a baseline entry raised above the base', () => {
       const root = repo({ 'src/a.ts': SITE + SITE }, { files: { 'src/a.ts': 1 } })
       commitBase(root)
@@ -174,6 +191,10 @@ describe('check-double-assertions', () => {
       )
     })
 
+    /**
+     * A flag with no value, for instance from an empty CI variable, must be a usage error
+     * and not a run that quietly drops the comparison.
+     */
     it('refuses an option that has no value instead of skipping the base comparison', () => {
       const root = repo({ 'src/a.ts': SITE + SITE }, { files: { 'src/a.ts': 1 } })
       commitBase(root)
@@ -187,6 +208,10 @@ describe('check-double-assertions', () => {
       }
     })
 
+    /**
+     * The base comparison must not reject an untouched entry,
+     * and a ref that does not resolve must not pass.
+     */
     it('passes an entry unchanged from the base revision, and fails on an unknown revision', () => {
       const root = repo({ 'src/a.ts': SITE }, { files: { 'src/a.ts': 1 } })
       commitBase(root)
@@ -196,6 +221,7 @@ describe('check-double-assertions', () => {
     })
   })
 
+  /** The generated baseline must be accepted by the very next check, or adoption starts red. */
   it('writes the baseline from the sites it finds', () => {
     const root = repo({ 'src/a.ts': SITE + SITE, 'test/b.ts': SITE })
 

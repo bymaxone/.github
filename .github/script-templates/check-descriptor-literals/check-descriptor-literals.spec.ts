@@ -86,6 +86,10 @@ afterAll(() => {
 })
 
 describe('check-descriptor-literals: sites it counts', () => {
+  /**
+   * Each row is a descriptor not shown to be null-prototype, or a sink taken as a value.
+   * A missed shape would ship a site that reads fields from a planted prototype.
+   */
   it.each([
     ['Object.defineProperty', SITE],
     ['Reflect.defineProperty', "Reflect.defineProperty(target, 'a', { value: 1 })"],
@@ -144,10 +148,15 @@ describe('check-descriptor-literals: sites it counts', () => {
     expect(sitesIn(text)).toBe(1)
   })
 
+  /** Counts feed the baseline, so stopping at the first site would let a file gain more unseen. */
   it('counts every site of a file', () => {
     expect(sitesIn(SITE + SITE + SITE)).toBe(3)
   })
 
+  /**
+   * Moving the captured built-in into another module must not hide the calls made through it,
+   * whichever import or re-export form reaches it.
+   */
   it.each([
     ['a namespace import', "import * as i from './i'\ni.define(t, 1, {})"],
     ['a string key on a namespace import', "import * as i from './i'\ni['define'](t, 1, {})"],
@@ -163,6 +172,10 @@ describe('check-descriptor-literals: sites it counts', () => {
     expect(run(repo(files)).output).toContain('src/a.ts has 1 descriptor')
   })
 
+  /**
+   * A dependency's declaration of `Reflect` is not a local shadow.
+   * Treating it as one would silently drop every `Reflect` site in such a project.
+   */
   it('counts a Reflect site when a dependency declares the Reflect namespace again', () => {
     const root = repo({
       'src/a.ts': "import 'meta'\nReflect.defineProperty(t, 'a', { value: 1 })\n",
@@ -179,6 +192,10 @@ describe('check-descriptor-literals: sites it counts', () => {
 })
 
 describe('check-descriptor-literals: sites it accepts', () => {
+  /**
+   * Each row is a descriptor shown to be null-prototype, or code that is no sink call at all.
+   * Counting one would fail a build over safe code.
+   */
   it.each([
     ['a __proto__: null literal', 'Object.defineProperty(t, 1, { __proto__: null, value: 1 })'],
     [
@@ -238,6 +255,10 @@ describe('check-descriptor-literals: sites it accepts', () => {
     expect(sitesIn(text)).toBe(0)
   })
 
+  /**
+   * Helpers and captured built-ins usually live in their own module, so both verdicts
+   * must follow imports: the safe caller passes and the unsafe one is reported.
+   */
   it('follows a helper and an alias through relative imports', () => {
     const files = {
       'src/intrinsics.ts':
@@ -252,6 +273,10 @@ describe('check-descriptor-literals: sites it accepts', () => {
     expect(output).not.toContain('src/good.ts')
   })
 
+  /**
+   * The gate is about shipped source only; sites in tests, declarations or tooling
+   * must not block a change.
+   */
   it('does not read specs, test directories, declaration files or files outside src', () => {
     const files = {
       'src/a.ts': 'export {}\n',
@@ -268,6 +293,7 @@ describe('check-descriptor-literals: sites it accepts', () => {
 })
 
 describe('check-descriptor-literals: the baseline', () => {
+  /** The recorded count tolerates existing sites without leaving room for another one. */
   it('passes a file at its recorded count and fails one that grew', () => {
     const listed = { files: { 'src/a.ts': 1 } }
 
@@ -277,6 +303,7 @@ describe('check-descriptor-literals: the baseline', () => {
     )
   })
 
+  /** An entry above what the file holds is spare room for a new site, so it has to be tightened. */
   it('fails until an entry is lowered or removed', () => {
     const lowered = run(repo({ 'src/a.ts': SITE }, { files: { 'src/a.ts': 2 } }))
     const removed = run(repo({ 'src/a.ts': 'export {}\n' }, { files: { 'src/a.ts': 1 } }))
@@ -285,6 +312,7 @@ describe('check-descriptor-literals: the baseline', () => {
     expect(removed.output).toContain('Remove its entry')
   })
 
+  /** A malformed count must stop the run, not be compared as if it were a real allowance. */
   it.each([0, -1, 1.5, 'x'])('refuses the count %j', (count) => {
     const result = run(repo({ 'src/a.ts': SITE }, { files: { 'src/a.ts': count } }))
 
@@ -292,6 +320,10 @@ describe('check-descriptor-literals: the baseline', () => {
     expect(result.output).toContain('must record an integer count of 1 or more')
   })
 
+  /**
+   * The baseline is part of the change, so without the base comparison
+   * a change could list or raise its own new sites.
+   */
   it('refuses a new or raised entry against the base revision', () => {
     const root = repo({ 'src/a.ts': SITE + SITE, 'src/b.ts': SITE }, { files: { 'src/a.ts': 1 } })
     commitBase(root)
@@ -304,6 +336,10 @@ describe('check-descriptor-literals: the baseline', () => {
     expect(result.output).toContain('src/b.ts is on the baseline but the base revision does not')
   })
 
+  /**
+   * In a monorepo the baseline path is relative to the package. Reading it from the repository top
+   * would find nothing and silently skip the comparison.
+   */
   it('compares with the base revision when the root is below the repository top', () => {
     const top = repo({
       'pkg/src/a.ts': SITE,
@@ -320,6 +356,7 @@ describe('check-descriptor-literals: the baseline', () => {
     expect(result.output).toContain('src/a.ts is recorded at 2 sites, above 1')
   })
 
+  /** A mistyped or missing ref must fail loudly rather than skip the base comparison. */
   it('refuses an unknown base revision and an option with no value', () => {
     const root = repo({ 'src/a.ts': 'export {}\n' })
 
@@ -327,6 +364,7 @@ describe('check-descriptor-literals: the baseline', () => {
     expect(run(root, '--base').output).toContain('--base needs a value.')
   })
 
+  /** The generated baseline must be accepted by the very next check, or adoption starts red. */
   it('writes the baseline from the sites it finds', () => {
     const root = repo({ 'src/a.ts': SITE + SITE, 'src/b.ts': SITE })
 
@@ -334,6 +372,7 @@ describe('check-descriptor-literals: the baseline', () => {
     expect(run(root).status).toBe(0)
   })
 
+  /** A wrong root or layout must not pass as clean when nothing was read. */
   it('fails when there is no source to check', () => {
     const result = run(repo({ 'lib/a.ts': SITE }))
 
