@@ -37,8 +37,10 @@ function snapshot(gitDir) {
  */
 export function victim() {
   const root = mkdtempSync(join(tmpdir(), 'git-env-victim-'))
+  // A commit starts maintenance in the background, and what that writes later would read as a change.
+  const quiet = ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0']
   const git = (...args) =>
-    execFileSync('git', args, { cwd: root, env: withoutGit(), stdio: 'ignore' })
+    execFileSync('git', [...quiet, ...args], { cwd: root, env: withoutGit(), stdio: 'ignore' })
   git('init', '--quiet')
   writeFileSync(join(root, 'kept.txt'), 'kept\n')
   git('add', '--all')
