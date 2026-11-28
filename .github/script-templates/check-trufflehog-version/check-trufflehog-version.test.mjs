@@ -128,6 +128,30 @@ describe('a step that fails', () => {
     assert.match(messages(text).join(), /has no readable `with\.version`/)
   })
 
+  const glued = {
+    'a `#` glued to a plain version': ['          version: 3.100.1#typo'],
+    'a `#` glued to a quoted version': ['          version: "3.100.1"#typo'],
+    'a version continued on a deeper line': ['          version: 3.100.1', '            -rc1'],
+    'a colon with no space after it': ['          version:3.100.1'],
+    'a `#` glued to `with:`': null
+  }
+  for (const [name, lines] of Object.entries(glued)) {
+    it(`reads no version from ${name}`, () => {
+      const text = lines ? step('        with:', ...lines) : step('        with:#x', '          version: 3.100.1')
+      assert.match(messages(text).join(), /has no readable `with\.version`/)
+    })
+  }
+
+  it('reads no pin from a `#` glued to the `uses:` value', () => {
+    const text = job(`      - ${PIN.replace(' # ', '# ')}`, '        with:', '          version: 3.100.1')
+    assert.match(messages(text).join(), /does not end in `# vX\.Y\.Z`/)
+  })
+
+  it('reads a version followed by blanks or a tabbed comment, and the keys after it', () => {
+    for (const line of ['          version: 3.100.1   ', '          version: 3.100.1\t# keep'])
+      assert.deepEqual(messages(step('        with:', line, '          extra_args: --results=verified')), [])
+  })
+
   it('ignores a commented-out step', () => {
     assert.equal(checkText(job(`      # - ${PIN}`)).steps, 0)
   })

@@ -44,14 +44,17 @@ export function stepLines(lines, at) {
 
 /** The `with.version` of a step as written, without quotes or comment; `undefined` when there is none to read. */
 export function versionInput(step, column) {
-  const withAt = step.findIndex((line) => indentOf(line) === column && /^ *with: *(#.*)?$/.test(line))
+  const withAt = step.findIndex((line) => indentOf(line) === column && /^ *with:(\s+#.*)?\s*$/.test(line))
   if (withAt === -1) return undefined
   let childIndent
-  for (const line of step.slice(withAt + 1)) {
+  for (let at = withAt + 1; at < step.length; at += 1) {
+    const line = step[at]
     if (indentOf(line) <= column) break
     childIndent ??= indentOf(line)
-    const match = indentOf(line) === childIndent && /^ *version: *(["']?)([^"'#\s]+)\1 *(#.*)?$/.exec(line)
-    if (match) return match[2]
+    const match = indentOf(line) === childIndent && /^ *version: +(["']?)([^"'#\s]+)\1(\s+#.*)?\s*$/.exec(line)
+    if (!match) continue
+    const continued = at + 1 < step.length && indentOf(step[at + 1]) > childIndent
+    return continued ? undefined : match[2]
   }
   return undefined
 }
@@ -69,7 +72,7 @@ export function checkText(text) {
       report('the action is named in a form this check cannot read: write the step with `uses:` on its own line.')
       return
     }
-    const pinned = /# *v(\d+\.\d+\.\d+) *$/.exec(line)?.[1]
+    const pinned = /\s# *v(\d+\.\d+\.\d+)\s*$/.exec(line)?.[1]
     if (!pinned) {
       report('the `uses:` line does not end in `# vX.Y.Z`, so the pinned release cannot be read.')
       return
