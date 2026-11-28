@@ -32,6 +32,43 @@ test('the pull-request test step runs one glob over every script directory, not 
   assert.equal(testStepCommand(), `node --test '${STEP_GLOB}'`);
 });
 
+/** The lines of `text` that YAML reads: no blank or comment lines, and an action's pinned commit as `@SHA`. */
+const yamlLines = (text) =>
+  text
+    .split('\n')
+    .filter((line) => !/^\s*(#|$)/.test(line))
+    .map((line) => line.replace(/@[0-9a-f]{40}( #.*)?$/, '@SHA'));
+
+// The trigger and the job are compared whole: a filter under `pull_request`, or an `if`, `continue-on-error` or
+// `needs` anywhere in the job, would each leave the suite unrun or its failure ignored.
+test('every pull request runs the root fixture suite, with no filter and no condition', () => {
+  const guards = readFileSync(join(ROOT, '.github/workflows/repo-guards.yml'), 'utf8');
+  const blocks = (pattern) => guards.split(pattern);
+  const on = blocks(/^(?=[a-z][a-z-]*:)/m).find((block) => block.startsWith('on:'));
+  assert.deepEqual(yamlLines(on), ['on:', '  pull_request:', '  push:', '    branches: [main]']);
+  const job = blocks(/^(?=  [a-z][a-z0-9-]*:$)/m).find((block) => block.startsWith('  fixture-suite:'));
+  assert.ok(job, 'the job exists');
+  assert.deepEqual(yamlLines(job), [
+    '  fixture-suite:',
+    '    name: Root fixture suite passes',
+    '    runs-on: ubuntu-24.04',
+    '    timeout-minutes: 5',
+    '    steps:',
+    '      - uses: actions/checkout@SHA',
+    '        with:',
+    '          persist-credentials: false',
+    '      - uses: pnpm/action-setup@SHA',
+    '      - uses: actions/setup-node@SHA',
+    '        with:',
+    '          node-version: 24',
+    '          package-manager-cache: false',
+    '      - name: Install the fixture dependencies',
+    '        run: pnpm install --frozen-lockfile',
+    '      - name: Run the fixture suite',
+    '        run: pnpm test',
+  ]);
+});
+
 test('every test file of the repository is a direct child of a script directory, so the glob reaches it', () => {
   const outside = filesBelow('.github')
     .filter((path) => path.endsWith('.test.mjs'))
