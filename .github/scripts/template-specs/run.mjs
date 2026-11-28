@@ -134,8 +134,10 @@ function runTemplate(template, { templatesDir, fixturesDir, modulesDir }) {
     materialise(template, { templatesDir, fixturesDir, into })
     symlinkSync(modulesDir, join(into, 'node_modules'))
     // Several scripts read `git ls-files`, so the layout has to be a repository with its files tracked.
+    // Without the git variables of whoever runs this: under a hook they would name the hook's repository.
+    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')))
     for (const args of [['init', '--quiet'], ['add', '--all']]) {
-      const git = spawnSync('git', args, { cwd: into, encoding: 'utf8' })
+      const git = spawnSync('git', args, { cwd: into, env, encoding: 'utf8' })
       if (git.status !== 0) return [`git ${args[0]} failed: ${git.stderr}`]
     }
     const reportFile = join(into, '.jest-report.json')
