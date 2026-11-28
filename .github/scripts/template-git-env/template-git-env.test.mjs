@@ -5,7 +5,8 @@
 
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { readdirSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -30,6 +31,25 @@ describe('the guard', () => {
       assert.deepEqual(repository.changes(), ['config'])
     } finally {
       repository.remove()
+    }
+  })
+
+  it('makes the repository without starting git maintenance, which would write to it later', () => {
+    const home = mkdtempSync(join(tmpdir(), 'git-env-home-'))
+    const trace = join(home, 'trace.txt')
+    // trace2 is read from the global configuration, which victim() still honours.
+    writeFileSync(join(home, '.gitconfig'), `[trace2]\n\tnormalTarget = ${trace}\n`)
+    const before = process.env.HOME
+    try {
+      process.env.HOME = home
+      victim().remove()
+
+      const started = readFileSync(trace, 'utf8')
+      assert.match(started, /cmd_name commit/)
+      assert.doesNotMatch(started, /child_start.* git (maintenance|gc)\b/)
+    } finally {
+      process.env.HOME = before
+      rmSync(home, { recursive: true, force: true })
     }
   })
 })
