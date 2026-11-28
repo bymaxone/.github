@@ -12,7 +12,9 @@
  * `__proto__: null`, `Object.create(null)`, `Object.assign` or `Object.freeze` over an accepted
  * value, a `const` holding one, a function whose every return is one, or a conditional whose two
  * branches are. Names are resolved with the TypeScript checker, through relative imports, so a
- * captured `const create = Object.create` and an imported helper count. A site that cannot be shown
+ * captured `const create = Object.create` and an imported helper count. A built-in reached through a
+ * `let`, a parameter, a property of an object of your own or a path alias such as `@/x` is not
+ * followed. A site that cannot be shown
  * this way is counted, and so is `defineProperty` taken as a value, because its later calls cannot
  * be read. A prototype changed after the value is built is not seen.
  *
@@ -98,16 +100,6 @@ function isConst(declaration) {
   return list !== undefined && (list.flags & ts.NodeFlags.Const) !== 0
 }
 
-/**
- * Whether an identifier is the language's own `Object` or `Reflect`. A declaration file may describe
- * the global again (`reflect-metadata` declares `namespace Reflect`), which does not shadow it.
- */
-function isGlobalOwner(checker, node) {
-  if (!ts.isIdentifier(node) || !/^(?:Object|Reflect)$/.test(node.text)) return false
-  const declaration = declarationOf(checker, node)
-  return declaration === undefined || declaration.getSourceFile().isDeclarationFile
-}
-
 /** The function a `fn.bind(thisArg)` call binds without fixing any argument, or `undefined`. */
 function boundBy(node) {
   if (!ts.isCallExpression(node) || node.arguments.length > 1) return undefined
@@ -115,31 +107,66 @@ function boundBy(node) {
   return memberName(callee) === 'bind' ? callee.expression : undefined
 }
 
-/** `Object.x` or `Reflect.x` when the expression is that built-in, directly or through a `const`. */
+/** The language's globals through which a descriptor sink is reached. */
+const ROOTS = /^(?:globalThis|Object|Reflect)$/
+
+/** The path of `name` read from the built-in `base`: `globalThis.Object` is `Object` itself. */
+function memberOf(base, name) {
+  if (base === null || name === undefined) return null
+  if (base === 'globalThis') return ROOTS.test(name) ? name : null
+  return base === 'Object' || base === 'Reflect' ? `${base}.${name}` : null
+}
+
+/**
+ * Which built-in an expression is (`Object`, `Reflect`, `Object.create`, ...), or `null`. It follows
+ * `const` aliases, destructuring, `bind` and imports. A declaration file may describe a global again
+ * (`reflect-metadata` declares `namespace Reflect`), which does not shadow it.
+ */
 function builtinOf(checker, expression, seen = new Set()) {
   const node = unwrap(expression)
   const bound = boundBy(node)
   if (bound !== undefined) return builtinOf(checker, bound, seen)
   const name = memberName(node)
   if (name !== undefined) {
-    const owner = node.expression
-    return isGlobalOwner(checker, owner) ? `${owner.text}.${name}` : null
+    const through = memberOf(builtinOf(checker, node.expression, seen), name)
+    if (through !== null) return through
+    const member = ts.isPropertyAccessExpression(node) ? node.name : node.argumentExpression
+    return declared(checker, declarationOf(checker, member), seen)
   }
   if (!ts.isIdentifier(node)) return null
   const declaration = declarationOf(checker, node)
-  if (declaration === undefined || seen.has(declaration) || !isConst(declaration)) return null
-  seen.add(declaration)
-  if (ts.isBindingElement(declaration)) return destructured(checker, declaration)
-  const value = declaration.initializer
-  return value === undefined ? null : builtinOf(checker, value, seen)
+  const isGlobal = declaration === undefined || declaration.getSourceFile().isDeclarationFile
+  if (ROOTS.test(node.text) && isGlobal) return node.text
+  return declared(checker, declaration, seen)
 }
 
-/** The built-in a `const { create } = Object` element binds, or `null`. */
-function destructured(checker, element) {
-  const source = element.parent.parent.initializer
-  const key = element.propertyName ?? element.name
-  if (source === undefined || !isGlobalOwner(checker, source) || !ts.isIdentifier(key)) return null
-  return `${source.text}.${key.text}`
+/** The built-in a `const` declaration holds, or `null`. */
+function declared(checker, declaration, seen) {
+  if (declaration === undefined || seen.has(declaration) || !isConst(declaration)) return null
+  const inner = new Set(seen).add(declaration)
+  if (ts.isBindingElement(declaration)) return destructured(checker, declaration, inner)
+  if (!ts.isVariableDeclaration(declaration) || declaration.initializer === undefined) return null
+  return builtinOf(checker, declaration.initializer, inner)
+}
+
+/** The key a destructuring element reads, when it is written out. */
+function keyOf(element) {
+  let key = element.propertyName ?? element.name
+  if (ts.isComputedPropertyName(key)) key = key.expression
+  return ts.isIdentifier(key) || ts.isStringLiteralLike(key) ? key.text : undefined
+}
+
+/** The built-in a `const { create } = Object` element binds, at any depth of the pattern, or `null`. */
+function destructured(checker, element, seen) {
+  const pattern = element.parent
+  if (!ts.isObjectBindingPattern(pattern)) return null
+  const holder = pattern.parent
+  let base = null
+  if (ts.isBindingElement(holder)) base = destructured(checker, holder, seen)
+  else if (ts.isVariableDeclaration(holder) && holder.initializer !== undefined) {
+    base = builtinOf(checker, holder.initializer, seen)
+  }
+  return memberOf(base, keyOf(element))
 }
 
 /** Whether an object literal sets its prototype to null. */
@@ -247,7 +274,7 @@ function takenAsValue(checker, node) {
       !(ts.isPropertyAccessExpression(parent) && parent.name === node) &&
       !ts.isImportSpecifier(parent) &&
       !ts.isExportSpecifier(parent) &&
-      parent.name !== node &&
+      (parent.name !== node || ts.isShorthandPropertyAssignment(parent)) &&
       parent.propertyName !== node)
   if (!reference || ts.findAncestor(node, ts.isTypeNode) !== undefined) return false
   if (!READ_ONLY_AS_CALLEE.has(builtinOf(checker, node))) return false
@@ -324,7 +351,8 @@ function baselineAt(root, ref, path) {
   } catch {
     throw new Error(`${ref}: not a revision in this repository`)
   }
-  const spec = `${ref}:${relative(root, path).split('\\').join('/')}`
+  // `./` reads the path from `root`; without it git reads it from the top of the repository.
+  const spec = `${ref}:./${relative(root, path).split('\\').join('/')}`
   try {
     execFileSync('git', ['cat-file', '-e', spec], { cwd: root, stdio: 'ignore' })
   } catch {

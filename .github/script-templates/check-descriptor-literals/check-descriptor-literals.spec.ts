@@ -60,10 +60,15 @@ function commitBase(root: string): void {
   )
 }
 
-/** The number of sites the script reports for one source file. */
+/**
+ * The number of sites the script reports for one source file. A run that neither passes nor reports
+ * that count throws, so a script that crashes cannot read as zero sites.
+ */
 function sitesIn(text: string): number {
-  const { output } = run(repo({ 'src/a.ts': text }))
-  return Number(/src\/a\.ts has (\d+) descriptor/.exec(output)?.[1] ?? 0)
+  const { status, output } = run(repo({ 'src/a.ts': text }))
+  const found = /src\/a\.ts has (\d+) descriptor/.exec(output)?.[1]
+  if (status !== (found === undefined ? 0 : 1)) throw new Error(`exit ${status}: ${output}`)
+  return Number(found ?? 0)
 }
 
 afterAll(() => {
@@ -97,13 +102,50 @@ describe('check-descriptor-literals: sites it counts', () => {
     ['a bound alias', 'const define = Object.defineProperty.bind(Object)\ndefine(t, 1, {})'],
     ['the built-in passed as a value', 'uncurry(Object.defineProperty)'],
     ['an alias passed as a value', 'const d = Object.defineProperty\napply(d, undefined, args)'],
-    ['the built-in kept in an object', 'export const natives = { define: Reflect.defineProperty }']
+    ['the built-in kept in an object', 'export const natives = { define: Reflect.defineProperty }'],
+    [
+      'an alias kept in a shorthand property',
+      'const defineProperty = Object.defineProperty\nexport const natives = { defineProperty }'
+    ],
+    [
+      'a destructured name kept in a shorthand property',
+      'const { defineProperty } = Object\nexport const natives = { defineProperty }'
+    ],
+    ['a quoted destructuring key', "const { 'defineProperty': d } = Object\nd(t, 1, {})"],
+    ['a computed destructuring key', "const { ['defineProperty']: d } = Object\nd(t, 1, {})"],
+    ['an alias of Object', 'const O = Object\nO.defineProperty(t, 1, {})'],
+    ['globalThis.Object', 'globalThis.Object.defineProperty(t, 1, {})'],
+    ['globalThis keyed by a string', "globalThis['Reflect'].defineProperty(t, 1, {})"],
+    [
+      'Object taken from globalThis',
+      'const { Object: O } = globalThis\nO.defineProperty(t, 1, {})'
+    ],
+    [
+      'a nested destructuring of globalThis',
+      'const {\n  Object: { defineProperty: d }\n} = globalThis\nd(t, 1, {})'
+    ],
+    ['the built-in invoked through call', 'Object.defineProperty.call(Object, t, 1, {})']
   ])('counts %s', (_label, text) => {
     expect(sitesIn(text)).toBe(1)
   })
 
   it('counts every site of a file', () => {
     expect(sitesIn(SITE + SITE + SITE)).toBe(3)
+  })
+
+  it.each([
+    ['a namespace import', "import * as i from './i'\ni.define(t, 1, {})"],
+    ['a string key on a namespace import', "import * as i from './i'\ni['define'](t, 1, {})"],
+    ['a re-export', "import { again } from './r'\nagain(t, 1, {})"],
+    ['a namespace re-export', "import * as r from './r'\nr.again(t, 1, {})"]
+  ])('counts a captured built-in reached through %s', (_label, text) => {
+    const files = {
+      'src/i.ts': 'export const define = Object.defineProperty\n',
+      'src/r.ts': "export { define as again } from './i'\n",
+      'src/a.ts': text
+    }
+
+    expect(run(repo(files)).output).toContain('src/a.ts has 1 descriptor')
   })
 
   it('counts a Reflect site when a dependency declares the Reflect namespace again', () => {
@@ -237,6 +279,22 @@ describe('check-descriptor-literals: the baseline', () => {
     expect(result.status).toBe(1)
     expect(result.output).toContain('src/a.ts is recorded at 2 sites, above 1')
     expect(result.output).toContain('src/b.ts is on the baseline but the base revision does not')
+  })
+
+  it('compares with the base revision when the root is below the repository top', () => {
+    const top = repo({
+      'pkg/src/a.ts': SITE,
+      'pkg/scripts/descriptor-literal-baseline.json': JSON.stringify({ files: { 'src/a.ts': 1 } })
+    })
+    commitBase(top)
+    const root = join(top, 'pkg')
+    writeFileSync(join(root, 'src', 'a.ts'), SITE + SITE)
+    setBaseline(root, { files: { 'src/a.ts': 2 } })
+
+    const result = run(root, '--base', 'HEAD')
+
+    expect(result.status).toBe(1)
+    expect(result.output).toContain('src/a.ts is recorded at 2 sites, above 1')
   })
 
   it('refuses an unknown base revision and an option with no value', () => {
