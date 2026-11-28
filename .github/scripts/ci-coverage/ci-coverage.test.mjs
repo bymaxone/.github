@@ -50,3 +50,16 @@ test('the glob reaches every directory that holds a test file today', () => {
     assert.ok(dirs.has(dir), dir);
   }
 });
+
+test('every test a script template carries is imported by a test file the glob reaches', () => {
+  // A template keeps its test beside the script, outside the glob, so only an import makes it run here.
+  // The import is read from the start of its line, which a commented-out one does not match.
+  const imported = new Set(
+    filesBelow('.github/scripts')
+      .filter((path) => /^\.github\/scripts\/[^/]+\/[^/]+\.test\.mjs$/.test(path))
+      .flatMap((path) => [...readFileSync(join(ROOT, path), 'utf8').matchAll(/^import '\.\.\/\.\.\/(script-templates\/[^']+)';$/gm)])
+      .map((match) => `.github/${match[1]}`),
+  );
+  const unwired = filesBelow('.github/script-templates').filter((path) => path.endsWith('.test.mjs') && !imported.has(path));
+  assert.deepEqual(unwired, []);
+});
