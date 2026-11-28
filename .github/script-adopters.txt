@@ -60,3 +60,8 @@ bymaxone/nest-ai-tokens check-trufflehog-version
 bymaxone/nest-realtime check-trufflehog-version
 bymaxone/nest-subscription check-trufflehog-version
 bymaxone/nest-telemetry check-trufflehog-version
+bymaxone/nest-subscription check-dist-fresh
+bymaxone/nest-subscription check-function-length
+bymaxone/nest-subscription commitlint-no-ai-attribution
+bymaxone/nest-subscription no-ai-attribution-caller
+bymaxone/nest-subscription check-abort-on-error
