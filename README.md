@@ -453,7 +453,7 @@ the title and the body, which is why the check runs on `edited` as well as `sync
 
 No secrets, no outputs. The calling job needs `contents: read` and `pull-requests: read`, and the caller's file is the
 [starter](.github/workflow-templates/no-ai-attribution.yml), which also
-declares `permissions: contents: read` at the top of the file so that no job inherits a wider default.
+declares `permissions: {}` at the top of the file, so a job gets only what it asks for itself.
 The two profiles, the limits and how a repository moves to the narrow list are in
 [`.github/ai-attribution/README.md`](.github/ai-attribution/README.md).
 
