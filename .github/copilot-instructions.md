@@ -23,7 +23,7 @@ Path-specific rules live alongside this file:
 ## CRITICAL — block the PR
 
 - **Zero `any`** (`any`, `as any`) in TypeScript; use `unknown` with type guards.
-- **No suppression comments** without a written justification: `@ts-ignore`,
+- **No suppression comments**: `@ts-ignore`,
   `@ts-expect-error`, `eslint-disable`, Rust `#[allow(...)]`, or `unsafe`.
 - **Rust** (where present): edition 2024; `#![forbid(unsafe_code)]` +
   `#![deny(missing_docs)]` per crate; **no `unwrap`, `expect`, `panic!`, `todo!`,

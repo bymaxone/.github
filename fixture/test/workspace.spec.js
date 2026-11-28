@@ -20,7 +20,7 @@ require('../src/text');
 // Tracked top-level entries.
 const OWN = new Set([
   '.github', '.gitignore', 'AGENTS.md', 'LICENSE', 'README.md', 'agents', 'fixture',
-  'jest.config.js', 'jest.stryker.config.js', 'osv-scanner.toml', 'package.json',
+  'jest.config.js', 'jest.stryker.config.js', 'package.json',
   'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'profile', 'stryker.config.json',
 ]);
 // What a run itself leaves at the root: dependencies, the report directory, Stryker's sandbox and
