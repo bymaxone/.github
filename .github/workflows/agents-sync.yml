@@ -149,19 +149,16 @@ jobs:
       - name: Check out the consuming repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The push below reuses the credential this checkout persists, and the job runs
-          # no repository code between the two.
-          persist-credentials: true
+          persist-credentials: false
           # The synchronisation branch is cut from whatever is checked out here,
           # so it has to be the default branch: a `workflow_dispatch` from another
           # ref, or a same-repository pull request, would otherwise carry that
           # ref's unrelated commits into a pull request opened against the
           # default one.
           ref: ${{ github.event.repository.default_branch }}
-          # The push below reuses the credential this step persists, not GH_TOKEN.
-          # Without this, a supplied token authorises only the `gh` calls while
-          # the push keeps GITHUB_TOKEN -- which a ruleset may exclude, and whose
-          # pushes do not start workflow runs on the pull request being updated.
+          # Used to read the repository here. The splice step hands the same
+          # expression to git and `gh` as GH_TOKEN: a push on GITHUB_TOKEN may be
+          # excluded by a ruleset and starts no workflow runs on its pull request.
           token: ${{ steps.app-token.outputs.token || steps.app-token-legacy.outputs.token || secrets.sync-token || github.token }}
 
       - name: Check out the canonical rules
@@ -288,6 +285,10 @@ jobs:
           # so without this `origin/$BRANCH` has no remote-tracking value and a
           # bare --force-with-lease is rejected as `stale info` -- on exactly the
           # path this reuses, an open synchronisation pull request.
+          # The checkout persisted no credential: from here git asks `gh`, which
+          # answers with GH_TOKEN.
+          gh auth setup-git
+
           remote_sha=""
           if git fetch --no-tags --depth=1 origin "refs/heads/$BRANCH" 2>/dev/null; then
             remote_sha=$(git rev-parse FETCH_HEAD)

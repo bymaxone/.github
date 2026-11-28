@@ -127,14 +127,12 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          # Credentials stay: the authorship step below runs `git fetch origin`, which a
-          # private caller repository refuses without them. The job runs actionlint (a
-          # checksum-pinned download), grep and find, and no code from the repository.
-          persist-credentials: true
+          persist-credentials: false
           # The authorship check walks the commits this change introduces. On a
           # pull_request the checkout is the merge ref, and at the default depth
           # of 1 its parents are absent -- the range would resolve to nothing and
-          # the check would report a pass over zero commits.
+          # the check would report a pass over zero commits. Depth 0 also brings
+          # every branch as `origin/<name>`, so nothing later asks the remote.
           fetch-depth: 0
 
       - name: Lint the workflow files
@@ -167,11 +165,6 @@ jobs:
           BASE_REF: ${{ github.event.pull_request.base.ref }}
         run: |
           set -euo pipefail
-          # No --depth here. The checkout above is unshallow, and `git fetch
-          # --depth` RE-shallows a complete repository -- it would undo the
-          # fetch-depth: 0 two steps up and reintroduce the empty range this
-          # check is built to refuse.
-          git fetch --quiet origin "$BASE_REF"
           range="origin/${BASE_REF}..HEAD"
 
           # Identity fields come from the contributor's git configuration, and
@@ -346,7 +339,6 @@ jobs:
             apps/*/coverage/
             coverage/
           retention-days: 7
-          if-no-files-found: ignore
 
   e2e-api:
     name: E2E — API
@@ -480,7 +472,6 @@ jobs:
           name: playwright-results
           path: apps/web/test-results/
           retention-days: 7
-          if-no-files-found: ignore
 
   mutation:
     name: Mutation testing
@@ -568,7 +559,6 @@ jobs:
             apps/*/reports/mutation/
             reports/mutation/
           retention-days: 7
-          if-no-files-found: ignore
 
   coverage-report:
     name: Coverage report
@@ -589,4 +579,3 @@ jobs:
           name: coverage-combined
           path: coverage-artifacts/
           retention-days: 30
-          if-no-files-found: ignore

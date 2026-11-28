@@ -50,14 +50,47 @@ test('every path that triggers the self-test is covered by the score-paths it pa
 });
 
 // A finished shard must keep its numbers and must not be failed by writing them. The summary is
-// its own best-effort step, before the first upload, and it keeps score.mjs from also appending to
-// the summary (which would print the line twice).
-test('the shard summary is a best-effort step before the upload and writes the score once', () => {
+// its own step, before the first upload; a score it cannot write is a warning, and it keeps
+// score.mjs from also appending to the summary (which would print the line twice).
+test('the shard summary warns instead of failing, before the upload, and writes the score once', () => {
   const [summary] = stepsNamed("Write this shard's score and counts to the summary");
   assert.ok(summary, 'the summary step exists');
-  assert.match(summary, /continue-on-error: true/);
+  assert.doesNotMatch(summary, /continue-on-error/);
+  assert.match(summary, /else\n\s+echo "::warning title=Mutation shard/);
   assert.match(summary, /env -u GITHUB_STEP_SUMMARY node "\$tools\/score\.mjs"/);
   assert.ok(workflow.indexOf(summary) < workflow.indexOf("      - name: Upload this shard's report\n"));
+});
+
+test('a score that cannot be written leaves a warning and a passing step; one that can is written whole', () => {
+  const [summary] = stepsNamed("Write this shard's score and counts to the summary");
+  const script = summary.slice(summary.indexOf('        run: |\n') + '        run: |\n'.length)
+    .split('\n').map((l) => l.slice(10)).join('\n');
+  const dir = mkdtempSync(join(tmpdir(), 'shard-summary-'));
+  try {
+    mkdirSync(join(dir, 'reports'));
+    mkdirSync(join(dir, 'bin'));
+    writeFileSync(join(dir, 'reports', 'stryker-shard-1.json'), '{}');
+    const run = (fake) => {
+      writeFileSync(join(dir, 'bin', 'node'), `#!/bin/sh\n${fake}\n`, { mode: 0o755 });
+      writeFileSync(join(dir, 'summary.md'), '');
+      const env = { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}`, SHARD: '1',
+        MUTATION_TOOLS: dir, RUNNER_TEMP: dir, GITHUB_STEP_SUMMARY: join(dir, 'summary.md') };
+      const out = execFileSync('bash', ['-e', '-c', script], { cwd: dir, env, encoding: 'utf8' });
+      return { out, written: readFileSync(join(dir, 'summary.md'), 'utf8') };
+    };
+
+    const good = run('if [ "$1" = "-p" ]; then echo "a.js, b.js"; else echo "Mutation score 100.00"; fi');
+    assert.match(good.written, /^- shard 1 score and counts .*\n  - Mutation score 100\.00\n  - files: a\.js, b\.js\n$/);
+    assert.doesNotMatch(good.out, /::warning/);
+
+    for (const fake of ['exit 1', 'if [ "$1" = "-p" ]; then exit 1; else echo "Mutation score 1"; fi']) {
+      const bad = run(fake);
+      assert.match(bad.out, /::warning title=Mutation shard 1::/);
+      assert.equal(bad.written, '');
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 // A mutant killed by an `it.each` row under its unformatted title is recorded in a single run's
