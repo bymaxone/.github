@@ -57,3 +57,6 @@ bymaxone/nest-telemetry check-dist-fresh
 bymaxone/nest-queue no-ai-attribution-caller
 bymaxone/nest-queue commitlint-no-ai-attribution
 bymaxone/nest-ai-tokens check-trufflehog-version
+bymaxone/nest-realtime check-trufflehog-version
+bymaxone/nest-subscription check-trufflehog-version
+bymaxone/nest-telemetry check-trufflehog-version
