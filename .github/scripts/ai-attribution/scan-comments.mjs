@@ -21,8 +21,7 @@ import { findAttribution, profileFor } from './find-attribution.mjs';
  * @returns {string} At most 120 characters on one line.
  */
 function oneLine(text) {
-  // eslint-disable-next-line no-control-regex
-  return String(text).replace(/[\u0000-\u001f\u007f|]+/g, ' ').slice(0, 120);
+  return String(text).replace(/[\p{Cc}|]+/gu, ' ').slice(0, 120);
 }
 
 /**

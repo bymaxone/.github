@@ -199,16 +199,16 @@ jobs:
             exit 0
           fi
 
-          # Unquoted on purpose: SCORE_PATHS is a space-separated pathspec list and must split.
-          # shellcheck disable=SC2086
-          if git diff --quiet "$last" HEAD -- $SCORE_PATHS; then
+          # SCORE_PATHS is a whitespace-separated pathspec list: split it into one argument each.
+          # git matches each pathspec itself, so the shell expands no glob here.
+          read -r -a score_paths <<< "${SCORE_PATHS//$'\n'/ }"
+          if git diff --quiet "$last" HEAD -- "${score_paths[@]}"; then
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "Nothing that can move the score changed since $last — skipping."
           else
             echo "run=true" >> "$GITHUB_OUTPUT"
             echo "Changed since $last:"
-            # shellcheck disable=SC2086
-            git diff --name-only "$last" HEAD -- $SCORE_PATHS
+            git diff --name-only "$last" HEAD -- "${score_paths[@]}"
           fi
 
       - uses: bymaxone/.github/.github/actions/setup-node-pnpm@v1
@@ -341,16 +341,16 @@ jobs:
             exit 0
           fi
 
-          # Unquoted on purpose: SCORE_PATHS is a space-separated pathspec list and must split.
-          # shellcheck disable=SC2086
-          if git diff --quiet "$last" HEAD -- $SCORE_PATHS; then
+          # SCORE_PATHS is a whitespace-separated pathspec list: split it into one argument each.
+          # git matches each pathspec itself, so the shell expands no glob here.
+          read -r -a score_paths <<< "${SCORE_PATHS//$'\n'/ }"
+          if git diff --quiet "$last" HEAD -- "${score_paths[@]}"; then
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "Nothing that can move the score changed since $last — skipping."
           else
             echo "run=true" >> "$GITHUB_OUTPUT"
             echo "Changed since $last:"
-            # shellcheck disable=SC2086
-            git diff --name-only "$last" HEAD -- $SCORE_PATHS
+            git diff --name-only "$last" HEAD -- "${score_paths[@]}"
           fi
 
 

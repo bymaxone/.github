@@ -2,6 +2,7 @@
 // rulesets and the patterns file against what the lists build, so those copies cannot drift.
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { build } from '../../ai-attribution/build-patterns.mjs'
@@ -1484,4 +1485,20 @@ test('the caller template names the reusable workflow at @v1 and carries the fou
   assert.match(copy, /uses: bymaxone\/\.github\/\.github\/workflows\/no-ai-attribution\.yml@v1/)
   assert.match(copy, /types: \[opened, edited, synchronize, reopened\]/)
   assert.match(copy, /pull-requests: read/)
+})
+
+// Scenario: a title carrying control characters, C0 or C1, is echoed into the job log. Rule: none of
+// them survives, so the echoed text cannot end a line or reach the terminal as an escape.
+test('the echoed text keeps no control character, C1 included', () => {
+  const dir = new URL('../../ai-attribution/', import.meta.url)
+  const run = spawnSync(
+    process.execPath,
+    [fileURLToPath(new URL('find-attribution.mjs', import.meta.url)), '--patterns', fileURLToPath(new URL('patterns.json', dir))],
+    {
+      input: JSON.stringify([{ where: 'a\u0007b\u0085c\u009bd', text: 'Co-Authored-By: Claude <noreply@anthropic.com>' }]),
+      encoding: 'utf8',
+    },
+  )
+  assert.equal(run.status, 1)
+  assert.match(run.stdout, /::a b c d names an AI tool/)
 })
