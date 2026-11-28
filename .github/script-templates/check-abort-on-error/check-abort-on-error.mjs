@@ -9,8 +9,8 @@
  *
  * The check reads the syntax tree and accepts only what the source shows: the options argument is an object literal
  * whose `abortOnError` is the literal `false`, with no spread or computed key after it. That argument is the second,
- * or the third of `create` after an HTTP adapter, the only places Nest reads it from. Options held in a variable are
- * written `{ ...options, abortOnError: false }`.
+ * or the third of `create` after a second argument written as a name, a member, a `new` or a call, which is taken to
+ * be an HTTP adapter. Options held in a variable are written `{ ...options, abortOnError: false }`.
  *
  * Read: tracked `*.spec.ts`, `*.test.ts` and `*-spec.ts` files (and `.tsx`) under `src/` or `test/`; the
  * `create`, `createApplicationContext` and `createMicroservice` calls on `NestFactory`, or on the name an import
@@ -42,28 +42,29 @@ function unwrap(node) {
   return wrapper ? unwrap(node.expression) : node
 }
 
-/** The local name a node gives to `NestFactory` under another one, or null. */
-function aliasOf(node) {
-  if (ts.isImportSpecifier(node) || ts.isBindingElement(node)) {
-    return node.propertyName?.text === 'NestFactory' ? node.name.text : null
+/** The names a destructuring assignment gives to `NestFactory`, at any depth of its pattern. */
+function assignedAliases(pattern, names) {
+  if (ts.isPropertyAssignment(pattern) && pattern.name.text === 'NestFactory') {
+    const value = pattern.initializer
+    const target = ts.isBinaryExpression(value) ? value.left : value
+    if (ts.isIdentifier(target)) names.add(target.text)
   }
-  // A destructuring assignment, `({ NestFactory: Factory } = core)`, parses as an object literal.
-  const assigns =
-    ts.isBinaryExpression(node) &&
-    node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
-    ts.isObjectLiteralExpression(node.left)
-  if (!assigns) return null
-  const entry = node.left.properties.find((property) => property.name?.text === 'NestFactory')
-  const target = entry && ts.isPropertyAssignment(entry) ? entry.initializer : null
-  return target && ts.isIdentifier(target) ? target.text : null
+  ts.forEachChild(pattern, (child) => assignedAliases(child, names))
 }
 
 /** The names a file gives to `NestFactory`: its own, and every import or destructuring alias of it. */
 function factoryNames(file) {
   const names = new Set(['NestFactory'])
   const visit = (node) => {
-    const alias = aliasOf(node)
-    if (alias !== null) names.add(alias)
+    const bound = ts.isImportSpecifier(node) || ts.isBindingElement(node)
+    if (bound && node.propertyName?.text === 'NestFactory') names.add(node.name.text)
+    // A destructuring assignment, `({ NestFactory: Factory } = core)`, parses as a literal on the left.
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+      const pattern = node.left
+      if (ts.isObjectLiteralExpression(pattern) || ts.isArrayLiteralExpression(pattern)) {
+        assignedAliases(pattern, names)
+      }
+    }
     ts.forEachChild(node, visit)
   }
   visit(file)
@@ -107,13 +108,19 @@ function turnsAbortOff(literal) {
   return off
 }
 
-/** Whether the source leaves it possible that an argument is an HTTP adapter. */
-function mayBeAdapter(argument) {
+/**
+ * Whether an argument is written as something that can hold an HTTP adapter: a name, a member, a `new` or a call,
+ * awaited or not. A literal or any other expression is refused, because Nest would read the options from it.
+ */
+function canBeAdapter(argument) {
   const value = unwrap(argument)
-  return !(
-    ts.isObjectLiteralExpression(value) ||
-    value.kind === ts.SyntaxKind.NullKeyword ||
-    (ts.isIdentifier(value) && value.text === 'undefined')
+  if (ts.isAwaitExpression(value)) return canBeAdapter(value.expression)
+  if (ts.isIdentifier(value)) return value.text !== 'undefined'
+  return (
+    ts.isNewExpression(value) ||
+    ts.isCallExpression(value) ||
+    ts.isPropertyAccessExpression(value) ||
+    ts.isElementAccessExpression(value)
   )
 }
 
@@ -121,7 +128,7 @@ function mayBeAdapter(argument) {
 function rejectsOnFailure(call, method) {
   const args = call.arguments
   if (args.some((argument) => ts.isSpreadElement(argument))) return false
-  const afterAdapter = method === 'create' && args.length === 3 && mayBeAdapter(args[1])
+  const afterAdapter = method === 'create' && args.length === 3 && canBeAdapter(args[1])
   if (args.length !== 2 && !afterAdapter) return false
   const options = unwrap(args[args.length - 1])
   return ts.isObjectLiteralExpression(options) && turnsAbortOff(options)

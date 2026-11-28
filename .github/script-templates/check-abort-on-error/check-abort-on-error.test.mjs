@@ -41,6 +41,14 @@ const off = 'await NestFactory.createApplicationContext(App, { abortOnError: fal
 
 describe('a call that turns the abort off', () => {
   const accepted = {
+    'a constructed adapter':
+      'NestFactory.create(App, new ExpressAdapter(), { abortOnError: false })',
+    'an adapter from a call': 'NestFactory.create(App, makeAdapter(), { abortOnError: false })',
+    'an awaited adapter':
+      'await NestFactory.create(App, await makeAdapter(), { abortOnError: false })',
+    'an adapter held on a member': 'NestFactory.create(App, this.adapter, { abortOnError: false })',
+    'an adapter held in a list': 'NestFactory.create(App, adapters[0], { abortOnError: false })',
+
     'application context': off,
     'HTTP application, options second':
       'NestFactory.create(App, { logger: false, abortOnError: false })',
@@ -88,6 +96,20 @@ describe('a call that does not show it', () => {
       'NestFactory.createApplicationContext(App, options, { abortOnError: false })',
     'a third argument of a microservice':
       'NestFactory.createMicroservice(App, options, { abortOnError: false })',
+    'a number as the second argument': 'NestFactory.create(App, 42, { abortOnError: false })',
+    'a string as the second argument': "NestFactory.create(App, 'x', { abortOnError: false })",
+    'a boolean as the second argument': 'NestFactory.create(App, false, { abortOnError: false })',
+    'void as the second argument': 'NestFactory.create(App, void 0, { abortOnError: false })',
+    'an array as the second argument': 'NestFactory.create(App, [], { abortOnError: false })',
+    'a wrapped object as the second argument':
+      'NestFactory.create(App, ({}) as O, { abortOnError: false })',
+    'a conditional second argument':
+      'NestFactory.create(App, on ? adapter : undefined, { abortOnError: false })',
+    'a nested assignment alias': 'let F\n;[{ NestFactory: F }] = mods\nF.create(App)',
+    'a deep assignment alias': 'let F\n;({ core: { NestFactory: F } } = mods)\nF.create(App)',
+    'a defaulted assignment alias': 'let F\n;({ NestFactory: F = x } = core)\nF.create(App)',
+    'an awaited literal as the second argument':
+      'NestFactory.create(App, await 1, { abortOnError: false })',
     'an import alias': "import { NestFactory as Factory } from '@nestjs/core'\nFactory.create(App)",
     'a destructuring alias':
       "const { NestFactory: Factory } = await import('@nestjs/core')\nFactory.create(App)",
