@@ -200,11 +200,18 @@ visibility-gated `security` job.
 | `mutation-source-globs` | `^(src/)`       | which changed paths trigger mutation                                       |
 | `mutation-timeout-minutes` | `45`         | ceiling of the mutation job; raise it per library for a cold run           |
 | `peer-latest`           | `""`            | peers to test at the newest version in range. Non-blocking: a library that opted in must show `peer-latest` green, or a recorded known limit, in its release PR |
+| `peer-floor`            | `""`            | peers to test at the lowest version their range declares. Blocking: the job fails the calling job |
 
 `peer-latest: ioredis` adds a `Latest peers in range` job: after the frozen install it moves each
 named peer to the newest version its `peerDependencies` range and the repository's pnpm settings
 (such as `minimumReleaseAge`) allow. Nothing is committed. The job sets `continue-on-error`, so its
 failure leaves the calling job green: read this job itself, and do not add it to a branch ruleset.
+
+`peer-floor: ioredis` adds a `Declared peer floors` job: after the frozen install it installs each
+named peer at exactly the lowest version its `peerDependencies` range declares (`^6.0.0` is
+`6.0.0`; with `||`, the lowest alternative), then runs `pnpm typecheck` and `unit-command`. Nothing
+is committed. It reads `^`, `~`, `>=`, `=` and bare versions and refuses other forms. A failure
+fails the calling job, so a `ci-pass` that needs that job covers it.
 
 ### 🦀 `rust-ci` inputs (Rust workspaces)
 

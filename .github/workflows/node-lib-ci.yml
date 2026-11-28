@@ -39,6 +39,12 @@ on:
           range allows, in a job of its own. Empty (the default) skips the job.
         type: string
         default: ''
+      peer-floor:
+        description: >-
+          Space-separated names of declared peerDependencies to test at the lowest version their
+          range declares, in a job of its own. Empty (the default) skips the job.
+        type: string
+        default: ''
       database-url:
         description: DATABASE_URL env for libs touching a Prisma client (empty to skip).
         type: string
@@ -416,6 +422,99 @@ jobs:
             const resolved = installed(name)
             if (resolved === 'not installed') fail(`'${name}' is not in node_modules after the update.`)
             const note = resolved === locked.get(name) ? ' (latest in range = locked)' : ''
+            console.log(`${name} ${peers[name]}: lockfile ${locked.get(name)}, testing ${resolved}${note}`)
+          }
+          EOF
+      - name: Post-install command, again on the updated tree
+        if: inputs.post-install != ''
+        run: ${{ inputs.post-install }}
+      - run: pnpm typecheck
+      - run: ${{ inputs.unit-command }}
+
+  # The other end of the range. A lockfile moves up with every dependency update, and once it has
+  # left the floor nothing runs the oldest version consumers are told they may install. The floor
+  # only moves when the manifest does, so unlike the job above this one fails the calling job.
+  peer-floor:
+    name: Declared peer floors
+    needs: install
+    if: inputs.peer-floor != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: bymaxone/.github/.github/actions/setup-node-pnpm@v1
+        with:
+          node-version: ${{ inputs.node-version }}
+          library-repo: ${{ inputs.library-repo }}
+          post-install: ${{ inputs.post-install }}
+      - name: Install each named peer at the floor of its range
+        shell: bash
+        env:
+          PEER_FLOOR: ${{ inputs.peer-floor }}
+        run: |
+          node <<'EOF'
+          const { readFileSync, writeFileSync } = require('node:fs')
+          const { execFileSync } = require('node:child_process')
+
+          const fail = (message) => {
+            console.log(`::error title=peer-floor::${message}`)
+            process.exit(1)
+          }
+          const names = [...new Set((process.env.PEER_FLOOR ?? '').split(/\s+/).filter(Boolean))]
+          if (!names.length) fail('the input holds no package name.')
+
+          const manifest = JSON.parse(readFileSync('package.json', 'utf8'))
+          const peers = manifest.peerDependencies ?? {}
+
+          // The forms that state their own lowest version: ^, ~, >=, = or a bare version, each
+          // optionally with an upper bound, joined by `||`. Anything else is refused, not guessed.
+          const FORM = /^\s*(?:\^|~|>=|=)?\s*(\d+)(?:\.(\d+))?(?:\.(\d+))?(-[0-9A-Za-z.-]+)?(?:\s+<=?\s*\d[0-9A-Za-z.-]*)?\s*$/
+          const floorOf = (name) => {
+            const floors = String(peers[name]).split('||').map((part) => {
+              const found = FORM.exec(part)
+              if (!found) fail(`'${name}' declares '${peers[name]}', which names no floor this job can read.`)
+              const [, major, minor = '0', patch = '0', pre = ''] = found
+              return { numbers: [major, minor, patch].map(Number), pre }
+            })
+            // Lowest first; on equal numbers a prerelease comes before its release.
+            floors.sort((a, b) =>
+              a.numbers[0] - b.numbers[0] || a.numbers[1] - b.numbers[1] || a.numbers[2] - b.numbers[2] || !a.pre - !b.pre)
+            return floors[0].numbers.join('.') + floors[0].pre
+          }
+
+          const floors = new Map()
+          for (const name of names) {
+            if (!/^(@[a-z0-9~][a-z0-9._~-]*\/)?[a-z0-9~][a-z0-9._~-]*$/i.test(name)) fail(`'${name}' is not a package name.`)
+            if (!Object.hasOwn(peers, name)) fail(`'${name}' is not declared in peerDependencies.`)
+            floors.set(name, floorOf(name))
+          }
+
+          const installed = (name) => {
+            try {
+              return JSON.parse(readFileSync(`node_modules/${name}/package.json`, 'utf8')).version
+            } catch {
+              return 'not installed'
+            }
+          }
+          const locked = new Map(names.map((name) => [name, installed(name)]))
+
+          manifest.devDependencies ??= {}
+          for (const [name, floor] of floors) {
+            delete manifest.dependencies?.[name]
+            delete manifest.optionalDependencies?.[name]
+            manifest.devDependencies[name] = floor
+          }
+          writeFileSync('package.json', `${JSON.stringify(manifest, null, 2)}\n`)
+          // The lockfile is rewritten along with the manifest, so a later `pnpm run` finds the two in step.
+          execFileSync('pnpm', ['install', '--no-frozen-lockfile'], { stdio: 'inherit' })
+
+          for (const [name, floor] of floors) {
+            const resolved = installed(name)
+            if (resolved !== floor)
+              fail(`'${name}' has floor ${floor} but ${resolved} is installed: this job would not test the floor. A pnpm override of the name does that.`)
+            const note = resolved === locked.get(name) ? ' (floor = locked)' : ''
             console.log(`${name} ${peers[name]}: lockfile ${locked.get(name)}, testing ${resolved}${note}`)
           }
           EOF
