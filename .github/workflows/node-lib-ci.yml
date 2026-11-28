@@ -44,7 +44,7 @@ on:
       run-mutation:
         description: Run Stryker mutation on default-branch push / manual dispatch.
         type: boolean
-        default: false
+        default: true
       mutation-source-globs:
         description: Extended-regex of source paths whose change triggers mutation.
         type: string

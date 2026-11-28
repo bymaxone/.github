@@ -17,7 +17,7 @@ on:
       fail-on-severity:
         description: Minimum severity that fails the check (low|moderate|high|critical).
         type: string
-        default: high
+        default: low
       deny-licenses:
         description: Comma-separated SPDX licenses to reject (empty to allow all).
         type: string

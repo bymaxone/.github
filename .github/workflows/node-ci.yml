@@ -65,7 +65,7 @@ on:
       run-export-audit:
         description: Run `pnpm audit:exports` (library export-usage contract).
         type: boolean
-        default: false
+        default: true
       run-mutation:
         description: >-
           Run Stryker mutation on default-branch push / manual dispatch. It runs

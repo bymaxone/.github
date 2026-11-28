@@ -161,7 +161,7 @@ to your repo's `.github/dependabot.yml`.
 | `run-format-check`      | `true`            | `pnpm format:check`                            |
 | `run-e2e-api`           | `true`            | `pnpm test:e2e:api` (Testcontainers)           |
 | `run-e2e-web`           | `true`            | Playwright web smoke (needs `has-web`)         |
-| `run-export-audit`      | `false`           | `pnpm audit:exports` (library export contract) |
+| `run-export-audit`      | `true`            | `pnpm audit:exports` (library export contract) |
 | `run-mutation`          | `false`           | Stryker on default-branch push / dispatch only |
 | `mutation-source-globs` | api/web/src regex | which changed paths trigger mutation           |
 | `run-unit`              | `true`            | the unit test + coverage job; `false` skips it |
@@ -189,7 +189,7 @@ visibility-gated `security` job.
 | `run-build`             | `true`          | run the build job (set `false` when a local `verify` job builds)           |
 | `database-url`          | `""`            | `DATABASE_URL` for libs with a Prisma client (empty to skip)               |
 | `post-install`          | `""`            | command after install in every job (e.g. `prisma generate`)                |
-| `run-mutation`          | `false`         | Stryker on default-branch push / dispatch only                             |
+| `run-mutation`          | `true`          | Stryker on default-branch push / dispatch only                             |
 | `mutation-source-globs` | `^(src/)`       | which changed paths trigger mutation                                       |
 | `mutation-timeout-minutes` | `45`         | ceiling of the mutation job; raise it per library for a cold run           |
 
@@ -207,7 +207,7 @@ e2e) local.
 | `coverage-fail-under`   | `100`                                     | minimum line & function coverage percent               |
 | `run-msrv`              | `true`                                    | build on the declared MSRV floor                       |
 | `msrv-version`          | `1.90`                                    | the MSRV toolchain (matches `rust-version`)            |
-| `run-mutation`          | `false`                                   | `cargo-mutants` on default-branch push / dispatch only |
+| `run-mutation`          | `true`                                    | `cargo-mutants` on default-branch push / dispatch only |
 | `mutation-command`      | `cargo mutants --all-features --in-place` | the mutation command                                   |
 | `mutation-source-globs` | `^(crates/\|src/\|bindings/)`             | which changed paths trigger mutation                   |
 
@@ -224,7 +224,7 @@ it automatically** once every range is clear.
 | `dependency-types`   | `peerDependencies`    | comma-separated manifest fields; every field listed is a public claim of support                                       |
 | `severity-threshold` | `low`                 | lowest advisory severity to report — raise per repo rather than discovering later that a moderate finding was filtered |
 | `issue-label`        | `peer-advisory-drift` | label on the tracking issue, and the key used to find it again                                                         |
-| `fail-on-drift`      | `false`               | also fail the job; off by default because a permanently red scheduled run trains people to ignore it                   |
+| `fail-on-drift`      | `true`                | also fail the job, after the tracking issue is written; `false` leaves the issue as the only signal                    |
 
 | Output           | Notes                                                                                                                                 |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
@@ -565,7 +565,7 @@ must be explicit.)
 
 | Input | Default | Notes |
 | ----- | ------- | ----- |
-| `languages` | `["javascript-typescript"]` | a JSON array of CodeQL languages, one job each |
+| `languages` | `["javascript-typescript","actions"]` | a JSON array of CodeQL languages, one job each |
 | `build-mode` | `none` | `none` suits interpreted languages; a compiled one needs `autobuild` or `manual` |
 | `queries` | _(empty: the default suite)_ | the query suite handed to the init action; a caller that omits `security-extended` where it ran before analyses less |
 | `harden-runner` | `true` | run `step-security/harden-runner` in egress-audit mode first |
@@ -631,7 +631,7 @@ security:
 
 | Input              | Default | Notes                                                                                                                         |
 | ------------------ | ------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `fail-on-severity` | `high`  | minimum severity that fails the dependency review                                                                             |
+| `fail-on-severity` | `low`   | minimum severity that fails the dependency review                                                                             |
 | `deny-licenses`    | `""`    | comma-separated SPDX licenses to reject                                                                                       |
 | `dependency-review` | `true` | `false` skips only the dependency-review job, on a private repository without Code Security; on a public one it is deprecated and fails the check |
 | `signatures`       | `off`   | `off`, `warn` or `enforce`: `npm audit signatures` over the lockfile                                                          |
