@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { victim } from '../template-git-env/victim.mjs'
 import { judge, materialise, run, specTemplates } from './run.mjs'
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url))
@@ -128,6 +129,26 @@ test('a spec that writes to the repository GIT_DIR names fails the run', () => {
   assert.deepEqual(run({ templatesDir, fixturesDir: scratch(), modulesDir: writing }), [
     'a: wrote to the repository GIT_DIR names'
   ])
+})
+
+test('run from a git hook, the layout is set up without touching the hook repository', () => {
+  const hook = victim()
+  const before = { ...process.env }
+  const templatesDir = scratch({ 'a/template.json': manifest(['a.spec.ts', 'src/a.spec.ts']), 'a/a.spec.ts': 'passed' })
+
+  try {
+    Object.assign(process.env, hook.env)
+    const problems = run({ templatesDir, fixturesDir: scratch(), modulesDir: modules() })
+
+    assert.deepEqual(hook.changes(), [])
+    assert.deepEqual(problems, [])
+  } finally {
+    for (const name of Object.keys(hook.env)) {
+      if (before[name] === undefined) delete process.env[name]
+      else process.env[name] = before[name]
+    }
+    hook.remove()
+  }
 })
 
 test('no spec template at all, and a fixture nothing uses, are failures', () => {
