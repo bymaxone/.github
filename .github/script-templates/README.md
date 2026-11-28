@@ -120,7 +120,7 @@ A `.cjs` file under ESLint's `strictTypeChecked` needs the `module` and `require
 ## no-ai-attribution-caller
 
 The caller of the shared `no-ai-attribution` workflow, copied to `.github/workflows/no-ai-attribution.yml`. It lives in its own file
-because an edit of a pull request's title or body must run the job again. It is a workflow, not a script, and ships no spec. It declares `permissions: contents: read` at the top of the file, so no job inherits a wider default.
+because an edit of a pull request's title or body must run the job again. It is a workflow, not a script, and ships no spec. It declares `permissions: {}` at the top of the file, so a job gets only what it asks for itself.
 
 ## published-surface-links
 

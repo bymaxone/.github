@@ -1474,7 +1474,7 @@ test('the caller template the family check compares equals the starter workflow,
   assert.equal(copy, starter)
 })
 
-test('the caller template names the reusable workflow at @v1 and carries the four pull_request types', () => {
+test('the caller template names the reusable workflow at @v1 and carries the four pull_request types and no default grant', () => {
   const copy = readFileSync(
     new URL(
       '../../script-templates/no-ai-attribution-caller/no-ai-attribution.yml',
@@ -1485,6 +1485,7 @@ test('the caller template names the reusable workflow at @v1 and carries the fou
   assert.match(copy, /uses: bymaxone\/\.github\/\.github\/workflows\/no-ai-attribution\.yml@v1/)
   assert.match(copy, /types: \[opened, edited, synchronize, reopened\]/)
   assert.match(copy, /pull-requests: read/)
+  assert.match(copy, /^permissions: \{\}$/m)
 })
 
 // Scenario: a title carrying control characters, C0 or C1, is echoed into the job log. Rule: none of
