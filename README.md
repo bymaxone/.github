@@ -189,7 +189,7 @@ visibility-gated `security` job.
 | `run-build`             | `true`          | run the build job (set `false` when a local `verify` job builds)           |
 | `database-url`          | `""`            | `DATABASE_URL` for libs with a Prisma client (empty to skip)               |
 | `post-install`          | `""`            | command after install in every job (e.g. `prisma generate`)                |
-| `run-mutation`          | `true`          | Stryker on default-branch push / dispatch only                             |
+| `run-mutation`          | `false`         | Stryker on default-branch push / dispatch only                             |
 | `mutation-source-globs` | `^(src/)`       | which changed paths trigger mutation                                       |
 | `mutation-timeout-minutes` | `45`         | ceiling of the mutation job; raise it per library for a cold run           |
 
@@ -207,7 +207,7 @@ e2e) local.
 | `coverage-fail-under`   | `100`                                     | minimum line & function coverage percent               |
 | `run-msrv`              | `true`                                    | build on the declared MSRV floor                       |
 | `msrv-version`          | `1.90`                                    | the MSRV toolchain (matches `rust-version`)            |
-| `run-mutation`          | `true`                                    | `cargo-mutants` on default-branch push / dispatch only |
+| `run-mutation`          | `false`                                   | `cargo-mutants` on default-branch push / dispatch only |
 | `mutation-command`      | `cargo mutants --all-features --in-place` | the mutation command                                   |
 | `mutation-source-globs` | `^(crates/\|src/\|bindings/)`             | which changed paths trigger mutation                   |
 

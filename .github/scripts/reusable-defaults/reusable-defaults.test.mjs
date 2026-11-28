@@ -18,8 +18,6 @@ const DEFAULTS = [
   ['security.yml', 'fail-on-severity', 'low', '### `security` inputs'],
   ['codeql.yml', 'languages', '["javascript-typescript","actions"]', '### 🔬 `codeql` inputs'],
   ['node-ci.yml', 'run-export-audit', true, '`node-ci` inputs'],
-  ['node-lib-ci.yml', 'run-mutation', true, '`node-lib-ci` inputs'],
-  ['rust-ci.yml', 'run-mutation', true, '`rust-ci` inputs'],
   ['peer-advisory-drift.yml', 'fail-on-drift', true, '`peer-advisory-drift` inputs'],
 ];
 

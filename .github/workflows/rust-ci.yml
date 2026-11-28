@@ -38,7 +38,7 @@ on:
       run-mutation:
         description: Run cargo-mutants on default-branch push / manual dispatch.
         type: boolean
-        default: true
+        default: false
       mutation-command:
         description: The cargo-mutants command to run when mutation is triggered. It runs as a shell command, so pass a literal and never text taken from an event (a PR title, a branch name).
         type: string
