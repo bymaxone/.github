@@ -130,6 +130,7 @@ test('prereleases that do not decide the floor are not refused', (t) => {
   for (const [range, floor] of [
     ['^2.0.0-rc.1 || ^2.0.0-rc.1', '2.0.0-rc.1'],
     ['^1.0.0 || ^2.0.0-rc.2 || ^2.0.0-rc.1', '1.0.0'],
+    ['^1.0.0-rc.1 || ^2.0.0-beta.1', '1.0.0-rc.1'],
   ]) {
     const result = run(t, 'ioredis', { peers: { ioredis: range } });
     assert.equal(result.status, 0, `${range}: ${result.out}`);
