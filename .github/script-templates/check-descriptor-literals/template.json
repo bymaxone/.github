@@ -1,0 +1,6 @@
+{
+  "files": [
+    { "source": "check-descriptor-literals.mjs", "target": "scripts/check-descriptor-literals.mjs" },
+    { "source": "check-descriptor-literals.spec.ts", "target": "src/check-descriptor-literals.spec.ts" }
+  ]
+}
