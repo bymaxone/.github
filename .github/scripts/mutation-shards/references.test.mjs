@@ -19,10 +19,10 @@ test('the README caller example pins agents-sync to a commit, with the release i
   assert.doesNotMatch(readme, /agents-sync\.yml@v1\b/, 'no example references agents-sync by the alias');
 });
 
-test('the Dependabot template moves that pin in its own group and never takes a new major', () => {
+test('the Dependabot template moves that pin in its own group and is offered a new major', () => {
   const template = read('.github/workflow-templates/dependabot.yml');
   assert.match(template, /bymax-agents-sync:\n\s+patterns:\n\s+- 'bymaxone\/\.github\/\.github\/workflows\/agents-sync\.yml'/);
-  assert.match(template, /dependency-name: 'bymaxone\/\.github\*'\n\s+update-types: \['version-update:semver-major'\]/);
+  assert.doesNotMatch(template, /dependency-name:\s*['"]?bymaxone\/\.github/);
 });
 
 // The block below is spliced into every caller's AGENTS.md and tells a reviewer not to propose a SHA
