@@ -50,7 +50,7 @@ function repo(files, baseline = { files: {} }) {
  */
 function run(root, ...args) {
   const result = spawnSync(process.execPath, [SCRIPT, '--root', root, ...args], {
-    encoding: 'utf8',
+    encoding: 'utf8'
   })
   return { status: result.status, output: `${result.stdout}${result.stderr}` }
 }
@@ -74,7 +74,7 @@ function commitBase(root) {
   spawnSync(
     'git',
     ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'base'],
-    { cwd: root },
+    { cwd: root }
   )
 }
 
@@ -105,7 +105,7 @@ describe('what is a test call', () => {
     }
     assert.deepEqual(
       flagged(lines),
-      lines.map((_, index) => index + 1),
+      lines.map((_, index) => index + 1)
     )
   })
 
@@ -114,7 +114,7 @@ describe('what is a test call', () => {
   it('reports a .each call that is called with a table', () => {
     assert.deepEqual(
       flagged(["it.each([1, 2])('x', (n) => {})", "test.each([[1, 2]])('y', (a, b) => {})"]),
-      [1, 2],
+      [1, 2]
     )
   })
 
@@ -131,7 +131,7 @@ describe('what is a test call', () => {
   it('reports a modifier before .each', () => {
     assert.deepEqual(
       flagged(["it.skip.each([1])('x', () => {})", "it.only.each([1])('y', () => {})"]),
-      [1, 2],
+      [1, 2]
     )
   })
 
@@ -156,7 +156,7 @@ describe('what is a test call', () => {
       '}',
       'function register() {',
       "  it('d', () => {})",
-      '}',
+      '}'
     ]
     assert.deepEqual(flagged(lines), [2, 5, 8, 11])
   })
@@ -179,7 +179,7 @@ describe('what is a test call', () => {
       'it',
       'test.length',
       'foo(it)',
-      "api.test.only('x', fn)",
+      "api.test.only('x', fn)"
     ]
     assert.deepEqual(flagged(lines), [])
   })
@@ -192,7 +192,7 @@ describe('what is a test call', () => {
       "it.name`a`('x', fn)",
       "obj.each([1])('x', fn)",
       "obj.each`a`('x', fn)",
-      "other.skip.each([1])('x', fn)",
+      "other.skip.each([1])('x', fn)"
     ]
     assert.deepEqual(flagged(lines), [])
   })
@@ -202,7 +202,7 @@ describe('what is a test call', () => {
   it('does not report the jest aliases', () => {
     assert.deepEqual(
       flagged(["xit('a', fn)", "fit('b', fn)", "xtest('c', fn)", "ftest('d', fn)"]),
-      [],
+      []
     )
   })
 
@@ -210,7 +210,7 @@ describe('what is a test call', () => {
   it('does not report describe', () => {
     assert.deepEqual(
       flagged(["describe('g', () => {})", 'describe.each([1])(', "  'g', () => {})"]),
-      [],
+      []
     )
   })
 
@@ -241,7 +241,7 @@ describe('what counts as the comment above a test', () => {
       '/**',
       ' * The scenario, over lines.',
       ' */',
-      "it('c', fn)",
+      "it('c', fn)"
     ]
     assert.deepEqual(flagged(lines), [])
   })
@@ -261,7 +261,7 @@ describe('what counts as the comment above a test', () => {
       '',
       '// Scenario: x. Expected: y.',
       '// eslint-disable-next-line max-lines-per-function',
-      "it('b', fn)",
+      "it('b', fn)"
     ]
     assert.deepEqual(flagged(lines), [])
   })
@@ -320,7 +320,7 @@ describe('what counts as the comment above a test', () => {
       '/* eslint-disable-next-line x */',
       '// @ts-expect-error: the fixture is wrong on purpose',
       '// v8 ignore next',
-      '// c8 ignore next',
+      '// c8 ignore next'
     ]
     const lines = directives.flatMap((text) => [text, "it('x', fn)", ''])
     const expected = directives.map((_, index) => index * 3 + 2)
@@ -362,7 +362,7 @@ describe('what counts as the comment above a test', () => {
       '`',
       "it('b', fn)",
       "const c = '/* the scenario */'",
-      "it('c', fn)",
+      "it('c', fn)"
     ]
     assert.deepEqual(flagged(lines), [2, 6, 8])
   })
@@ -387,7 +387,7 @@ describe('what counts as the comment above a test', () => {
     // JSX text that looks like a comment is text, so the test below it is still uncommented.
     assert.deepEqual(
       flagged(['const el = <p>', '// scenario</p>', "it('a', fn)"], 'src/view.spec.tsx'),
-      [3],
+      [3]
     )
   })
 
@@ -407,7 +407,7 @@ describe('what counts as the comment above a test', () => {
       '  a',
       "`('x', fn)",
       '// Scenario: y.',
-      "it.each([1])('y', fn)",
+      "it.each([1])('y', fn)"
     ]
     assert.deepEqual(flagged(lines), [])
   })
@@ -442,7 +442,7 @@ describe('the gate', () => {
       'src/a.test.ts',
       'src/a.test.tsx',
       'test/a.e2e-spec.ts',
-      'src/deep/er/a.spec.ts',
+      'src/deep/er/a.spec.ts'
     ]) {
       const result = run(repo({ [path]: `// x\nconst a = 1\n${BAD}` }))
       assert.equal(result.status, 1, path)
@@ -459,7 +459,7 @@ describe('the gate', () => {
       'src/helper.ts': BAD,
       'src/a.spec.mts': BAD,
       'src/a.spec.js': BAD,
-      'src/a.e2e-spec.tsx': BAD,
+      'src/a.e2e-spec.tsx': BAD
     }
     assert.equal(run(repo(files)).status, 0)
   })
@@ -566,7 +566,7 @@ describe('against a base revision', () => {
     assert.equal(result.status, 1)
     assert.match(
       result.output,
-      /src\/a\.spec\.ts is recorded at 2 offenders, above 1 on the base revision/,
+      /src\/a\.spec\.ts is recorded at 2 offenders, above 1 on the base revision/
     )
   })
 
@@ -588,7 +588,7 @@ describe('against a base revision', () => {
     const result = run(
       repo({ 'src/a.spec.ts': BAD }, { files: { 'src/a.spec.ts': 1 } }),
       '--base',
-      'no-such-ref',
+      'no-such-ref'
     )
     assert.notEqual(result.status, 0)
     assert.match(result.output, /not a revision in this repository/)
@@ -627,7 +627,7 @@ describe('--write-baseline', () => {
       'test/b.spec.ts': "it('x', fn)\nit('y', fn)\n",
       'src/a.spec.ts': "it('x', fn)\n",
       'src/B.spec.ts': "it('x', fn)\n",
-      'src/clean.spec.ts': "// Scenario: x.\nit('x', fn)\n",
+      'src/clean.spec.ts': "// Scenario: x.\nit('x', fn)\n"
     }
     const root = repo(files, { files: {} })
     const written = run(root, '--write-baseline')
@@ -635,12 +635,12 @@ describe('--write-baseline', () => {
     assert.match(written.output, /Wrote 3 baseline entries/)
     const text = readFileSync(join(root, BASELINE), 'utf8')
     assert.deepEqual(JSON.parse(text), {
-      files: { 'src/a.spec.ts': 1, 'src/B.spec.ts': 1, 'test/b.spec.ts': 2 },
+      files: { 'src/a.spec.ts': 1, 'src/B.spec.ts': 1, 'test/b.spec.ts': 2 }
     })
     assert.deepEqual(Object.keys(JSON.parse(text).files), [
       'src/a.spec.ts',
       'src/B.spec.ts',
-      'test/b.spec.ts',
+      'test/b.spec.ts'
     ])
     assert.equal(run(root).status, 0)
   })

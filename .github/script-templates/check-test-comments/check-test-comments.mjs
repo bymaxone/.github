@@ -245,7 +245,7 @@ function parseBaseline(text, path) {
   for (const [file, count] of table) {
     if (!Number.isInteger(count) || count < 1) {
       throw new Error(
-        `${path}: ${file} must record an integer count of 1 or more, got ${String(count)}`,
+        `${path}: ${file} must record an integer count of 1 or more, got ${String(count)}`
       )
     }
   }
@@ -264,7 +264,7 @@ function baselineAt(root, ref, path) {
   try {
     execFileSync('git', ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], {
       cwd: root,
-      stdio: 'ignore',
+      stdio: 'ignore'
     })
   } catch {
     throw new Error(`${ref}: not a revision in this repository`)
@@ -291,11 +291,11 @@ function widening(baseline, base) {
     const inBase = base.get(file)
     if (inBase === undefined) {
       problems.push(
-        `${file} is on the baseline but the base revision does not have it. A new test gets a comment, it is not listed.`,
+        `${file} is on the baseline but the base revision does not have it. A new test gets a comment, it is not listed.`
       )
     } else if (count > inBase) {
       problems.push(
-        `${file} is recorded at ${count} offenders, above ${inBase} on the base revision.`,
+        `${file} is recorded at ${count} offenders, above ${inBase} on the base revision.`
       )
     }
   }
@@ -317,23 +317,23 @@ function problemsOf(found, baseline) {
     if (recorded === undefined) {
       for (const line of lines) {
         problems.push(
-          `${file}:${line}: test call has no comment directly above it. Say what the scenario is and the rule it protects.`,
+          `${file}:${line}: test call has no comment directly above it. Say what the scenario is and the rule it protects.`
         )
       }
     } else if (lines.length > recorded) {
       problems.push(
-        `${file} grew from ${recorded} to ${lines.length} offender(s). A baselined file may only shrink. Uncommented: ${where}.`,
+        `${file} grew from ${recorded} to ${lines.length} offender(s). A baselined file may only shrink. Uncommented: ${where}.`
       )
     } else if (lines.length < recorded) {
       problems.push(
-        `${file} now has ${lines.length} offender(s). Lower its baseline entry from ${recorded} to ${lines.length}.`,
+        `${file} now has ${lines.length} offender(s). Lower its baseline entry from ${recorded} to ${lines.length}.`
       )
     }
   }
   for (const file of baseline.keys()) {
     if (!found.has(file)) {
       problems.push(
-        `${file} is on the baseline but has no offender left or is no longer tracked. Remove its entry.`,
+        `${file} is on the baseline but has no offender left or is no longer tracked. Remove its entry.`
       )
     }
   }
@@ -342,14 +342,14 @@ function problemsOf(found, baseline) {
 
 const root = resolve(option('--root', process.cwd()))
 const baselinePath = resolve(
-  option('--baseline', join(root, 'scripts', 'test-comment-baseline.json')),
+  option('--baseline', join(root, 'scripts', 'test-comment-baseline.json'))
 )
 
 if (process.argv.includes('--write-baseline')) {
   const files = Object.fromEntries(
     [...offendersByFile(root)]
       .map(([path, lines]) => [path, lines.length])
-      .sort(([a], [b]) => a.localeCompare(b)),
+      .sort(([a], [b]) => a.localeCompare(b))
   )
   writeFileSync(baselinePath, `${JSON.stringify({ files }, null, 2)}\n`)
   console.log(`Wrote ${Object.keys(files).length} baseline entries to ${baselinePath}.`)
@@ -362,7 +362,7 @@ const base = baseRef === undefined ? null : baselineAt(root, baseRef, baselinePa
 
 const problems = [
   ...problemsOf(offendersByFile(root), baseline),
-  ...(base === null ? [] : widening(baseline, base)),
+  ...(base === null ? [] : widening(baseline, base))
 ]
 
 if (problems.length > 0) {
