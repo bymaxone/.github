@@ -201,12 +201,13 @@ test('the decide step hands git each score path as one pathspec', () => {
       writeFileSync(join(dir, file), text);
     };
     git('init', '-q');
-    for (const file of ['src/a.js', 'test/b.js', 'cfg/one.json', 'cfg/two.json', 'other.md']) write(file, '1');
+    for (const file of ['src/a.js', 'test/b.js', 'cfg/one.json', 'cfg/two.json', 'other.md', 'pkg/x/src/i.js']) write(file, '1');
     git('add', '-A');
     git('commit', '-qm', 'base');
     const last = git('rev-parse', 'HEAD');
     rmSync(join(dir, 'cfg/two.json'));
     write('other.md', '2');
+    write('pkg/x/src/i.js', '2');
     git('commit', '-qam', 'change');
     const decide = (paths) => {
       const out = join(dir, '.git/out');
@@ -219,6 +220,13 @@ test('the decide step hands git each score path as one pathspec', () => {
     const glob = decide('src/\ncfg/*.json');
     assert.equal(glob.out, 'run=true');
     assert.match(glob.log, /^cfg\/two\.json$/m);
+    // A glob that names a directory selects what changed under it, as the shell's expansion did.
+    for (const paths of ['pkg/*/src', 'pkg/*/src/', 'pkg/*/', 'pk?', 'pkg/[x]', 'pkg/*/src test/']) {
+      assert.equal(decide(paths).out, 'run=true', paths);
+    }
+    // An exclusion is left as written, and a glob over an untouched directory still selects nothing.
+    assert.equal(decide('pkg/ :!pkg/*/src/*').out, 'run=false');
+    assert.equal(decide('tes?').out, 'run=false');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
