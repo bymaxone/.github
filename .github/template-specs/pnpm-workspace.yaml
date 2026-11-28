@@ -1,0 +1,14 @@
+# Two of Jest's dependencies offer an install script that only matters when a prebuilt native binary is
+# missing. The specs need neither, so no dependency runs a script here.
+allowBuilds:
+  '@parcel/watcher': false
+  unrs-resolver: false
+
+# The same forced versions the root workspace carries for the tree jest brings, with the reasons written
+# there (`pnpm-workspace.yaml` at the repository root): all development tooling, all advisories.
+overrides:
+  'brace-expansion@5': '^5.0.12'
+  'minimatch@>=10.0.0 <11.0.1': '>=11.0.1'
+  'test-exclude@^7': '^8'
+  'glob@10': '^14.0.2'
+  'glob@13': '^14.0.2'

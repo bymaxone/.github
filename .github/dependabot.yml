@@ -1,5 +1,6 @@
-# Version and security updates for the one npm manifest in this repository: the test fixture the
-# mutation-full self-test runs on (see README). Its lockfile is what Dependabot reads.
+# Version and security updates for the two npm manifests in this repository: the test fixture the
+# mutation-full self-test runs on, and the Jest toolchain the template specs run on (see README).
+# Their lockfiles are what Dependabot reads.
 #
 # The `github-actions` ecosystem is deliberately absent. The actions in these workflows are pinned
 # to commits and moved on purpose, with the allow-list and the pinning guard watching them, and a
@@ -7,7 +8,9 @@
 version: 2
 updates:
   - package-ecosystem: npm
-    directory: /
+    directories:
+      - /
+      - /.github/template-specs
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
@@ -20,4 +23,11 @@ updates:
       - dependency-name: "@stryker-mutator/*"
         update-types: ["version-update:semver-major"]
       - dependency-name: jest
+        update-types: ["version-update:semver-major"]
+      # The toolchain follows the major lines the libraries compile and test on.
+      - dependency-name: ts-jest
+        update-types: ["version-update:semver-major"]
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/*"
         update-types: ["version-update:semver-major"]

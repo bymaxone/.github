@@ -176,6 +176,12 @@ A library whose `mutate` selects `src/**/*.ts` adds `!src/stryker-scope.data.ts`
 The data file imports a type from the spec, so list it in the `exclude` of both `tsconfig.json` and `tsconfig.build.json`.
 Every pair of an `entry: { ... }` object in `tsup.config.ts` counts, with a quoted or a bare key.
 
+## Specs run here too
+
+Every spec a template carries runs in this repository under Jest, in a layout built from its `template.json`
+(`../scripts/template-specs/run.mjs`). If a spec reads a file the adopter owns, add that
+file under `../template-specs/fixtures/<template>/` at its repository path; a fixture cannot replace a template file.
+
 ## Exempt entries
 
 One entry per spec, `{ "file": "<spec>", "reason": "<line>" }`, in `scripts/mutation-inventory.exempt.json`. The family check

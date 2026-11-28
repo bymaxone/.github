@@ -1,0 +1,17 @@
+{
+  "name": "bymaxone-dotgithub-template-specs",
+  "private": true,
+  "description": "Jest toolchain the script templates' spec files run on in this repository. Nothing consumes or publishes it.",
+  "license": "MIT",
+  "devDependencies": {
+    "@types/jest": "30.0.0",
+    "@types/node": "24.13.2",
+    "jest": "30.5.2",
+    "ts-jest": "29.4.9",
+    "typescript": "5.9.3"
+  },
+  "packageManager": "pnpm@11.20.0",
+  "engines": {
+    "node": ">=24.0.0"
+  }
+}
