@@ -70,11 +70,12 @@ test('a score that cannot be written leaves a warning and a passing step; one th
     mkdirSync(join(dir, 'reports'));
     mkdirSync(join(dir, 'bin'));
     writeFileSync(join(dir, 'reports', 'stryker-shard-1.json'), '{}');
-    const run = (fake) => {
+    const run = (fake, override = {}) => {
       writeFileSync(join(dir, 'bin', 'node'), `#!/bin/sh\n${fake}\n`, { mode: 0o755 });
       writeFileSync(join(dir, 'summary.md'), '');
       const env = { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}`, SHARD: '1',
-        MUTATION_TOOLS: dir, RUNNER_TEMP: dir, GITHUB_STEP_SUMMARY: join(dir, 'summary.md') };
+        MUTATION_TOOLS: dir, RUNNER_TEMP: dir, GITHUB_STEP_SUMMARY: join(dir, 'summary.md'), ...override };
+      if (env.MUTATION_TOOLS === undefined) delete env.MUTATION_TOOLS;
       const out = execFileSync('bash', ['-e', '-c', script], { cwd: dir, env, encoding: 'utf8' });
       return { out, written: readFileSync(join(dir, 'summary.md'), 'utf8') };
     };
@@ -87,6 +88,13 @@ test('a score that cannot be written leaves a warning and a passing step; one th
       const bad = run(fake);
       assert.match(bad.out, /::warning title=Mutation shard 1::/);
       assert.equal(bad.written, '');
+    }
+
+    // A summary file that cannot be appended to (here a directory), and tooling that was never
+    // fetched: both leave the step passing, with the warning.
+    const scored = 'case "$1" in -p) echo "a.js";; */nowhere/*|/score.mjs) exit 1;; *) echo "Mutation score 1";; esac';
+    for (const override of [{ GITHUB_STEP_SUMMARY: dir }, { MUTATION_TOOLS: undefined }]) {
+      assert.match(run(scored, override).out, /::warning title=Mutation shard 1::/);
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
