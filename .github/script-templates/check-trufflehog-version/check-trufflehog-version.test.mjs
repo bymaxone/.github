@@ -109,6 +109,25 @@ describe('a step that fails', () => {
     })
   }
 
+  const bare = (dash, ...with_) => job('      - uses: other/action@v1', '        with:', '          version: 3.100.1', dash, `        ${PIN}`, ...with_)
+  for (const dash of ['      -', '      -   ', '      - # scan', '      -\t']) {
+    it(`reads only its own step when the step opens with ${JSON.stringify(dash)}`, () => {
+      assert.match(messages(bare(dash, '        with:', '          version: 3.100.0')).join(), /with\.version: 3\.100\.0/)
+      assert.match(messages(bare(dash)).join(), /has no readable `with\.version`/)
+      assert.deepEqual(messages(bare(dash, '        with:', '          version: 3.100.1')), [])
+    })
+  }
+
+  it('does not read the `with` of a following step opened by a bare dash', () => {
+    const text = job(`      - ${PIN}`, '      -', '        uses: other/action@v1', '        with:', '          version: 3.100.1')
+    assert.match(messages(text).join(), /has no readable `with\.version`/)
+  })
+
+  it('fails when the lines above the step hold no dash that opens it', () => {
+    const text = job('      - uses: other/action@v1', '      ? odd', `        ${PIN}`, '        with:', '          version: 3.100.1')
+    assert.match(messages(text).join(), /has no readable `with\.version`/)
+  })
+
   it('ignores a commented-out step', () => {
     assert.equal(checkText(job(`      # - ${PIN}`)).steps, 0)
   })

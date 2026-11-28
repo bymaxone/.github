@@ -25,14 +25,18 @@ const indentOf = (line) => line.length - line.trimStart().length
 
 const isContent = (line) => line.trim() !== '' && !line.trimStart().startsWith('#')
 
-/** The lines of the step that holds line `at`, with the dash of its first line blanked so every key lines up. */
+/**
+ * The lines of the step that holds line `at`, with the dash of its first line blanked so every key lines up. The
+ * first line above that is indented less than the keys must be that dash; otherwise the step is returned empty.
+ */
 export function stepLines(lines, at) {
-  const column = lines[at].indexOf('uses:')
-  const opens = (line) => /^ *- /.test(line) && indentOf(line) < column
+  const column = lines[at].search(/uses:/i)
+  const outside = (line) => isContent(line) && indentOf(line) < column
   let start = at
-  while (start > 0 && !opens(lines[start])) start -= 1
+  while (start > 0 && !outside(lines[start])) start -= 1
+  if (!/^ *-(\s|$)/.test(lines[start])) return { column, step: [] }
   let end = at + 1
-  while (end < lines.length && !(isContent(lines[end]) && indentOf(lines[end]) < column)) end += 1
+  while (end < lines.length && !outside(lines[end])) end += 1
   const step = lines.slice(start, end)
   step[0] = step[0].replace('-', ' ')
   return { column, step: step.filter(isContent) }
