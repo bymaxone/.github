@@ -5,8 +5,10 @@
 // Action pinning is not repeated here: the repo-guards workflow already checks every reference from
 // the parsed document and its version comment.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 
 const dir = new URL('../../workflows/', import.meta.url);
@@ -128,4 +130,62 @@ test('a github value mapped through env passes', () => {
   // The expression sits in `env:`, which is the sanctioned route, and the script reads "$SHA".
   const doc = { jobs: { j: { steps: [{ env: { SHA: '${{ github.sha }}' }, run: 'echo "$SHA"' }] } } };
   assert.deepEqual(interpolations(doc), []);
+});
+
+const workflow = (file) => workflows.find((w) => w.file === file).doc;
+const checkouts = (steps) => steps.filter((s) => s.uses?.startsWith('actions/checkout@'));
+
+// The authorship check needs the base branch, which a full-depth checkout already brought. So the
+// job keeps no credential, and the step is run here against a repository that has no reachable remote.
+for (const file of ['node-ci.yml', 'node-lib-ci.yml', 'rust-ci.yml']) {
+  test(`${file}: the authorship check runs on what the checkout brought, with no credential`, () => {
+    const { steps } = workflow(file).jobs.hygiene;
+    const [checkout] = checkouts(steps);
+    assert.equal(checkout.with['persist-credentials'], false);
+    assert.equal(checkout.with['fetch-depth'], 0);
+    const { run } = steps.find((s) => s.name === 'No AI identity in the commits this change introduces');
+
+    const repo = mkdtempSync(join(tmpdir(), 'authorship-'));
+    try {
+      const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', BASE_REF: 'main' };
+      const git = (...args) => execFileSync('git', args, { cwd: repo, env, stdio: 'pipe' });
+      const commit = (...messages) =>
+        git('-c', 'user.name=Dev', '-c', 'user.email=dev@example.com', 'commit', '-q', '--allow-empty',
+          ...messages.flatMap((m) => ['-m', m]));
+      const check = () => spawnSync('bash', ['-e', '-c', run], { cwd: repo, env, encoding: 'utf8' });
+
+      git('init', '-q');
+      commit('base');
+      git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+      git('remote', 'add', 'origin', join(repo, 'no-such-remote'));
+
+      commit('feat: a change');
+      const clean = check();
+      assert.equal(clean.status, 0, clean.stdout + clean.stderr);
+      assert.match(clean.stdout, /no AI identity in 1 commit/);
+
+      commit('feat: another', 'Co-Authored-By: Claude <noreply@example.com>');
+      const offending = check();
+      assert.equal(offending.status, 1, offending.stdout + offending.stderr);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+}
+
+test('agents-sync persists no credential and gives git the same token as gh before it uses the remote', () => {
+  const { steps } = Object.values(workflow('agents-sync.yml').jobs)[0];
+  for (const checkout of checkouts(steps)) assert.equal(checkout.with['persist-credentials'], false);
+  const target = checkouts(steps)[0];
+  const splice = steps.find((s) => s.name === 'Splice the shared block and open a pull request when it moved');
+  assert.equal(splice.env.GH_TOKEN, target.with.token);
+  const lines = splice.run.split('\n').map((l) => l.trim()).filter((l) => !l.startsWith('#'));
+  const helper = lines.indexOf('gh auth setup-git');
+  const remote = lines.findIndex((l) => /\bgit (fetch|push|pull|ls-remote)\b/.test(l));
+  assert.ok(helper >= 0 && remote > helper, `setup-git at ${helper}, first remote use at ${remote}`);
+});
+
+test('no upload hides that it found nothing', () => {
+  const hits = workflows.filter((w) => /if-no-files-found:\s*ignore/.test(w.text)).map((w) => w.file);
+  assert.deepEqual(hits, []);
 });
