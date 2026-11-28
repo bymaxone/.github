@@ -210,7 +210,7 @@ failure leaves the calling job green: read this job itself, and do not add it to
 `peer-floor: ioredis` adds a `Declared peer floors` job: after the frozen install it installs each
 named peer at exactly the lowest version its `peerDependencies` range declares (`^6.0.0` is
 `6.0.0`; with `||`, the lowest alternative), then runs `pnpm typecheck` and `unit-command`. Nothing
-is committed. It reads `^`, `~`, `>=`, `=` and bare versions and refuses other forms. A failure
+is committed. A failure
 fails the calling job, so a `ci-pass` that needs that job covers it.
 
 ### 🦀 `rust-ci` inputs (Rust workspaces)
