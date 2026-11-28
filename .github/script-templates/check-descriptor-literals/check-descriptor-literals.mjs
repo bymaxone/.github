@@ -13,8 +13,8 @@
  * value, a `const` holding one, a function whose every return is one, or a conditional whose two
  * branches are. Names are resolved with the TypeScript checker, through relative imports, so a
  * captured `const create = Object.create` and an imported helper count. A built-in reached through a
- * `let`, a parameter, a property of an object of your own or a path alias such as `@/x` is not
- * followed. A site that cannot be shown
+ * `let`, a parameter, a property of an object of your own, a key that is not written out or a path
+ * alias such as `@/x` is not followed. A site that cannot be shown
  * this way is counted, and so is `defineProperty` taken as a value, because its later calls cannot
  * be read. A prototype changed after the value is built is not seen.
  *
