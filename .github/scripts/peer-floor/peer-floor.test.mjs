@@ -117,6 +117,26 @@ test('a range that states no floor fails before anything is changed', (t) => {
   }
 });
 
+test('two prereleases tied for lowest are refused, in either order', (t) => {
+  for (const range of ['^2.0.0-rc.2 || ^2.0.0-rc.1', '^2.0.0-rc.1 || ^2.0.0-rc.2', '^3.0.0 || ^2.0.0-rc.1 || ^2.0.0-beta.1', '^2.0.0-rc.2 || ^2.0.0-rc.2 || ^2.0.0-rc.1']) {
+    const result = run(t, 'ioredis', { peers: { ioredis: range } });
+    assert.equal(result.status, 1, range);
+    assert.match(result.out, /names no floor this job can read/, range);
+    assert.equal(result.args, null, range);
+  }
+});
+
+test('prereleases that do not decide the floor are not refused', (t) => {
+  for (const [range, floor] of [
+    ['^2.0.0-rc.1 || ^2.0.0-rc.1', '2.0.0-rc.1'],
+    ['^1.0.0 || ^2.0.0-rc.2 || ^2.0.0-rc.1', '1.0.0'],
+  ]) {
+    const result = run(t, 'ioredis', { peers: { ioredis: range } });
+    assert.equal(result.status, 0, `${range}: ${result.out}`);
+    assert.equal(result.manifest.devDependencies.ioredis, floor, range);
+  }
+});
+
 test('a name that cannot be tested fails before anything is changed', (t) => {
   for (const [input, message] of [
     ['   ', /holds no package name/],
