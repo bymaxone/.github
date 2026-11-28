@@ -344,6 +344,36 @@ jobs:
       - name: Run the tests
         run: node --test '.github/scripts/*/*.test.mjs'
 
+  # The `.spec.ts` guards the script templates carry run under Jest in the libraries. The job above runs the
+  # templates' `*.test.mjs` only, so without this one a spec published from here is first executed by a consumer.
+  template-specs:
+    name: Template specs pass under Jest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      # The version is the toolchain's own `packageManager`, not the one of the root mutation fixture.
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
+        with:
+          package_json_file: .github/template-specs/package.json
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          # setup-node would cache through the root package.json's package manager and lockfile, which are
+          # the mutation fixture's. This install is small and runs without a cache.
+          package-manager-cache: false
+
+      - name: Install the Jest toolchain
+        working-directory: .github/template-specs
+        run: pnpm install --frozen-lockfile
+
+      - name: Run the template specs
+        run: node .github/scripts/template-specs/run.mjs
+
   semgrep-rules:
     name: Vendored Semgrep rules pass their tests
     runs-on: ubuntu-latest

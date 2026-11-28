@@ -1,0 +1,7 @@
+{
+  "name": "adopter",
+  "private": true,
+  "scripts": {
+    "check:constants": "node scripts/check-constants.mjs"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "mutate": [
+    "src/**/*.ts",
+    "!src/index.ts",
+    "!src/types.ts",
+    "!src/constants.ts",
+    "!src/codes.ts",
+    "!src/adapter.ts"
+  ]
+}
