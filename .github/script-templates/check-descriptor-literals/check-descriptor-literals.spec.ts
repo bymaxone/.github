@@ -20,6 +20,15 @@ interface Result {
 
 const roots: string[] = []
 
+/**
+ * The environment without git's variables. A git hook exports GIT_DIR and others, and a fixture's git command
+ * would then write to that repository. Passed to every child: deleting from Jest's `process.env` does not
+ * reach them.
+ */
+const ENV = Object.fromEntries(
+  Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_'))
+)
+
 /** One site the rule counts: a descriptor literal with an ordinary prototype. */
 const SITE = "Object.defineProperty(target, 'a', { value: 1 })\n"
 
@@ -27,13 +36,13 @@ const SITE = "Object.defineProperty(target, 'a', { value: 1 })\n"
 function repo(files: Record<string, string>, baseline: unknown = { files: {} }): string {
   const root = mkdtempSync(join(tmpdir(), 'descriptor-literal-spec-'))
   roots.push(root)
-  spawnSync('git', ['init', '-q'], { cwd: root })
+  spawnSync('git', ['init', '-q'], { cwd: root, env: ENV })
   for (const [path, text] of Object.entries(files)) {
     mkdirSync(join(root, dirname(path)), { recursive: true })
     writeFileSync(join(root, path), text)
   }
   setBaseline(root, baseline)
-  spawnSync('git', ['add', '-A'], { cwd: root })
+  spawnSync('git', ['add', '-A'], { cwd: root, env: ENV })
   return root
 }
 
@@ -46,7 +55,8 @@ function setBaseline(root: string, baseline: unknown): void {
 /** Runs the script in `root` and returns its exit status and combined output. */
 function run(root: string, ...args: string[]): Result {
   const result = spawnSync(process.execPath, [SCRIPT, '--root', root, ...args], {
-    encoding: 'utf8'
+    encoding: 'utf8',
+    env: ENV
   })
   return { status: result.status, output: `${result.stdout}${result.stderr}` }
 }
@@ -56,7 +66,7 @@ function commitBase(root: string): void {
   spawnSync(
     'git',
     ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'base'],
-    { cwd: root }
+    { cwd: root, env: ENV }
   )
 }
 
