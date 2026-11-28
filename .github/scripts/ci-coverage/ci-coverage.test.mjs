@@ -51,14 +51,30 @@ test('the glob reaches every directory that holds a test file today', () => {
   }
 });
 
+/**
+ * The template tests a test file imports. A file made only of line comments, blank lines and side-effect imports
+ * runs every import line it holds. Any other file counts for none: telling a live import from one inside a block
+ * comment or a template literal would take a parser.
+ */
+function templatesImportedBy(source) {
+  if (!source.split('\n').every((line) => /^(\/\/.*|import '[^']+';)?$/.test(line))) return [];
+  return [...source.matchAll(/^import '\.\.\/\.\.\/(script-templates\/[^']+)';$/gm)].map((match) => `.github/${match[1]}`);
+}
+
+test('only a live import in a file of comments and imports counts as running a template test', () => {
+  const line = "import '../../script-templates/x/x.test.mjs';";
+  assert.deepEqual(templatesImportedBy(`// why\n\n${line}\n`), ['.github/script-templates/x/x.test.mjs']);
+  assert.deepEqual(templatesImportedBy(`// ${line}\n`), []);
+  assert.deepEqual(templatesImportedBy(`/*\n${line}\n*/\n`), []);
+  assert.deepEqual(templatesImportedBy(`const text = \`\n${line}\n\`;\n`), []);
+});
+
 test('every test a script template carries is imported by a test file the glob reaches', () => {
   // A template keeps its test beside the script, outside the glob, so only an import makes it run here.
-  // The import is read from the start of its line, which a commented-out one does not match.
   const imported = new Set(
     filesBelow('.github/scripts')
       .filter((path) => /^\.github\/scripts\/[^/]+\/[^/]+\.test\.mjs$/.test(path))
-      .flatMap((path) => [...readFileSync(join(ROOT, path), 'utf8').matchAll(/^import '\.\.\/\.\.\/(script-templates\/[^']+)';$/gm)])
-      .map((match) => `.github/${match[1]}`),
+      .flatMap((path) => templatesImportedBy(readFileSync(join(ROOT, path), 'utf8'))),
   );
   const unwired = filesBelow('.github/script-templates').filter((path) => path.endsWith('.test.mjs') && !imported.has(path));
   assert.deepEqual(unwired, []);
