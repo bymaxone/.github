@@ -189,3 +189,12 @@ test('no upload hides that it found nothing', () => {
   const hits = workflows.filter((w) => /if-no-files-found:\s*ignore/.test(w.text)).map((w) => w.file);
   assert.deepEqual(hits, []);
 });
+
+test('node-lib-ci never queues one default-branch run behind another', () => {
+  // A concurrency group keeps one pending run: the next one to queue cancels it, even where
+  // cancel-in-progress is false, and the dropped push is then never gated or mutated. So a run on
+  // the default branch has a group of its own, and every other ref still shares one per ref.
+  const { group } = workflows.find((w) => w.file === 'node-lib-ci.yml').doc.concurrency;
+  const onDefault = "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)";
+  assert.equal(group, `node-lib-ci-\${{ github.workflow }}-\${{ ${onDefault} && github.run_id || github.ref }}`);
+});
