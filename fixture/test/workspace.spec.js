@@ -21,7 +21,7 @@ require('../src/text');
 const OWN = new Set([
   '.github', '.gitignore', 'AGENTS.md', 'LICENSE', 'README.md', 'agents', 'fixture',
   'jest.config.js', 'jest.stryker.config.js', 'package.json',
-  'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'profile', 'stryker.config.json',
+  'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'profile', 'stryker.config.json', 'template-specs',
 ]);
 // What a run itself leaves at the root: dependencies, the report directory, Stryker's sandbox and
 // the per-shard configs it is given. None of them is ours to forbid.
