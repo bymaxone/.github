@@ -33,8 +33,8 @@ on:
       semgrep:
         description: >-
           `off`, `warn` or `enforce`. Runs Semgrep over the whole checkout, with the rules this
-          repository vendors plus the registry packs named in `semgrep-config`. `warn` annotates
-          findings and stays green; `enforce` fails the check. A scan that could not fetch its
+          repository vendors plus the registry packs named in `semgrep-config`. Inline `nosemgrep`
+          comments in the scanned tree are not honoured. `warn` annotates findings and stays green; `enforce` fails the check. A scan that could not fetch its
           rules is reported as NOT SCANNED, a warning in `warn` and a failure in `enforce`.
         type: string
         default: "off"
@@ -47,9 +47,10 @@ on:
         default: ""
       dependency-review:
         description: >-
-          Run the dependency-review job on pull requests. On by default. Set it to false where the
-          repository has no dependency graph (a private one without Code Security), so the other
-          jobs, such as `signatures`, can run on pull requests without that one failing.
+          Run the dependency-review job on pull requests. On by default. Set it to false only on a
+          private repository without a dependency graph (one without Code Security), so the other
+          jobs, such as `signatures`, can run on pull requests without that one failing. On a public
+          repository `false` is deprecated and refused: the job runs and fails.
         type: boolean
         default: true
 
@@ -63,10 +64,17 @@ jobs:
   dependency-review:
     name: Dependency review
     # Only meaningful on a pull request — it diffs the PR's dependency changes.
-    if: github.event_name == 'pull_request' && inputs['dependency-review']
+    if: github.event_name == 'pull_request' && (inputs['dependency-review'] || !github.event.repository.private)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      # With the input off this job runs only on a public repository, where the review is free.
+      - name: Refuse turning the review off on a public repository
+        if: ${{ !inputs['dependency-review'] }}
+        run: |
+          echo "::error title=security::dependency-review: false is only for a private repository without Code Security. Remove the input: the review is free on a public repository."
+          exit 1
+
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
@@ -275,7 +283,7 @@ jobs:
           chmod 777 "$reports"
           status=0
           docker run --rm --volume "${GITHUB_WORKSPACE}:/src:ro" --volume "${SEMGREP_RULES}:/rules:ro" --volume "${reports}:/out" --workdir /src "${SEMGREP_IMAGE}" \
-            semgrep scan --metrics=off --error --disable-version-check --verbose --json-output=/out/semgrep.json --config /rules ${config_args[@]+"${config_args[@]}"} \
+            semgrep scan --metrics=off --error --disable-nosem --disable-version-check --verbose --json-output=/out/semgrep.json --config /rules ${config_args[@]+"${config_args[@]}"} \
             >"$out" 2>"$err" || status=$?
 
           # A finished scan (exit 0 or 1) is read through its report. A rule that failed to load or parse

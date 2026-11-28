@@ -32,12 +32,9 @@ on:
       harden-runner:
         description: >-
           Run step-security/harden-runner in egress-audit mode before anything
-          else. Off by default: it is a third-party action, and adding one to a
-          repository that did not ask for it is a supply-chain decision, not a
-          detail. Three repos converted to this workflow already ran it, and
-          this input is how they keep it.
+          else. On by default; audit mode records the job's outbound traffic.
         type: boolean
-        default: false
+        default: true
       queries:
         description: >-
           Query suite handed to the CodeQL init action. Empty selects the default

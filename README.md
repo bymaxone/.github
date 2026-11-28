@@ -568,7 +568,7 @@ must be explicit.)
 | `languages` | `["javascript-typescript"]` | a JSON array of CodeQL languages, one job each |
 | `build-mode` | `none` | `none` suits interpreted languages; a compiled one needs `autobuild` or `manual` |
 | `queries` | _(empty: the default suite)_ | the query suite handed to the init action; a caller that omits `security-extended` where it ran before analyses less |
-| `harden-runner` | `false` | run `step-security/harden-runner` in egress-audit mode first; off because adding a third-party action is a supply-chain decision |
+| `harden-runner` | `true` | run `step-security/harden-runner` in egress-audit mode first |
 | `allow-private` | `false` | also analyse a private or internal repository; set it only where the repository has GitHub Code Security, since the SARIF upload is refused without it |
 
 ### CodeQL: default setup vs. a version-controlled `codeql.yml`
@@ -600,7 +600,8 @@ A private repository that has Code Security can run the analysis too: pass `allo
 
 A private repository **without** Code Security can still run the `security` caller on pull requests, for
 the other jobs, with `dependency-review: false`. That skips only the dependency review (it needs the
-dependency graph) and leaves `signatures` and `semgrep` as they are:
+dependency graph) and leaves `signatures` and `semgrep` as they are. On a public repository the input
+is deprecated: `false` fails the dependency-review check.
 
 ```yaml
 security:
@@ -632,7 +633,7 @@ security:
 | ------------------ | ------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `fail-on-severity` | `high`  | minimum severity that fails the dependency review                                                                             |
 | `deny-licenses`    | `""`    | comma-separated SPDX licenses to reject                                                                                       |
-| `dependency-review` | `true` | `false` skips only the dependency-review job (no dependency graph on a private repository without Code Security) |
+| `dependency-review` | `true` | `false` skips only the dependency-review job, on a private repository without Code Security; on a public one it is deprecated and fails the check |
 | `signatures`       | `off`   | `off`, `warn` or `enforce`: `npm audit signatures` over the lockfile                                                          |
 | `semgrep`          | `off`   | `off`, `warn` or `enforce`: Semgrep over the whole checkout, see below                                                        |
 | `semgrep-config`   | `""`    | whitespace-separated registry packs, each one `--config` value (`p/<name>` or `r/<path>`); empty uses the vendored rules alone |
@@ -642,7 +643,7 @@ security:
 `semgrep: warn` (or `enforce`) runs Semgrep in a pinned, non-root image
 (pinned by digest in the workflow) over the **whole** checkout. The workspace is mounted
 read-only, which rules out the diff-aware `--baseline-commit` mode (it writes to `.git`), so every run
-scans everything. The job holds `contents: read` only and uses no secret; it uploads no SARIF, which
+scans everything. Inline `nosemgrep` comments in the scanned tree are not honoured. The job holds `contents: read` only and uses no secret; it uploads no SARIF, which
 would need `security-events: write`. The verdict is the job's exit code, and the findings are in the
 log and the job summary. `warn` annotates a warning and stays green, `enforce` fails the check, so roll
 out as `warn` and move to `enforce` once the repository runs clean.

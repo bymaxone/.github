@@ -44,6 +44,8 @@ test('the image carries a digest and the workspace is mounted read-only', () => 
   assert.match(scan, /docker run --rm --volume "\$\{GITHUB_WORKSPACE\}:\/src:ro"/);
   assert.match(scan, /--volume "\$\{SEMGREP_RULES\}:\/rules:ro"/);
   assert.match(scan, /--metrics=off/);
+  // An inline `nosemgrep` comment in the scanned tree must not hide a finding.
+  assert.match(scan, /semgrep scan [^\n]*--disable-nosem /);
   assert.match(scan, /--config \/rules/);
   assert.doesNotMatch(scan, /--baseline-commit/);
 });
