@@ -32,6 +32,18 @@ as `"size": "node scripts/check-dist-fresh.mjs && node scripts/check-size.mjs"`,
 build, not a proof of what was built.
 A library copies the template byte for byte.
 
+## check-descriptor-literals
+
+Fails when shipped `src/` TypeScript hands `Object.defineProperty`, `Reflect.defineProperty`,
+`Object.defineProperties` or `Object.create` a descriptor that the source does not show to be null-prototype, and
+is not on a baseline that can only shrink (`scripts/descriptor-literal-baseline.json`, written with
+`--write-baseline`). The engine reads a descriptor's fields through its prototype chain, so a planted
+`Object.prototype.get` breaks an ordinary `{ value }` literal. The script's header lists the accepted forms; the
+plain fix is `{ __proto__: null, value }`. Specs, `__tests__`, `__mocks__` and `test/` directories are not read. It
+needs `typescript`, and its spec a jest that matches `src/**/*.spec.ts`. Wire it as
+`"check:descriptor-literals": "node scripts/check-descriptor-literals.mjs"` and run it in the CI job that runs the other
+`check:*` scripts, with `--base origin/<default branch>` on pull requests.
+
 ## check-double-assertions
 
 Fails when a tracked `src/` or `test/` TypeScript file holds an `x as unknown as T` that is not on a baseline
@@ -189,6 +201,7 @@ reads the `file` of each entry; the reason is the line below.
 
 | Template | Spec files | Reason |
 | --- | --- | --- |
+| `check-descriptor-literals` | `src/check-descriptor-literals.spec.ts` | Runs `scripts/check-descriptor-literals.mjs` as a child process and imports nothing from `src/`, so it judges no mutant. |
 | `check-dist-fresh` | none | Its test is `scripts/check-dist-fresh.test.mjs`, not a `src/` spec, so the mutation inventory does not list it. |
 | `check-double-assertions` | `src/check-double-assertions.spec.ts` | Runs `scripts/check-double-assertions.mjs` as a child process and imports nothing from `src/`, so it judges no mutant. |
 | `check-function-length` | `src/check-function-length.spec.ts`, `src/check-function-length.baseline.spec.ts`, `src/check-function-length.key.spec.ts` | Runs `scripts/check-function-length.mjs` (or `scripts/function-length-key.mjs`) as a child process and imports nothing from `src/`, so it judges no mutant. |
