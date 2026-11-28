@@ -405,8 +405,8 @@ jobs:
             const [, indent, key, value] = entry
             path.length = indent.length / 2
             path.push(unquote(key))
-            const [top, importer, section, name, field] = path
-            if (top === 'importers' && importer === '.' && section === 'devDependencies' && field === 'specifier')
+            const [, importer, section, name, field] = path
+            if (importer === '.' && section === 'devDependencies' && field === 'specifier')
               specifiers.set(name, unquote(value))
           }
 

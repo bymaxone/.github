@@ -53,14 +53,14 @@ const block = (specifier) =>
       ? []
       : ['      ' + quote(name) + ':', '        specifier: ' + quote(specifier(name, range)), '        version: 5.1.0'],
   )
-// A first document and a sibling importer carry the same names, and neither may be read.
+// A first document, a later section and a sibling importer carry the same names: none may be read.
 const decoy = block(() => '0.0.0')
 writeFileSync(
   'pnpm-lock.yaml',
   [
     "lockfileVersion: '9.0'", '', 'importers:', '', '  .:', '    packageManagerDependencies:', ...decoy, '---',
     "lockfileVersion: '9.0'", '', 'importers:', '', '  .:', '    devDependencies:',
-    ...block((name, range) => overrides[name] ?? range), '', '  packages/other:', '    devDependencies:', ...decoy, '',
+    ...block((name, range) => overrides[name] ?? range), '    dependencies:', ...decoy, '', '  packages/other:', '    devDependencies:', ...decoy, '',
   ].join('\\n'),
 )
 for (const [name, version] of Object.entries(${JSON.stringify(newest)}))
