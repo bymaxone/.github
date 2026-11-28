@@ -1,7 +1,8 @@
 // Guards node-lib-ci's `peer-latest` job: which names it accepts, that an overridden peer is
 // refused instead of silently tested, and what it reports before and after the update.
 // Layer: CI tooling. The workflow is parsed by Ruby's Psych; its step runs under bash against a
-// fixture repository, with a stand-in `pnpm` that records the call and installs a given version.
+// fixture repository, with a stand-in `pnpm` that records the call, installs a given version and
+// writes the importer section of the lockfile, with a given specifier where an override applies.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -19,7 +20,7 @@ const PEERS = { ioredis: '^5.0.0', '@nestjs/common': '^11.0.0', bullmq: '^6.0.0'
 function run(
   t,
   input,
-  { overrides = [], newest = {}, installed = { ioredis: '5.1.0', '@nestjs/common': '11.0.0' } } = {},
+  { overrides = {}, newest = {}, installed = { ioredis: '5.1.0', '@nestjs/common': '11.0.0' }, peers = PEERS } = {},
 ) {
   const root = mkdtempSync(join(tmpdir(), 'peer-latest-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -27,14 +28,11 @@ function run(
     mkdirSync(join(root, path, '..'), { recursive: true });
     writeFileSync(join(root, path), text);
   };
-  const lock = ["lockfileVersion: '9.0'", '', 'settings:', '  autoInstallPeers: true', ''];
-  if (overrides.length) lock.push('overrides:', ...overrides.map((line) => `  ${line}`), '');
-  lock.push('importers:', '', '  .:', '    devDependencies:', '      ioredis:', '        version: 5.1.0', '');
-  put('pnpm-lock.yaml', lock.join('\n'));
   put(
     'package.json',
     JSON.stringify({
-      peerDependencies: PEERS,
+      name: '@bymax-one/nest-queue',
+      peerDependencies: peers,
       devDependencies: { ioredis: '5.1.0' },
       dependencies: { '@nestjs/common': '11.0.0' },
     }),
@@ -44,8 +42,27 @@ function run(
   put(
     'bin/pnpm',
     `#!/usr/bin/env node
-const { writeFileSync } = require('node:fs')
+const { readFileSync, writeFileSync } = require('node:fs')
 writeFileSync('pnpm-args.json', JSON.stringify(process.argv.slice(2)))
+const quote = (text) => (/^[a-z0-9^~]/i.test(text) && !text.endsWith(':') ? text : "'" + text.replaceAll("'", "''") + "'")
+const overrides = ${JSON.stringify(overrides)}
+const declared = Object.entries(JSON.parse(readFileSync('package.json', 'utf8')).devDependencies)
+const block = (specifier) =>
+  declared.flatMap(([name, range]) =>
+    overrides[name] === null
+      ? []
+      : ['      ' + quote(name) + ':', '        specifier: ' + quote(specifier(name, range)), '        version: 5.1.0'],
+  )
+// A first document and a sibling importer carry the same names, and neither may be read.
+const decoy = block(() => '0.0.0')
+writeFileSync(
+  'pnpm-lock.yaml',
+  [
+    "lockfileVersion: '9.0'", '', 'importers:', '', '  .:', '    packageManagerDependencies:', ...decoy, '---',
+    "lockfileVersion: '9.0'", '', 'importers:', '', '  .:', '    devDependencies:',
+    ...block((name, range) => overrides[name] ?? range), '', '  packages/other:', '    devDependencies:', ...decoy, '',
+  ].join('\\n'),
+)
 for (const [name, version] of Object.entries(${JSON.stringify(newest)}))
   writeFileSync('node_modules/' + name + '/package.json', JSON.stringify({ version }))
 `,
@@ -77,7 +94,7 @@ test('the job is off unless the input names something, and reads it only from th
 test('each named peer gets its declared range and is updated, with both versions printed', (t) => {
   const result = run(t, ' ioredis\n@nestjs/common ioredis ', { newest: { ioredis: '5.9.0' } });
   assert.equal(result.status, 0, result.out);
-  assert.deepEqual(result.args, ['update', 'ioredis', '@nestjs/common']);
+  assert.deepEqual(result.args, ['update', 'ioredis', '@nestjs/common', '--no-save']);
   assert.deepEqual(result.manifest.devDependencies, { ioredis: '^5.0.0', '@nestjs/common': '^11.0.0' });
   assert.deepEqual(result.manifest.dependencies, {});
   assert.match(result.out, /^ioredis \^5\.0\.0: lockfile 5\.1\.0, testing 5\.9\.0$/m);
@@ -103,34 +120,28 @@ test('a name that cannot be tested fails before anything is changed', (t) => {
   }
 });
 
-test('a peer set by a pnpm override fails with the reason, in every spelling of the key', (t) => {
-  for (const [name, line] of [
-    ['bullmq', 'bullmq: 6.7.10'],
-    ['bullmq', "bullmq@6: '^6.7.0'"],
-    ['bullmq', "'bullmq@>=6': 6.7.10"],
-    ['bullmq', "'bullmq@<6 || >7': 6.7.10"],
-    ['@nestjs/common', "'@nestjs/common': 11.0.0"],
-    ['@nestjs/common', "'@nestjs/common@11': 11.0.0"],
+test('a peer that pnpm did not resolve from its peer range fails with the reason', (t) => {
+  for (const [name, specifier] of [
+    ['bullmq', '6.7.10'],
+    ['bullmq', '^6'],
+    ['bullmq', '>=6.0.0 <7'],
+    ['bullmq', null],
+    ['@nestjs/common', '11.0.0'],
   ]) {
-    const result = run(t, name, { overrides: ['esbuild: ^0.28.1', line] });
-    assert.equal(result.status, 1, line);
-    assert.match(result.out, /is set by a pnpm override/, line);
-    assert.equal(result.args, null, line);
+    const result = run(t, `ioredis ${name}`, {
+      overrides: { [name]: specifier },
+      installed: { [name]: '6.0.0', ioredis: '5.1.0' },
+    });
+    assert.equal(result.status, 1, `${name} ${specifier}`);
+    assert.match(result.out, new RegExp(`'${name}' was not resolved from its peer range`), `${name} ${specifier}`);
   }
 });
 
-test('an override that does not set the peer itself does not block it', (t) => {
-  const result = run(t, 'bullmq', {
-    overrides: [
-      'bullmq-otel: 2.0.1',
-      'bullmq>ioredis: 5.1.0',
-      'some-parent>bullmq: 6.7.10',
-      "'some-parent@>=2>bullmq@<7': 6.7.10",
-      "'@scope/parent>bullmq': 6.7.10",
-    ],
-    installed: { bullmq: '6.0.0' },
-  });
-  assert.equal(result.status, 0, result.out);
+test('a range that the lockfile quotes is compared unquoted', (t) => {
+  for (const range of ['>=5.0.0 <7', '^5.0.0 || ^6.0.0', "'quoted'", 'catalog:', '*']) {
+    const result = run(t, 'ioredis', { peers: { ioredis: range } });
+    assert.equal(result.status, 0, `${range}: ${result.out}`);
+  }
 });
 
 test('a peer missing from node_modules after the update fails', (t) => {

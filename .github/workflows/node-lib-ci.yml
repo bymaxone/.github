@@ -371,25 +371,9 @@ jobs:
           const manifest = JSON.parse(readFileSync('package.json', 'utf8'))
           const peers = manifest.peerDependencies ?? {}
 
-          // The lockfile records the overrides in force, wherever they were declared. A key is
-          // `name`, `name@range` or `parent>name`; the last one sets only that parent's dependency.
-          const overridden = new Set()
-          let inOverrides = false
-          for (const line of readFileSync('pnpm-lock.yaml', 'utf8').split('\n')) {
-            if (/^\S/.test(line)) inOverrides = line.trimEnd() === 'overrides:'
-            else if (inOverrides) {
-              const key = /^ {2}('[^']+'|[^\s'][^:]*):/.exec(line)?.[1].replaceAll("'", '')
-              if (!key || /[^ |@]>/.test(key)) continue
-              const at = key.indexOf('@', 1)
-              overridden.add(at > 0 ? key.slice(0, at) : key)
-            }
-          }
-
           for (const name of names) {
             if (!/^(@[a-z0-9~][a-z0-9._~-]*\/)?[a-z0-9~][a-z0-9._~-]*$/i.test(name)) fail(`'${name}' is not a package name.`)
             if (!Object.hasOwn(peers, name)) fail(`'${name}' is not declared in peerDependencies.`)
-            if (overridden.has(name))
-              fail(`'${name}' is set by a pnpm override, so this job would test the override and not the newest version in range. Remove the name from peer-latest or remove the override.`)
           }
 
           const installed = (name) => {
@@ -408,9 +392,27 @@ jobs:
             manifest.devDependencies[name] = peers[name]
           }
           writeFileSync('package.json', `${JSON.stringify(manifest, null, 2)}\n`)
-          execFileSync('pnpm', ['update', ...names], { stdio: 'inherit' })
+          execFileSync('pnpm', ['update', ...names, '--no-save'], { stdio: 'inherit' })
+
+          // pnpm decides which override applies. It records what it resolved each name from in the
+          // lockfile: the range written above, unless an override replaced or removed it.
+          const unquote = (text) => (text.startsWith("'") ? text.slice(1, -1).replaceAll("''", "'") : text)
+          const specifiers = new Map()
+          const path = []
+          for (const line of readFileSync('pnpm-lock.yaml', 'utf8').split('\n')) {
+            const entry = /^( *)('(?:[^']|'')*'|[^\s'][^:]*):(?: (.*))?$/.exec(line)
+            if (!entry) continue
+            const [, indent, key, value] = entry
+            path.length = indent.length / 2
+            path.push(unquote(key))
+            const [top, importer, section, name, field] = path
+            if (top === 'importers' && importer === '.' && section === 'devDependencies' && field === 'specifier')
+              specifiers.set(name, unquote(value))
+          }
 
           for (const name of names) {
+            if (specifiers.get(name) !== peers[name])
+              fail(`'${name}' was not resolved from its peer range: a pnpm override sets it, so this job would test the override and not the newest version in range. Remove the name from peer-latest or remove the override.`)
             const resolved = installed(name)
             if (resolved === 'not installed') fail(`'${name}' is not in node_modules after the update.`)
             const note = resolved === locked.get(name) ? ' (latest in range = locked)' : ''
