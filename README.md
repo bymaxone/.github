@@ -198,6 +198,12 @@ visibility-gated `security` job.
 | `run-mutation`          | `false`         | Stryker on default-branch push / dispatch only                             |
 | `mutation-source-globs` | `^(src/)`       | which changed paths trigger mutation                                       |
 | `mutation-timeout-minutes` | `45`         | ceiling of the mutation job; raise it per library for a cold run           |
+| `peer-latest`           | `""`            | peers to test at the newest version in range. Non-blocking: a library that opted in must show `peer-latest` green, or a recorded known limit, in its release PR |
+
+`peer-latest: ioredis` adds a `Latest peers in range` job: after the frozen install it moves each
+named peer to the newest version its `peerDependencies` range and the repository's pnpm settings
+(such as `minimumReleaseAge`) allow. Nothing is committed. The job sets `continue-on-error`, so its
+failure leaves the calling job green: read this job itself, and do not add it to a branch ruleset.
 
 ### 🦀 `rust-ci` inputs (Rust workspaces)
 
