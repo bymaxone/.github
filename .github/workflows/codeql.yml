@@ -148,6 +148,34 @@ jobs:
         with:
           persist-credentials: false
 
+      # `actions/unpinned-tag` flags every tag reference whose owner is not on its trusted list, and
+      # callers reference this organization's reusables by the `v1` tag on purpose. This model pack
+      # adds the owner to that list. CodeQL detects a pack under `.github/codeql/extensions` of the
+      # analysed repository. `codeql-selftest.yml` proves it on a real analysis.
+      # https://codeql.github.com/docs/codeql-language-guides/customizing-library-models-for-actions/
+      - name: Trust this organization's own tag references
+        if: ${{ matrix.language == 'actions' }}
+        run: |
+          pack=.github/codeql/extensions/bymaxone-trusted-owners
+          mkdir -p "$pack/models"
+          cat > "$pack/codeql-pack.yml" <<'EOF'
+          name: bymaxone/trusted-owners
+          version: 0.0.0
+          library: true
+          extensionTargets:
+            codeql/actions-all: '*'
+          dataExtensions:
+            - models/**/*.yml
+          EOF
+          cat > "$pack/models/trusted-owner.model.yml" <<'EOF'
+          extensions:
+            - addsTo:
+                pack: codeql/actions-all
+                extensible: trustedActionsOwnerDataModel
+              data:
+                - ["bymaxone"]
+          EOF
+
       # Pinned to the newest revision already in use across the org. The copies
       # this replaces sat on v4.37.0, v4.37.1 and v4.37.4 — centralising on the
       # oldest would have been a downgrade for three repositories.
