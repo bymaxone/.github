@@ -46,11 +46,11 @@ on:
         default: peer-advisory-drift
       fail-on-drift:
         description: >-
-          Also fail the job when drift is found. Off by default: the tracking
-          issue is the signal, and a red scheduled run on the default branch is
-          noise that trains people to ignore it.
+          Also fail the job when drift is found, after the tracking issue is
+          written. On by default, so a published range that admits an advisory
+          shows as a red run. `false` leaves the issue as the only signal.
         type: boolean
-        default: false
+        default: true
     outputs:
       drift-count:
         description: >-

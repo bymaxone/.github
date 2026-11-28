@@ -22,7 +22,7 @@ on:
           JSON array of CodeQL languages to analyse, one job each — for example
           '["javascript-typescript"]' or '["javascript-typescript","rust"]'.
         type: string
-        default: '["javascript-typescript"]'
+        default: '["javascript-typescript","actions"]'
       build-mode:
         description: >-
           CodeQL build mode. `none` suits interpreted languages; a compiled one
