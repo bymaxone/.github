@@ -21,7 +21,7 @@ Rules for an app (Next.js / NestJS / React-Native) that consumes a library via
   `noImplicitOverride`, `verbatimModuleSyntax`. **Zero `any`.**
 - Build optional object fields with conditional spread; `import type` for
   type-only imports.
-- No suppression comments without a written justification.
+- No suppression comments.
 
 ## Web
 

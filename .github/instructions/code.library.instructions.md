@@ -28,5 +28,5 @@ Rules for a NestJS/TypeScript library that ships to consumers.
   `noImplicitOverride`, `verbatimModuleSyntax`.
 - **Zero `any`** — use `unknown` with type guards; generics for typed APIs.
 - Import types with `import type { … }` when the value is not used at runtime.
-- No suppression comments without a written justification.
+- No suppression comments.
 - Every exported symbol carries JSDoc.

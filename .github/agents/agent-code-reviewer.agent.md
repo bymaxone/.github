@@ -20,7 +20,6 @@ rules from `.github/copilot-instructions.md`.
       non-test Rust code
 - [ ] No `any` / `as any` in TypeScript source
 - [ ] No `#[allow(...)]`, `@ts-ignore`, `@ts-expect-error`, or `eslint-disable`
-      without a written justification
 - [ ] No secrets, tokens, or credentials in any file (only local/dev fixtures)
 - [ ] No secrets, tokens, OTP codes, or PII written to logs or error messages
 - [ ] The transport layer maps internal errors to the stable envelope and never
