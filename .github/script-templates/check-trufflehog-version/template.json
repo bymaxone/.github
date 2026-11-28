@@ -1,0 +1,6 @@
+{
+  "files": [
+    { "source": "check-trufflehog-version.mjs", "target": "scripts/check-trufflehog-version.mjs" },
+    { "source": "check-trufflehog-version.test.mjs", "target": "scripts/check-trufflehog-version.test.mjs" }
+  ]
+}
