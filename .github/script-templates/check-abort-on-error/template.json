@@ -1,0 +1,6 @@
+{
+  "files": [
+    { "source": "check-abort-on-error.mjs", "target": "scripts/check-abort-on-error.mjs" },
+    { "source": "check-abort-on-error.test.mjs", "target": "scripts/check-abort-on-error.test.mjs" }
+  ]
+}
