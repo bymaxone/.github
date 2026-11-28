@@ -318,7 +318,9 @@ jobs:
 
 ### 🧬 `mutation-full` inputs (cold mutation run)
 
-The weekly cold Stryker run that also refreshes the baseline the per-push job restores. It
+The weekly cold Stryker run that also refreshes the baseline the per-push job restores. It saves
+the baseline as `stryker-incremental-<sha>-full-<run>-<attempt>`, so a per-push job that already
+saved `stryker-incremental-<sha>` for the same commit does not block it. It
 runs as one job by default. When a library's mutant count stops fitting one runner (a Stryker
 worker grows to several GiB over a long run, and a lost runner reports no error), set
 `shards` above 1 and the run is split across runners and merged.
