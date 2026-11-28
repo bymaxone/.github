@@ -1,0 +1,24 @@
+# Throwaway measurement, on a scratch branch only; never merged. Stands in for a reusable workflow
+# that declares its own concurrency group and never cancels a run in progress.
+name: probe-called
+
+on:
+  workflow_call:
+    inputs:
+      probe:
+        type: string
+        required: true
+
+concurrency:
+  group: probe-called-${{ inputs.probe }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  slow:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: sleep 90
