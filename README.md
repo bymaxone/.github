@@ -202,10 +202,9 @@ visibility-gated `security` job.
 
 `peer-latest: ioredis` adds a `Latest peers in range` job: after the frozen install it moves each
 named peer to the newest version its `peerDependencies` range allows, prints the lockfile version
-beside it, and runs `pnpm typecheck` and `unit-command`. Nothing is committed. It fails on a name
-that is not a declared peer or that a pnpm override sets. Leave it out of the branch ruleset: it
-is skipped while the input is empty, and a new release of a peer can turn it red on a day nothing
-in the repository changed.
+beside it, and runs `pnpm typecheck` and `unit-command`. Nothing is committed. Leave it out of the
+branch ruleset: it is skipped while the input is empty, and a new release of a peer can turn it red
+on a day nothing in the repository changed.
 
 ### 🦀 `rust-ci` inputs (Rust workspaces)
 
