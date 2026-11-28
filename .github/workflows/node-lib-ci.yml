@@ -33,6 +33,12 @@ on:
         description: Run the build job.
         type: boolean
         default: true
+      peer-latest:
+        description: >-
+          Space-separated names of declared peerDependencies to test at the newest version their
+          range allows, in a job of its own. Empty (the default) skips the job.
+        type: string
+        default: ''
       database-url:
         description: DATABASE_URL env for libs touching a Prisma client (empty to skip).
         type: string
@@ -323,6 +329,98 @@ jobs:
           library-repo: ${{ inputs.library-repo }}
           post-install: ${{ inputs.post-install }}
       - run: ${{ inputs.build-command }}
+
+  # The lockfile holds one version of each peer, while a consumer installs whatever the
+  # declared range allows. Opt-in, and not a check to require in a ruleset: it can turn red
+  # on a day nothing in the repository changed.
+  peer-latest:
+    name: Latest peers in range
+    needs: install
+    if: inputs.peer-latest != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: bymaxone/.github/.github/actions/setup-node-pnpm@v1
+        with:
+          node-version: ${{ inputs.node-version }}
+          library-repo: ${{ inputs.library-repo }}
+          post-install: ${{ inputs.post-install }}
+      # `pnpm add <name>@<range>` keeps a locked version that already satisfies the range, so
+      # the range is written to the manifest and the name is updated instead.
+      - name: Move each named peer to the newest version in its range
+        shell: bash
+        env:
+          PEER_LATEST: ${{ inputs.peer-latest }}
+        run: |
+          node <<'EOF'
+          const { readFileSync, writeFileSync } = require('node:fs')
+          const { execFileSync } = require('node:child_process')
+
+          const fail = (message) => {
+            console.log(`::error title=peer-latest::${message}`)
+            process.exit(1)
+          }
+          const names = [...new Set((process.env.PEER_LATEST ?? '').split(/\s+/).filter(Boolean))]
+          if (!names.length) fail('the input holds no package name.')
+
+          const manifest = JSON.parse(readFileSync('package.json', 'utf8'))
+          const peers = manifest.peerDependencies ?? {}
+
+          // The lockfile records the overrides in force, wherever they were declared. A key is
+          // `name`, `name@range` or `parent>name`.
+          const overridden = new Set()
+          let inOverrides = false
+          for (const line of readFileSync('pnpm-lock.yaml', 'utf8').split('\n')) {
+            if (/^\S/.test(line)) inOverrides = line.trimEnd() === 'overrides:'
+            else if (inOverrides) {
+              const key = /^ {2}('[^']+'|[^\s'][^:]*):/.exec(line)?.[1].replaceAll("'", '')
+              if (!key) continue
+              const selector = key.split(/(?<=[^ |@])>/).pop()
+              const at = selector.lastIndexOf('@')
+              overridden.add(at > 0 ? selector.slice(0, at) : selector)
+            }
+          }
+
+          for (const name of names) {
+            if (!/^(@[a-z0-9~][a-z0-9._~-]*\/)?[a-z0-9~][a-z0-9._~-]*$/i.test(name)) fail(`'${name}' is not a package name.`)
+            if (!Object.hasOwn(peers, name)) fail(`'${name}' is not declared in peerDependencies.`)
+            if (overridden.has(name))
+              fail(`'${name}' is set by a pnpm override, so this job would test the override and not the newest version in range. Remove the name from peer-latest or remove the override.`)
+          }
+
+          const installed = (name) => {
+            try {
+              return JSON.parse(readFileSync(`node_modules/${name}/package.json`, 'utf8')).version
+            } catch {
+              return 'not installed'
+            }
+          }
+          const locked = new Map(names.map((name) => [name, installed(name)]))
+
+          manifest.devDependencies ??= {}
+          for (const name of names) {
+            delete manifest.dependencies?.[name]
+            delete manifest.optionalDependencies?.[name]
+            manifest.devDependencies[name] = peers[name]
+          }
+          writeFileSync('package.json', `${JSON.stringify(manifest, null, 2)}\n`)
+          execFileSync('pnpm', ['update', ...names], { stdio: 'inherit' })
+
+          for (const name of names) {
+            const resolved = installed(name)
+            if (resolved === 'not installed') fail(`'${name}' is not in node_modules after the update.`)
+            const note = resolved === locked.get(name) ? ' (latest in range = locked)' : ''
+            console.log(`${name} ${peers[name]}: lockfile ${locked.get(name)}, testing ${resolved}${note}`)
+          }
+          EOF
+      - name: Post-install command, again on the updated tree
+        if: inputs.post-install != ''
+        run: ${{ inputs.post-install }}
+      - run: pnpm typecheck
+      - run: ${{ inputs.unit-command }}
 
   mutation:
     name: Mutation testing
