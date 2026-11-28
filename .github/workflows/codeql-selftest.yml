@@ -20,6 +20,9 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+      # Without it the action cannot ask which CodeQL version callers run and falls back to the
+      # older one it ships with, which does not look at reusable workflow references.
+      security-events: read
     env:
       # On a pull request the action keeps only the alerts on changed lines, and the fixture is
       # written at run time, so it has none.
@@ -46,6 +49,7 @@ jobs:
               runs-on: ubuntu-latest
               steps:
                 - uses: example-vendor/example-action@v1
+                - uses: bymaxone/.github/.github/actions/setup-node-pnpm@v1
           EOF
 
       - name: Trust this organization's own tag references
@@ -100,9 +104,13 @@ jobs:
             echo "::error::the third-party tag reference was not reported"
             exit 1
           fi
-          own=false
-          if grep -qF "'bymaxone/.github/" <<<"$reported"; then own=true; fi
-          if [ "$own" = "$TRUSTED" ]; then
-            echo "::error::trusted owner is $TRUSTED and the organization reference reported is $own"
-            exit 1
-          fi
+          # A reusable workflow reference and a step reference are reported separately, and both must
+          # follow the pack.
+          for reference in .github/workflows/codeql.yml .github/actions/setup-node-pnpm; do
+            own=false
+            if grep -qF "'bymaxone/.github/$reference'" <<<"$reported"; then own=true; fi
+            if [ "$own" = "$TRUSTED" ]; then
+              echo "::error::trusted owner is $TRUSTED and the reference to $reference reported is $own"
+              exit 1
+            fi
+          done

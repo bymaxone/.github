@@ -3,8 +3,8 @@
 // that the self-test proves the step and the action revision the reusable runs.
 // Layer: CI tooling. The workflows are parsed by Ruby's Psych, and the step runs under bash.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -35,6 +35,63 @@ test('the self-test runs the same step and the same action revisions', () => {
 test('the self-test reads every alert, not only those on the lines a pull request changed', () => {
   const workflow = parse(readFileSync(new URL('../../workflows/codeql-selftest.yml', import.meta.url), 'utf8'));
   assert.equal(workflow.jobs['unpinned-tag'].env?.CODEQL_ACTION_DIFF_INFORMED_QUERIES, 'false');
+});
+
+const VENDOR = "step uses 'example-vendor/example-action' with ref 'v1'";
+const JOB = "uses reusable workflow 'bymaxone/.github/.github/workflows/codeql.yml' with ref 'v1'";
+const STEP = "step uses 'bymaxone/.github/.github/actions/setup-node-pnpm' with ref 'v1'";
+
+// Runs the self-test's verdict step over a report that holds these messages on the fixture.
+function verdict(trusted, messages) {
+  const workspace = mkdtempSync(join(tmpdir(), 'verdict-'));
+  try {
+    const uri = '.github/workflows/zz-selftest-fixture.yml';
+    const results = messages.map((text) => ({
+      ruleId: 'actions/unpinned-tag',
+      message: { text },
+      locations: [{ physicalLocation: { artifactLocation: { uri } } }],
+    }));
+    const report = join(workspace, 'actions.sarif');
+    writeFileSync(report, JSON.stringify({ runs: [{ results }] }));
+    const { run } = selftest.find((step) => step.name === 'Check which references were reported');
+    const env = { ...process.env, TRUSTED: String(trusted), SARIF: report };
+    return spawnSync('bash', ['-e', '-c', run], { env, encoding: 'utf8' }).status;
+  } finally {
+    rmSync(workspace, { recursive: true, force: true });
+  }
+}
+
+test('the verdict requires both organization references to follow the pack', () => {
+  assert.equal(verdict(true, [VENDOR]), 0);
+  assert.equal(verdict(false, [VENDOR, JOB, STEP]), 0);
+  assert.equal(verdict(true, []), 1);
+  assert.equal(verdict(false, [JOB, STEP]), 1);
+  for (const one of [JOB, STEP]) {
+    assert.equal(verdict(true, [VENDOR, one]), 1);
+    assert.equal(verdict(false, [VENDOR, one]), 1);
+  }
+});
+
+test('the fixture refers to this organization from a job and from a step', () => {
+  const { run } = selftest.find((step) => step.name === 'Write the fixture workflow');
+  const workspace = mkdtempSync(join(tmpdir(), 'fixture-'));
+  try {
+    mkdirSync(join(workspace, '.github/workflows'), { recursive: true });
+    execFileSync('bash', ['-e', '-c', run], { cwd: workspace });
+    const { jobs } = parse(readFileSync(join(workspace, '.github/workflows/zz-selftest-fixture.yml'), 'utf8'));
+    assert.equal(jobs.own.uses, 'bymaxone/.github/.github/workflows/codeql.yml@v1');
+    assert.deepEqual(
+      jobs.other.steps.map((step) => step.uses),
+      ['example-vendor/example-action@v1', 'bymaxone/.github/.github/actions/setup-node-pnpm@v1'],
+    );
+  } finally {
+    rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
+test('the self-test may ask which CodeQL version callers run', () => {
+  const workflow = parse(readFileSync(new URL('../../workflows/codeql-selftest.yml', import.meta.url), 'utf8'));
+  assert.deepEqual(workflow.jobs['unpinned-tag'].permissions, { contents: 'read', 'security-events': 'read' });
 });
 
 test('the step writes a model pack that trusts this organization and nobody else', () => {
