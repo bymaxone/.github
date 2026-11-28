@@ -7,7 +7,10 @@
 // so the two texts must be identical. When they are, this passes; when someone edits one, this is
 // the red check that says to edit the other.
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
 
 const workflow = readFileSync(new URL('../../workflows/mutation-full.yml', import.meta.url), 'utf8');
@@ -179,4 +182,65 @@ test('the jobs and their check names are the ones callers already require', () =
     'shard=Mutation shard',
     'aggregate=Aggregate mutation shards',
   ]);
+});
+
+// Scenario: a caller writes score-paths over several lines, or with a glob. Rule: every entry reaches
+// git as its own pathspec, and git (not the shell) matches the glob, so a file removed from the
+// working tree still counts as a change.
+test('the decide step hands git each score path as one pathspec', () => {
+  const [step] = stepsNamed('Decide whether anything can have moved the score');
+  const lines = step.split('\n').map((line) => line.slice(10));
+  const from = lines.findIndex((line) => line.startsWith('read -r -a score_paths'));
+  assert.ok(from > 0, 'the split line was found');
+  const script = `set -euo pipefail\n${lines.slice(from, lines.indexOf('fi', from) + 1).join('\n')}`;
+  const dir = mkdtempSync(join(tmpdir(), 'score-paths-'));
+  try {
+    const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8' }).trim();
+    const write = (file, text) => {
+      mkdirSync(dirname(join(dir, file)), { recursive: true });
+      writeFileSync(join(dir, file), text);
+    };
+    git('init', '-q');
+    for (const file of ['src/a.js', 'test/b.js', 'cfg/one.json', 'cfg/two.json', 'other.md', 'pkg/x/src/i.js']) write(file, '1');
+    git('add', '-A');
+    git('commit', '-qm', 'base');
+    const last = git('rev-parse', 'HEAD');
+    rmSync(join(dir, 'cfg/two.json'));
+    write('other.md', '2');
+    write('pkg/x/src/i.js', '2');
+    git('commit', '-qam', 'change');
+    const decide = (paths) => {
+      const out = join(dir, '.git/out');
+      writeFileSync(out, '');
+      const log = execFileSync('bash', ['-c', script], { cwd: dir, encoding: 'utf8', env: { ...process.env, SCORE_PATHS: paths, last, GITHUB_OUTPUT: out } });
+      return { out: readFileSync(out, 'utf8').trim(), log };
+    };
+    assert.equal(decide('src/ test/').out, 'run=false');
+    assert.equal(decide('src/\n  test/\tcfg/one.json\n').out, 'run=false');
+    const glob = decide('src/\ncfg/*.json');
+    assert.equal(glob.out, 'run=true');
+    assert.match(glob.log, /^cfg\/two\.json$/m);
+    // A glob that names a directory selects what changed under it, as the shell's expansion did.
+    for (const paths of ['pkg/*/src', 'pkg/*/src/', 'pkg/*/', 'pk?', 'pkg/[x]', 'pkg/*/src test/']) {
+      assert.equal(decide(paths).out, 'run=true', paths);
+    }
+    // An exclusion is left as written, and a glob over an untouched directory still selects nothing.
+    assert.equal(decide('pkg/ :!pkg/*/src/*').out, 'run=false');
+    assert.equal(decide('tes?').out, 'run=false');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Scenario: the reusables lint and download without muting anything. Rule: no check is switched off
+// for the whole run, and a missing coverage artifact is handled by the action's own matching.
+test('the batch of suppressions that has a documented fix stays removed', () => {
+  const read = (name) => readFileSync(new URL(`../../workflows/${name}`, import.meta.url), 'utf8');
+  for (const name of readdirSync(new URL('../../workflows/', import.meta.url))) {
+    assert.doesNotMatch(read(name), /shellcheck disable|-shellcheck=/, name);
+  }
+  const report = read('node-ci.yml').split('\n  coverage-report:\n')[1];
+  const download = report.slice(0, report.indexOf('- name: Publish combined coverage'));
+  assert.match(download, /^ {10}pattern: coverage-unit$/m);
+  assert.doesNotMatch(download, /continue-on-error/);
 });

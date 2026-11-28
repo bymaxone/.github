@@ -114,10 +114,6 @@ jobs:
   # valid YAML -- the expression is what is malformed. That failure is invisible
   # without a check, which is what makes a red check proportionate here.
   #
-  # SC2016 is excluded because a single-quoted `$` in an awk or sed program is
-  # deliberate throughout these workflows, and the finding is advice about shell
-  # interpolation that does not apply to a program passed to another interpreter.
-  #
   # actionlint is fetched in a `run:` step rather than referenced with `uses:`.
   # This organisation restricts Actions to an allow-list, and a reference outside
   # it -- a `docker://` image included, by digest or by tag -- makes Actions
@@ -151,7 +147,7 @@ jobs:
           curl -fsSL -o actionlint.tar.gz "${base}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
           echo "${ACTIONLINT_SHA256}  actionlint.tar.gz" | sha256sum -c -
           tar -xzf actionlint.tar.gz actionlint
-          ./actionlint -color -shellcheck="shellcheck -e SC2016"
+          ./actionlint -color
           rm -f actionlint actionlint.tar.gz
 
       # Authorship is mechanically decidable, so it is checked here rather than
@@ -584,9 +580,9 @@ jobs:
       - name: Download coverage
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: coverage-unit
+          # A pattern that matches nothing downloads nothing and passes, where `name` fails.
+          pattern: coverage-unit
           path: coverage-artifacts
-        continue-on-error: true
       - name: Publish combined coverage
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

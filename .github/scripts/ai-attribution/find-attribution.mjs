@@ -59,8 +59,7 @@ export function findAttribution(items, patterns, profile) {
  * @returns {string} At most 80 characters on one line.
  */
 function oneLine(text) {
-  // eslint-disable-next-line no-control-regex
-  return text.replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, 80);
+  return text.replace(/\p{Cc}+/gu, ' ').slice(0, 80);
 }
 
 /**
