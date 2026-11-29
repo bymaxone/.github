@@ -11,8 +11,8 @@
  * Why shipped files are not mutated, and the property that justifies it, checked against the files:
  * - `barrel`: re-exports only.
  * - `types`: compiles to nothing.
- * - `constants`: constant data with no logic, checked by the constants-logic check below.
- * - `const-table`: types and frozen `as const` literals only.
+ * - `constants`: constant data with no logic.
+ * - `const-table`: types and `as const` literals only.
  * - `e2e-owned`: judged by an end-to-end suite, not by a unit spec.
  */
 export type ExclusionKind = 'barrel' | 'types' | 'constants' | 'const-table' | 'e2e-owned'
