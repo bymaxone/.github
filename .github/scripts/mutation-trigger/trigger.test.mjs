@@ -332,13 +332,19 @@ test('the baseline mutation-full saves is one the per-push restore finds', () =>
   }
 });
 
-/** Runs the dispatch step with a `gh` that logs its arguments and answers as told. */
-function dispatchWith({ answer = '{"workflow_run_id":42}', status = 0 } = {}) {
+/**
+ * Runs the dispatch step with a `gh` that logs its arguments and answers as told. The first `unread` reads of the new run
+ * fail as `gh api` does on a 404, with the error body on stdout; `sleep` only logs, so no case waits.
+ */
+function dispatchWith({ answer = '{"workflow_run_id":42}', status = 0, unread = 0 } = {}) {
   const bin = scratch();
   const log = join(bin, 'log');
+  const reads = join(bin, 'reads');
+  const pauses = join(bin, 'pauses');
+  writeFileSync(join(bin, 'sleep'), `#!/bin/sh\necho "$1" >> '${pauses}'\n`, { mode: 0o755 });
   writeFileSync(
     join(bin, 'gh'),
-    `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\ncase "$*" in\n  *dispatches*) printf '%s' '${answer}'; exit ${status};;\n  *) printf '%s\\n' ${'b'.repeat(40)};;\nesac\n`,
+    `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\ncase "$*" in\n  *dispatches*) printf '%s' '${answer}'; exit ${status};;\n  *) echo x >> '${reads}'; if [ "$(grep -c x '${reads}')" -le ${unread} ]; then printf '%s' '{"message":"Not Found"}'; exit 1; fi; printf '%s\\n' ${'b'.repeat(40)};;\nesac\n`,
     { mode: 0o755 },
   );
   const summary = join(bin, 'summary');
@@ -349,7 +355,8 @@ function dispatchWith({ answer = '{"workflow_run_id":42}', status = 0 } = {}) {
     encoding: 'utf8',
     env: { PATH: `${bin}${delimiter}${process.env.PATH}`, GITHUB_STEP_SUMMARY: summary, REPO: 'o/lib', REF: 'main', WORKFLOW: 'mutation-full.yml' },
   });
-  return { status: r.status, summary: readFileSync(summary, 'utf8'), calls: existsSync(log) ? readFileSync(log, 'utf8') : '' };
+  const lines = (file) => (existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean) : []);
+  return { status: r.status, summary: readFileSync(summary, 'utf8'), calls: lines(log).join('\n'), reads: lines(reads).length, pauses: lines(pauses) };
 }
 
 test('the dispatch starts the full workflow on the default branch and names the run and its commit', () => {
@@ -365,6 +372,24 @@ test('the dispatch starts the full workflow on the default branch and names the 
 test('a refused dispatch, or one that names no run, fails the job', () => {
   assert.notEqual(dispatchWith({ answer: '{"message":"Not Found"}', status: 1 }).status, 0);
   assert.notEqual(dispatchWith({ answer: '' }).status, 0);
+});
+
+// A run can answer 404 for a moment after the dispatch that made it, and the full run is already going by then.
+test('a new run that is not readable yet is read again, and its commit named', () => {
+  const r = dispatchWith({ unread: 2 });
+  assert.equal(r.status, 0);
+  assert.equal(r.reads, 3);
+  assert.equal(r.pauses.length, 2);
+  assert.match(r.summary, new RegExp(`run 42 at ${'b'.repeat(40)}\\.`));
+});
+
+test('a new run that stays unreadable is named without a commit, and the job passes', () => {
+  const r = dispatchWith({ unread: 99 });
+  assert.equal(r.status, 0);
+  assert.equal(r.reads, 5);
+  assert.deepEqual(r.pauses, ['1', '2', '4', '8']);
+  assert.match(r.summary, /run 42\. The per-push job had no usable incremental baseline/);
+  assert.doesNotMatch(r.summary, /Not Found| at /);
 });
 
 test('only the dispatch job holds actions: write', () => {
