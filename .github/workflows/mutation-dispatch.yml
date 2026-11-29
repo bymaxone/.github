@@ -49,5 +49,11 @@ jobs:
           response=$(gh api --method POST "repos/$REPO/actions/workflows/$WORKFLOW/dispatches" -H 'X-GitHub-Api-Version: 2026-03-10' -f ref="$REF")
           id=$(jq -r '.workflow_run_id // empty' <<<"$response")
           if ! [[ "$id" =~ ^[0-9]+$ ]]; then echo "::error::The dispatch of $WORKFLOW named no run."; exit 1; fi
-          head=$(gh api "repos/$REPO/actions/runs/$id" --jq .head_sha)
-          echo "Dispatched $WORKFLOW: run $id at $head. The per-push job had no usable incremental baseline, so it ran no mutation; this run measures it." | tee -a "$GITHUB_STEP_SUMMARY"
+          # The run is already going: reading it back only names its commit, and a run that was just created can
+          # answer 404 for a moment. So the read is retried, and its failure does not fail the job.
+          at=''
+          for pause in 1 2 4 8 ''; do
+            if head=$(gh api "repos/$REPO/actions/runs/$id" --jq .head_sha); then at=" at $head"; break; fi
+            if [ -n "$pause" ]; then sleep "$pause"; fi
+          done
+          echo "Dispatched $WORKFLOW: run $id$at. The per-push job had no usable incremental baseline, so it ran no mutation; this run measures it." | tee -a "$GITHUB_STEP_SUMMARY"
