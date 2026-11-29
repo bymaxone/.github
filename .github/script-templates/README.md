@@ -16,8 +16,8 @@ A script or a spec that every library copies, kept here once so that a copy that
 - Every spec a template carries judges no mutant, so an adopter whose unit suite runs it lists it in
   `scripts/mutation-inventory.exempt.json` (see the table at the end); the family check reports an unlisted
   spec with the repository's name. A spec that `testPathIgnorePatterns` of `jest.config.ts` keeps out of the unit
-  suite takes no entry. The check reads that config as text: a literal array of strings, with spreads of literal
-  `const` arrays; any other form leaves the spec required.
+  suite takes no entry. The check reads that config as text: the exported object's own literal array of strings,
+  with spreads of literal `const` arrays; any other form leaves the spec required.
 
 ## check-abort-on-error
 

@@ -57,11 +57,14 @@ const EXEMPT_PATH = 'scripts/mutation-inventory.exempt.json';
 const JEST_CONFIG = 'jest.config.ts';
 const TOKEN = /\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\/|'(?:\\[\s\S]|[^'\\\n])*'|"(?:\\[\s\S]|[^"\\\n])*"|`(?:\\[\s\S]|[^`\\])*`|\.\.\.|[A-Za-z_$][\w$]*|[\s\S]/g;
 
+// What may follow a literal that is the whole of its expression; any other token continues or transforms it.
+const ENDS = new Set([undefined, ';', 'const', 'export']);
+
 /** The value of a quoted token, or null for a token that is not a plain string. */
 function literal(token = '') {
   if (!/^(['"])[\s\S]*\1$/.test(token)) return null;
   const body = token.slice(1, -1);
-  // Only an escaped backslash or quote is read; the pairs are taken left to right, so `\\\\.` is a backslash and a dot.
+  // Only an escaped backslash or quote is read; the pairs are taken left to right, so `\\.` is a backslash and a dot.
   return body.replace(/\\[\\'"]/g, '').includes('\\') ? null : body.replace(/\\(.)/g, '$1');
 }
 
@@ -78,7 +81,7 @@ function strings(tokens, open, spread = true) {
       // The declaration and this spread, and no other use that could change the list.
       if (uses.length !== 2 || tokens[declared - 1] !== 'const' || tokens[declared + 1] !== '=') return null;
       const inner = strings(tokens, declared + 2, false);
-      if (!inner) return null;
+      if (!inner || !ENDS.has(tokens[inner.end + 1])) return null;
       found.push(...inner.values);
       at += 2;
     } else {
@@ -94,22 +97,62 @@ function strings(tokens, open, spread = true) {
 }
 
 /**
+ * The index of the `{` of the object a config exports: written at `export default`, or the value of a `const` used
+ * nowhere else. -1 for every other form.
+ */
+function exportedObject(tokens) {
+  const at = tokens.indexOf('default');
+  if (at !== tokens.lastIndexOf('default') || tokens[at - 1] !== 'export') return -1;
+  const name = tokens[at + 1];
+  if (name === '{') return at + 1;
+  const uses = tokens.flatMap((token, index) => (token === name ? [index] : []));
+  const [declared] = uses;
+  if (uses.length !== 2 || tokens[declared - 1] !== 'const' || !ENDS.has(tokens[at + 2])) return -1;
+  const equals = tokens[declared + 1] === ':' ? declared + 3 : declared + 1;
+  return tokens[equals] === '=' && tokens[equals + 1] === '{' ? equals + 1 : -1;
+}
+
+/**
+ * Where each property value of the object opening at `open` starts, and where the object ends. Null when a property is
+ * not a plain `name:` written once, since a spread, a computed or a quoted key can replace another.
+ */
+function properties(tokens, open) {
+  const values = new Map();
+  let depth = 0;
+  for (let at = open; at < tokens.length; at += 1) {
+    const token = tokens[at];
+    if (depth === 1 && token !== '}' && ['{', ','].includes(tokens[at - 1])) {
+      if (!/^[A-Za-z_$]/.test(token) || tokens[at + 1] !== ':' || values.has(token)) return null;
+      values.set(token, at + 2);
+    }
+    if (['{', '[', '('].includes(token)) depth += 1;
+    else if (['}', ']', ')'].includes(token)) depth -= 1;
+    if (depth === 0) return { values, end: at };
+  }
+  return null;
+}
+
+/**
  * Whether a Jest config's `testPathIgnorePatterns` keeps `target` out of the unit suite. The text is read, never run:
- * this check executes no code of another repository. It reads one literal array of strings, with spreads of literal
- * `const` arrays, and answers no for every other form, which leaves the spec required in the exempt list.
+ * this check executes no code of another repository. It reads the exported object's own literal array of strings, with
+ * spreads of literal `const` arrays, and answers no for every other form, which leaves the spec required in the exempt
+ * list. A config with `projects`, or with a `/` outside a string or a comment, is one of those forms.
  */
 export function jestIgnores(config, target) {
   const tokens = (config.match(TOKEN) ?? []).filter((token) => !/^(\s|\/\/|\/\*)/.test(token));
-  const only = (name) => {
-    const at = tokens.indexOf(name);
-    return at !== -1 && at === tokens.lastIndexOf(name) && tokens[at + 1] === ':' ? at + 2 : -1;
-  };
-  const patterns = strings(tokens, only('testPathIgnorePatterns'));
-  if (!patterns || ![',', '}'].includes(tokens[patterns.end + 1])) return false;
+  // A `/` here opens a regular expression or divides; the tokens of either cannot be trusted.
+  if (tokens.includes('/')) return false;
+  const open = exportedObject(tokens);
+  const object = open === -1 ? null : properties(tokens, open);
+  if (!object || !ENDS.has(tokens[object.end + 1]) || object.values.has('projects')) return false;
+  const closed = (at) => [',', '}'].includes(tokens[at]);
+  const patterns = strings(tokens, object.values.get('testPathIgnorePatterns'));
+  if (!patterns || !closed(patterns.end + 1)) return false;
   let rootDir = '.';
-  if (tokens.includes('rootDir')) {
-    rootDir = literal(tokens[only('rootDir')]);
-    if (rootDir === null) return false;
+  if (object.values.has('rootDir')) {
+    const at = object.values.get('rootDir');
+    rootDir = literal(tokens[at]);
+    if (rootDir === null || !closed(at + 1)) return false;
   }
   const root = posix.join('/repo', rootDir).replace(/\/$/, '');
   try {

@@ -125,30 +125,69 @@ test('a spec the ignore patterns do not match stays required', () => {
   assert.deepEqual(checkFamily(entry, TEMPLATES, fake(files))[0].problems, [`src/demo.spec.ts: not in ${EXEMPT}`]);
 });
 
-test('the ignore patterns are read with the config rootDir, and a form the reader does not know ignores nothing', () => {
+test('the ignore patterns are read with the config rootDir, from the object the config exports', () => {
   const spec = 'src/demo.spec.ts';
   assert.ok(jestIgnores(jest("['<rootDir>/demo']"), spec));
   assert.ok(jestIgnores('export default { testPathIgnorePatterns: ["<rootDir>/src/demo"] }', spec));
+  assert.ok(jestIgnores("const config: Config = {\n  testPathIgnorePatterns: ['demo'],\n};\nexport default config;\n", spec));
+  assert.ok(jestIgnores(jest('[...REPO]', "const REPO = ['demo'];\n"), spec));
   assert.ok(!jestIgnores(jest("['<rootDir>/src/demo']"), spec));
-  for (const config of [
+  assert.ok(!jestIgnores(jest("['<rootDir>/demo\\\\.spec']"), 'src/demoXspec.ts'));
+});
+
+const refused = (configs) => {
+  for (const config of configs) assert.ok(!jestIgnores(config, 'src/demo.spec.ts'), config);
+};
+
+test('a pattern list written in a form the reader does not know ignores nothing', () => {
+  refused([
     '',
     jest("['/node_modules/'] /* '<rootDir>/demo' */"),
     jest("// ['demo']\n  ['/node_modules/']"),
     jest("['demo'].filter(Boolean)"),
     jest("['demo', name]"),
-    jest("[`demo`]"),
+    jest('[`demo`]'),
     jest("['demo\\d']"),
     jest("['(']"),
     jest('patterns'),
     jest('[...base.testPathIgnorePatterns]'),
+    "export default { rootDir: dir, testPathIgnorePatterns: ['demo'] }",
+    "export default { rootDir: 'src' + dir, testPathIgnorePatterns: ['demo'] }",
+  ]);
+});
+
+test('a spread const that is more than a bare literal array ignores nothing', () => {
+  refused([
+    ...['.filter(() => false)', '.slice(1)', '.map(String)', '.concat([])', " as never", " || []", ", other = 1", "\n['x']"].map((after) =>
+      jest('[...REPO]', `const REPO = ['demo']${after}\n`)),
     jest('[...REPO]', "const REPO = ['demo']\nREPO.pop()\n"),
     jest('[...REPO]', "let REPO = ['demo']\n"),
-    jest('[...REPO]', "const REPO = ['demo'].slice(1)\nconst X = REPO\n"),
-    jest("['demo']", "const other = { testPathIgnorePatterns: [] }\n"),
-    "export default { rootDir: dir, testPathIgnorePatterns: ['demo'] }",
-  ]) {
-    assert.ok(!jestIgnores(config, spec), config);
-  }
+    jest('[...REPO]', "const REPO = [...OTHER]\n"),
+  ]);
+});
+
+test('patterns that are not the exported suite\'s own ignore nothing', () => {
+  const key = "testPathIgnorePatterns: ['demo']";
+  refused([
+    `export default { projects: [{ ${key} }, { displayName: 'b' }] }`,
+    `export default { ${key}, projects: ['a'] }`,
+    `export default { nested: { ${key} } }`,
+    `const e2e = { ${key} }\nexport default { rootDir: 'src' }`,
+    `export default { ${key}, ...base }`,
+    `export default { ${key}, [name]: [] }`,
+    `export default { ${key}, 'testPathIgnorePatterns': [] }`,
+    `export default { ${key}, testPathIgnorePatterns: [] }`,
+    `export default defineConfig({ ${key} })`,
+    `module.exports = { ${key} }`,
+    `export default { ${key} }.other`,
+    `const config = { ${key} }\nconfig.testPathIgnorePatterns = []\nexport default config`,
+    `const config = { ${key} }\nObject.assign(config, base)\nexport default config`,
+    `const config = { ${key} } as Config\nexport default config`,
+    `const config = { ${key} }\nexport default config.other`,
+    `let config = { ${key} }\nexport default config`,
+    `export default { ${key}, match: /x/ }`,
+    `export default { ${key}`,
+  ]);
 });
 
 test('a template without a spec asks for no exempt list', () => {
