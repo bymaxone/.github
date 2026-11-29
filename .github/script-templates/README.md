@@ -77,7 +77,7 @@ while an offender that drops to the limit renumbers the same-named offenders aft
 ## check-mutation-directives
 
 Fails when a comment in a production source under `src/` that opens a Stryker directive is one Stryker cannot parse,
-names a mutator the installed Stryker does not have, or disables without a whole reason on its line: a directive that is
+names a mutator the installed Stryker does not have, or disables without a reason on its line: a directive that is
 wrong either silences nothing or reaches the report without its justification. The script and its test hold which
 files and comment forms it reads. It needs `@stryker-mutator/core` and `typescript` installed and has no baseline. Wire it as
 `"check:mutants": "node scripts/check-mutation-directives.mjs"`, run it in the CI job that runs the other `check:*`
