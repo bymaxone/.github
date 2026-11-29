@@ -228,12 +228,16 @@ test('the family walk reads each repository at the commit its default branch poi
 
 const caller = (withLines) => `jobs:\n  ci:\n    uses: bymaxone/.github/.github/workflows/node-lib-ci.yml@v1\n    with:\n${withLines}`;
 
+const OPTED_IN = '      run-mutation: true\n      mutation-dispatch: true\n';
+const dispatchJob = (needs, condition = `needs.${needs}.outputs.mutation-full-needed == 'true'`) =>
+  `\n  full:\n    needs: ${needs}\n    if: \${{ !cancelled() && ${condition} }}\n    uses: bymaxone/.github/.github/workflows/mutation-dispatch.yml@v1\n`;
+
 test('a library that runs mutation per push and does not enforce the inventory fails the family check', () => {
   const sha = 'a'.repeat(40);
   const ci = {
-    enforced: caller('      run-mutation: true\n      mutation-inventory: enforce\n'),
-    absent: caller('      run-mutation: true\n'),
-    warning: caller('      run-mutation: true\n      mutation-inventory: warn\n'),
+    enforced: caller(`${OPTED_IN}      mutation-inventory: enforce\n`) + dispatchJob('ci'),
+    absent: caller(OPTED_IN) + dispatchJob('ci'),
+    warning: caller(`${OPTED_IN}      mutation-inventory: warn\n`) + dispatchJob('ci'),
     nomutation: caller('      run-mutation: false\n'),
     broken: 'jobs: [',
   };
@@ -258,4 +262,29 @@ test('a library that runs mutation per push and does not enforce the inventory f
     ['o/noci', ['-:no-ci-file']],
   ]);
   assert.ok(calls.includes(`repos/o/absent/contents/.github/workflows/ci.yml?ref=${sha}`), 'the file is read at the commit, not at the branch');
+});
+
+test('a library that runs mutation per push and cannot dispatch the full run fails the family check', () => {
+  const sha = 'a'.repeat(40);
+  const enforce = '      mutation-inventory: enforce\n';
+  const ci = {
+    inline: caller(`      run-mutation: true\n${enforce}`),
+    nojob: caller(`${OPTED_IN}${enforce}`),
+    otherneeds: caller(`${OPTED_IN}${enforce}`) + dispatchJob('lint'),
+    unconditional: caller(`${OPTED_IN}${enforce}`) + dispatchJob('ci', 'true'),
+  };
+  const fetch = (args) => {
+    const [, repo, rest = ''] = /^repos\/o\/([a-z]+)\/?(.*)$/.exec(args[1]);
+    if (rest === '') return 'main\n';
+    if (rest === 'commits/main') return `${sha}\n`;
+    if (rest.startsWith('contents/.github/workflows/release.yml')) return template;
+    return ci[repo];
+  };
+  const results = checkFamily(Object.keys(ci).map((name) => `o/${name}`), SHA, fetch);
+  assert.deepEqual(results.map((r) => [r.repo, r.problems.map((p) => `${p.job}:${p.code}`)]), [
+    ['o/inline', ['ci:dispatch-not-opted-in']],
+    ['o/nojob', ['ci:no-dispatch-job']],
+    ['o/otherneeds', ['ci:no-dispatch-job']],
+    ['o/unconditional', ['ci:no-dispatch-job']],
+  ]);
 });

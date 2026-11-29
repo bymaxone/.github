@@ -18,6 +18,7 @@ const SHA = /^[0-9a-f]{40}$/;
 const RELEASE_PATH = '.github/workflows/release.yml';
 const CI_PATH = '.github/workflows/ci.yml';
 const LIB_CI = 'bymaxone/.github/.github/workflows/node-lib-ci.yml@';
+const DISPATCH = 'bymaxone/.github/.github/workflows/mutation-dispatch.yml@';
 const clean = (text) => String(text).replace(/[\u0000-\u001f\u007f]/g, '');
 
 /** Repositories from the list file: one `owner/name` per line, `#` comments and blank lines ignored. */
@@ -63,10 +64,24 @@ function checkCi(repo, sha, fetch) {
   }
   const parsed = parseWorkflowResult(text);
   if (parsed.error !== undefined) return [{ job: '-', code: 'ci-unparseable', detail: clean(parsed.error) }];
-  return Object.entries(parsed.workflow.jobs ?? {})
-    .filter(([, job]) => String(job?.uses ?? '').startsWith(LIB_CI))
-    .filter(([, job]) => String(job.with?.['run-mutation']) === 'true' && job.with['mutation-inventory'] !== 'enforce')
-    .map(([id]) => ({ job: clean(id), code: 'inventory-not-enforced' }));
+  const jobs = Object.entries(parsed.workflow.jobs ?? {});
+  // A job that starts the full run when this one asks for it.
+  const dispatches = (id) =>
+    jobs.some(
+      ([, job]) =>
+        String(job?.uses ?? '').startsWith(DISPATCH) &&
+        [job.needs].flat().includes(id) &&
+        String(job.if ?? '').includes(`needs.${id}.outputs.mutation-full-needed`),
+    );
+  return jobs
+    .filter(([, job]) => String(job?.uses ?? '').startsWith(LIB_CI) && String(job.with?.['run-mutation']) === 'true')
+    .flatMap(([id, job]) => {
+      const codes = [];
+      if (job.with['mutation-inventory'] !== 'enforce') codes.push('inventory-not-enforced');
+      if (String(job.with['mutation-dispatch']) !== 'true') codes.push('dispatch-not-opted-in');
+      else if (!dispatches(id)) codes.push('no-dispatch-job');
+      return codes.map((code) => ({ job: clean(id), code }));
+    });
 }
 
 /** One result per repository: `{ repo, sha, problems }`. */

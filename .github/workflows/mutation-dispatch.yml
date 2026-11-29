@@ -1,0 +1,53 @@
+# Starts the caller's full mutation run when node-lib-ci could not measure a push per push.
+#
+# A reusable of its own because a dispatch needs `actions: write`: a job nested in node-lib-ci that
+# asked for it would stop the whole workflow of every caller that grants only `contents: read`. The
+# caller adds one job for this, and grants the permission to that job alone:
+#
+#   full-mutation:
+#     needs: ci
+#     if: ${{ !cancelled() && needs.ci.outputs.mutation-full-needed == 'true' }}
+#     permissions:
+#       actions: write
+#     uses: bymaxone/.github/.github/workflows/mutation-dispatch.yml@v1
+#
+# A `workflow_dispatch` made with GITHUB_TOKEN does create a run:
+# https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow
+name: mutation-dispatch
+
+on:
+  workflow_call:
+    inputs:
+      workflow:
+        description: The caller's workflow file that calls mutation-full.yml and has `workflow_dispatch`.
+        type: string
+        default: mutation-full.yml
+
+permissions: {}
+
+jobs:
+  dispatch:
+    name: Dispatch the full mutation run
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch the full mutation run
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          # A dispatch takes a branch or a tag, not a commit. The default branch only moves forward,
+          # so its head holds the change that asked for this run.
+          REF: ${{ github.event.repository.default_branch }}
+          WORKFLOW: ${{ inputs.workflow }}
+        run: |
+          set -euo pipefail
+          # This API version answers with the run it created.
+          # https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event
+          response=$(gh api --method POST "repos/$REPO/actions/workflows/$WORKFLOW/dispatches" -H 'X-GitHub-Api-Version: 2026-03-10' -f ref="$REF")
+          id=$(jq -r '.workflow_run_id // empty' <<<"$response")
+          if ! [[ "$id" =~ ^[0-9]+$ ]]; then echo "::error::The dispatch of $WORKFLOW named no run."; exit 1; fi
+          head=$(gh api "repos/$REPO/actions/runs/$id" --jq .head_sha)
+          echo "Dispatched $WORKFLOW: run $id at $head." | tee -a "$GITHUB_STEP_SUMMARY"

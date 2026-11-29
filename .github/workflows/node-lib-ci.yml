@@ -8,6 +8,12 @@ name: node-lib-ci
 
 on:
   workflow_call:
+    outputs:
+      mutation-full-needed:
+        description: >-
+          `true` when `mutation-dispatch` is set and the mutation job left the measurement to the
+          full run. The caller then calls mutation-dispatch.yml.
+        value: ${{ jobs.mutation.outputs.mutation-full-needed }}
     inputs:
       node-version:
         description: Node.js version.
@@ -77,6 +83,13 @@ on:
         description: The unit Jest config the inventory compares with.
         type: string
         default: jest.config.ts
+      mutation-dispatch:
+        description: >-
+          When the per-push run would be cold (no baseline made under the current verdict files),
+          run no Stryker here and set the `mutation-full-needed` output, for a caller job that
+          calls mutation-dispatch.yml. `false` runs cold here.
+        type: boolean
+        default: false
       mutation-timeout-minutes:
         description: >-
           Wall-clock ceiling for the mutation job. A cold run — no incremental cache, or a
@@ -558,6 +571,8 @@ jobs:
        (github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)))
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.mutation-timeout-minutes }}
+    outputs:
+      mutation-full-needed: ${{ steps.verdicts.outputs.dispatch }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -587,7 +602,11 @@ jobs:
             local names old new
             # --no-renames: a spec moved out of a measured directory must list where it was.
             names=$(git diff --no-renames --name-only "$1" "$2") || return 2
-            if grep -qE '^(stryker\.config\.[a-z]+|jest[^/]*\.config\.[cm]?[jt]s|tsconfig[^/]*\.json|scripts/mutation-inventory[^/]*\.json|scripts/jest-[^/]*|\.github/workflows/(ci|mutation-full)\.yml)$' <<<"$names"; then return 0; fi
+            if grep -qE '^(stryker\.config\.[a-z]+|jest[^/]*\.config\.[cm]?[jt]s|tsconfig[^/]*\.json|pnpm-workspace\.yaml|scripts/mutation-inventory[^/]*\.json|scripts/jest-[^/]*|\.github/workflows/(ci|mutation-full)\.yml)$' <<<"$names"; then return 0; fi
+            # Setup files, helpers and fixtures of the tests: everything under test/ but specs and documents.
+            local support
+            support=$(grep -E '^test/' <<<"$names" | grep -vE '(\.(spec|e2e-spec|test)\.[cm]?[jt]sx?|\.md)$' || true)
+            if [ -n "$support" ]; then return 0; fi
             if ! grep -qx 'package\.json' <<<"$names"; then return 1; fi
             old=$(manifest_part "$1") || return 2
             new=$(manifest_part "$2") || return 2
@@ -641,11 +660,13 @@ jobs:
       # was cancelled, the older baseline is still the newest in the cache.
       # https://stryker-mutator.io/docs/stryker-js/incremental/
       - name: Drop a baseline made under other verdict files
+        id: verdicts
         if: steps.changes.outputs.run == 'true'
         shell: bash
         env:
           MATCHED_KEY: ${{ steps.baseline.outputs.cache-matched-key }}
           SHA: ${{ github.sha }}
+          DISPATCH: ${{ inputs.mutation-dispatch }}
         run: |
           set -euo pipefail
           . "$RUNNER_TEMP/verdict-files.sh"
@@ -656,31 +677,40 @@ jobs:
             verdict_files_changed "$from" "$SHA" || verdict=$?
           fi
           if [ "$verdict" -gt 1 ]; then echo "::error::Could not tell whether a verdict file changed."; exit 1; fi
-          # No baseline, one of a commit that is not here, or a verdict file differs: run cold.
+          # No baseline, one of a commit that is not here, or a verdict file differs: the run
+          # would be cold. A library that opted in leaves it to mutation-full, which is sharded;
+          # a cold run here is cut off by the job timeout in the larger libraries.
+          dispatch=false
           if [ "$verdict" -eq 1 ]; then
             echo "Reusing the incremental baseline of ${from}."
           else
             rm -f reports/stryker-incremental.json
-            echo "Cold run: no baseline made under these verdict files."
+            if [ "$DISPATCH" = "true" ]; then
+              dispatch=true
+              echo "No baseline made under these verdict files: the full run has to measure this."
+            else
+              echo "Cold run: no baseline made under these verdict files."
+            fi
           fi
+          echo "dispatch=$dispatch" >> "$GITHUB_OUTPUT"
       - name: Run Stryker mutation
-        if: steps.changes.outputs.run == 'true'
+        if: steps.changes.outputs.run == 'true' && steps.verdicts.outputs.dispatch != 'true'
         run: pnpm mutation
       - name: Save Stryker incremental cache
-        if: steps.changes.outputs.run == 'true'
+        if: steps.changes.outputs.run == 'true' && steps.verdicts.outputs.dispatch != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: reports/stryker-incremental.json
           key: stryker-incremental-${{ github.sha }}
       - name: Check the mutation inventory
-        if: steps.changes.outputs.run == 'true' && inputs.mutation-inventory != 'off'
+        if: steps.changes.outputs.run == 'true' && steps.verdicts.outputs.dispatch != 'true' && inputs.mutation-inventory != 'off'
         uses: bymaxone/.github/.github/actions/mutation-inventory@v1
         with:
           mode: ${{ inputs.mutation-inventory }}
           exempt: ${{ inputs.mutation-inventory-exempt }}
           jest-config: ${{ inputs.mutation-inventory-jest-config }}
       - name: Upload mutation reports
-        if: always() && steps.changes.outputs.run == 'true'
+        if: always() && steps.changes.outputs.run == 'true' && steps.verdicts.outputs.dispatch != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mutation-reports

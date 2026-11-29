@@ -12,7 +12,8 @@
 # proven to run. The summary names the commit read for each repository.
 #
 # It also reads .github/workflows/ci.yml at the same commit: a job that calls node-lib-ci.yml with
-# `run-mutation: true` passes `mutation-inventory: enforce`.
+# `run-mutation: true` passes `mutation-inventory: enforce` and `mutation-dispatch: true`, and a job
+# that needs it calls mutation-dispatch.yml when its `mutation-full-needed` output is set.
 #
 # Not a gate on pull requests: it reads other repositories, so a red run is the signal that an adopter
 # needs a pull request, most often after the template's pin moved.

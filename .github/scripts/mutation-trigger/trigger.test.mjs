@@ -5,13 +5,15 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import test, { after } from 'node:test';
 
 const RUBY = "require 'yaml'; require 'json'; puts JSON.generate(YAML.safe_load($stdin.read, aliases: true))";
-const workflow = JSON.parse(
-  execFileSync('ruby', ['-e', RUBY], { input: readFileSync(new URL('../../workflows/node-lib-ci.yml', import.meta.url), 'utf8'), encoding: 'utf8' }),
-);
+const load = (name) =>
+  JSON.parse(execFileSync('ruby', ['-e', RUBY], { input: readFileSync(new URL(`../../workflows/${name}`, import.meta.url), 'utf8'), encoding: 'utf8' }));
+const workflow = load('node-lib-ci.yml');
+// YAML 1.1 reads the `on` key as true.
+const call = (loaded) => (loaded.on ?? loaded['true']).workflow_call;
 const steps = workflow.jobs.mutation.steps;
 const step = (name) => {
   const found = steps.filter((s) => s.name === name);
@@ -102,6 +104,9 @@ const RUNS = [
   ['a mutation script of package.json', manifest((m) => ({ ...m, scripts: { ...m.scripts, mutation: 'stryker run --force' } }))],
   ['a dependency of package.json', manifest((m) => ({ ...m, devDependencies: { jest: '30.1.0' } }))],
   ['package.json removed', (dir) => rmSync(join(dir, 'package.json'))],
+  ['the pnpm workspace file', (dir) => write(dir, 'pnpm-workspace.yaml', 'overrides:\n  a: 1.0.0\n')],
+  ['a Jest setup file under test/', (dir) => write(dir, 'test/jest.loopback-listen.ts', 'export {};\n')],
+  ['a test helper under test/', (dir) => write(dir, 'test/support/listen.ts', 'export {};\n')],
 ];
 
 for (const [what, change] of RUNS) {
@@ -112,6 +117,8 @@ const SKIPS = [
   ['the version in package.json', manifest((m) => ({ ...m, version: '1.0.1' }))],
   ['a script that is not a mutation one', manifest((m) => ({ ...m, scripts: { ...m.scripts, test: 'jest --ci' } }))],
   ['a document', (dir) => write(dir, 'README.md', 'y\n')],
+  ['a document under test/', (dir) => write(dir, 'test/README.md', 'y\n')],
+  ['an end-to-end spec', (dir) => write(dir, 'test/e2e/a.e2e-spec.ts', "it('a', () => {});\n")],
 ];
 
 for (const [what, change] of SKIPS) {
@@ -130,7 +137,7 @@ test('a package.json that cannot be parsed fails the step and writes no verdict'
  * A baseline made at the first commit, then `changes` committed one by one: runs the detect step for
  * the last push and the baseline step with the cache key the restore reported.
  */
-function baselineAfter(changes, key = (first) => `stryker-incremental-${first}`) {
+function baselineStep(changes, { key = (first) => `stryker-incremental-${first}`, dispatch = 'false' } = {}) {
   const { dir, first } = repository();
   let before = first;
   let sha = first;
@@ -142,10 +149,12 @@ function baselineAfter(changes, key = (first) => `stryker-incremental-${first}`)
   write(dir, 'reports/stryker-incremental.json', '{}\n');
   const runnerTemp = scratch();
   assert.equal(detect(dir, before, sha, runnerTemp).status, 0);
-  const r = run('Drop a baseline made under other verdict files', dir, runnerTemp, { MATCHED_KEY: key(first), SHA: sha });
+  const r = run('Drop a baseline made under other verdict files', dir, runnerTemp, { MATCHED_KEY: key(first), SHA: sha, DISPATCH: dispatch });
   assert.equal(r.status, 0, r.log);
-  return existsSync(join(dir, 'reports/stryker-incremental.json')) ? 'kept' : 'dropped';
+  return { baseline: existsSync(join(dir, 'reports/stryker-incremental.json')) ? 'kept' : 'dropped', output: r.output };
 }
+
+const baselineAfter = (changes, key) => baselineStep(changes, { key }).baseline;
 
 const sourceChange = (dir) => write(dir, 'src/b.ts', 'export const b = 1;\n');
 const configChange = (dir) => write(dir, 'stryker.config.json', '{"incremental":true,"concurrency":2}\n');
@@ -201,8 +210,83 @@ test('the inventory step takes its mode and files from the inputs, and warns by 
     exempt: '${{ inputs.mutation-inventory-exempt }}',
     'jest-config': '${{ inputs.mutation-inventory-jest-config }}',
   });
-  // YAML 1.1 reads the `on` key as true.
-  const inputs = (workflow.on ?? workflow['true']).workflow_call.inputs;
+  const inputs = call(workflow).inputs;
   assert.equal(inputs['mutation-inventory'].default, 'warn');
   assert.match(inventory.if, /inputs\.mutation-inventory != 'off'/);
+});
+
+test('a library that opted in dispatches the full run instead of a cold run here', () => {
+  assert.deepEqual(baselineStep([configChange], { dispatch: 'true' }), { baseline: 'dropped', output: 'dispatch=true' });
+  assert.deepEqual(baselineStep([sourceChange], { key: () => '', dispatch: 'true' }), { baseline: 'dropped', output: 'dispatch=true' });
+  assert.deepEqual(baselineStep([sourceChange], { dispatch: 'true' }), { baseline: 'kept', output: 'dispatch=false' });
+  assert.deepEqual(baselineStep([configChange]), { baseline: 'dropped', output: 'dispatch=false' });
+});
+
+test('a dispatch leaves no Stryker run, save, inventory or upload in the job, and tells the caller', () => {
+  const drop = step('Drop a baseline made under other verdict files');
+  assert.equal(drop.env.DISPATCH, '${{ inputs.mutation-dispatch }}');
+  for (const name of ['Run Stryker mutation', 'Save Stryker incremental cache', 'Check the mutation inventory', 'Upload mutation reports']) {
+    assert.ok(step(name).if.includes(`steps.${drop.id}.outputs.dispatch != 'true'`), name);
+  }
+  assert.equal(call(workflow).inputs['mutation-dispatch'].default, false);
+  assert.equal(call(workflow).outputs['mutation-full-needed'].value, '${{ jobs.mutation.outputs.mutation-full-needed }}');
+  assert.equal(workflow.jobs.mutation.outputs['mutation-full-needed'], `\${{ steps.${drop.id}.outputs.dispatch }}`);
+});
+
+// A nested job that asks for more than the caller granted stops the caller's whole workflow.
+test('node-lib-ci asks no caller for actions: write', () => {
+  for (const [id, job] of Object.entries(workflow.jobs)) assert.notEqual(job.permissions?.actions, 'write', id);
+  assert.notEqual(workflow.permissions?.actions, 'write');
+});
+
+test('the baseline mutation-full saves is one the per-push restore finds', () => {
+  const restore = step('Restore Stryker incremental cache').with;
+  const saves = Object.values(load('mutation-full.yml').jobs)
+    .flatMap((job) => job.steps ?? [])
+    .filter((s) => String(s.uses).startsWith('actions/cache/save@'));
+  assert.ok(saves.length > 0);
+  for (const save of saves) {
+    assert.equal(save.with.path, restore.path);
+    assert.ok(save.with.key.startsWith(restore['restore-keys'].trim()), save.with.key);
+  }
+});
+
+/** Runs the dispatch step with a `gh` that logs its arguments and answers as told. */
+function dispatchWith({ answer = '{"workflow_run_id":42}', status = 0 } = {}) {
+  const bin = scratch();
+  const log = join(bin, 'log');
+  writeFileSync(
+    join(bin, 'gh'),
+    `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\ncase "$*" in\n  *dispatches*) printf '%s' '${answer}'; exit ${status};;\n  *) printf '%s\\n' ${'b'.repeat(40)};;\nesac\n`,
+    { mode: 0o755 },
+  );
+  const summary = join(bin, 'summary');
+  writeFileSync(summary, '');
+  const only = Object.values(load('mutation-dispatch.yml').jobs)[0].steps;
+  assert.equal(only.length, 1);
+  const r = spawnSync('bash', ['-c', only[0].run], {
+    encoding: 'utf8',
+    env: { PATH: `${bin}${delimiter}${process.env.PATH}`, GITHUB_STEP_SUMMARY: summary, REPO: 'o/lib', REF: 'main', WORKFLOW: 'mutation-full.yml' },
+  });
+  return { status: r.status, summary: readFileSync(summary, 'utf8'), calls: existsSync(log) ? readFileSync(log, 'utf8') : '' };
+}
+
+test('the dispatch starts the full workflow on the default branch and names the run and its commit', () => {
+  const r = dispatchWith();
+  assert.equal(r.status, 0);
+  assert.match(r.calls, /--method POST repos\/o\/lib\/actions\/workflows\/mutation-full\.yml\/dispatches .*-f ref=main/);
+  assert.match(r.calls, /repos\/o\/lib\/actions\/runs\/42/);
+  assert.match(r.summary, new RegExp(`run 42 at ${'b'.repeat(40)}`));
+});
+
+test('a refused dispatch, or one that names no run, fails the job', () => {
+  assert.notEqual(dispatchWith({ answer: '{"message":"Not Found"}', status: 1 }).status, 0);
+  assert.notEqual(dispatchWith({ answer: '' }).status, 0);
+});
+
+test('only the dispatch job holds actions: write', () => {
+  const dispatch = load('mutation-dispatch.yml');
+  assert.deepEqual(dispatch.permissions, {});
+  assert.deepEqual(Object.values(dispatch.jobs).map((job) => job.permissions), [{ actions: 'write' }]);
+  assert.equal(call(dispatch).inputs.workflow.default, 'mutation-full.yml');
 });
