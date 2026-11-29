@@ -79,3 +79,10 @@ bymaxone/nest-auth check-trufflehog-version
 bymaxone/nest-config check-trufflehog-version
 bymaxone/nest-queue check-trufflehog-version
 bymaxone/nest-logger published-surface-links
+bymaxone/nest-storage check-spec-headers
+bymaxone/nest-config check-descriptor-literals
+bymaxone/nest-ai-tokens check-abort-on-error
+bymaxone/nest-config check-abort-on-error
+bymaxone/nest-telemetry check-abort-on-error
+bymaxone/nest-notification check-trufflehog-version
+bymaxone/nest-storage check-trufflehog-version
