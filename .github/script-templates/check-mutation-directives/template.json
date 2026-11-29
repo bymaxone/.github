@@ -1,0 +1,6 @@
+{
+  "files": [
+    { "source": "check-mutation-directives.mjs", "target": "scripts/check-mutation-directives.mjs" },
+    { "source": "check-mutation-directives.test.mjs", "target": "scripts/check-mutation-directives.test.mjs" }
+  ]
+}
