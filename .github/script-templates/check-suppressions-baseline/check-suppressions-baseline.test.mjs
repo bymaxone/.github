@@ -17,7 +17,9 @@ const SCRIPT = fileURLToPath(new URL('./check-suppressions-baseline.mjs', import
 
 // A git hook exports GIT_DIR, GIT_INDEX_FILE and others. Left set, the fixtures' git commands would write to
 // that repository instead of the temporary one.
-for (const name of Object.keys(process.env)) if (name.startsWith('GIT_')) delete process.env[name]
+for (const name of Object.keys(process.env)) {
+  if (name.startsWith('GIT_')) Reflect.deleteProperty(process.env, name)
+}
 
 /** A baseline text with the given counts for one rule. */
 function baseline(counts) {
@@ -76,9 +78,9 @@ describe('growthOf', () => {
 describe('a file or rule name that holds a tab', () => {
   /** A baseline text with one suppression for each `[file, rule]` pair. */
   const pairs = (...entries) => {
-    const data = {}
-    for (const [file, rule] of entries) data[file] = { ...data[file], [rule]: { count: 1 } }
-    return JSON.stringify(data)
+    const data = new Map()
+    for (const [file, rule] of entries) data.set(file, { ...data.get(file), [rule]: { count: 1 } })
+    return JSON.stringify(Object.fromEntries(data))
   }
   /** The base holds (`src/a<TAB>b.ts`, `r`); the change holds (`src/a`, `b.ts<TAB>r`). */
   const baseText = pairs(['src/a\tb.ts', 'r'])

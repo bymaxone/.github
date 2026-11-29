@@ -172,7 +172,7 @@ function hasComment(file, statement) {
   let next = lineOf(statement.getStart(file))
   let nearest = true
   for (let index = ranges.length - 1; index >= 0; index -= 1) {
-    const range = ranges[index]
+    const range = ranges.at(index)
     const gap = next - lineOf(range.end)
     if (gap > 1 || (nearest && gap < 1)) return false
     if (isMeaningful(commentContent(text, range))) return true
