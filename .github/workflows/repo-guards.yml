@@ -374,6 +374,10 @@ jobs:
       - name: Run the template specs
         run: node .github/scripts/template-specs/run.mjs
 
+      # The mutation-inventory action runs the caller's Jest, so its test needs the toolchain installed here.
+      - name: Run the inventory action under Jest
+        run: node --test template-specs/inventory-node-options.test.mjs
+
   fixture-suite:
     name: Root fixture suite passes
     runs-on: ubuntu-24.04

@@ -25,6 +25,7 @@ const FULL = 'bymaxone/.github/.github/workflows/mutation-full.yml@';
 const SAME_INVENTORY = [
   ['mutation-inventory-jest-config', 'inventory-jest-config', 'jest.config.ts'],
   ['mutation-inventory-exempt', 'inventory-exempt', 'scripts/mutation-inventory.exempt.json'],
+  ['mutation-inventory-node-options', 'inventory-node-options', ''],
 ];
 // A job's `if` without the optional expression braces.
 const condition = (job) => String(job.if ?? '').trim().replace(/^\$\{\{\s*(.*?)\s*\}\}$/s, '$1');

@@ -70,6 +70,11 @@ on:
         description: The library's unit Jest config, whose tests the mutation run must have run.
         type: string
         default: jest.config.ts
+      inventory-node-options:
+        description: >-
+          Node flags the unit suite needs for the inventory, such as `--experimental-vm-modules`.
+        type: string
+        default: ''
       shards:
         description: >-
           How many runners to split the cold run across. `1` is the single job, exactly as it has
@@ -234,6 +239,7 @@ jobs:
           mode: ${{ inputs.inventory }}
           exempt: ${{ inputs.inventory-exempt }}
           jest-config: ${{ inputs.inventory-jest-config }}
+          node-options: ${{ inputs.inventory-node-options }}
 
       - name: Save the incremental baseline for the week's pushes
         # Only on success, and for the same reason the job is pinned to the default branch:
@@ -747,6 +753,7 @@ jobs:
           mode: ${{ inputs.inventory }}
           exempt: ${{ inputs.inventory-exempt }}
           jest-config: ${{ inputs.inventory-jest-config }}
+          node-options: ${{ inputs.inventory-node-options }}
 
       - name: Report time and CPU
         if: always()

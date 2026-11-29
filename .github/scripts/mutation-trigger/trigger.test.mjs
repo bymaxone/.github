@@ -261,6 +261,7 @@ test('the inventory step takes its mode and files from the inputs, and is off by
     mode: '${{ inputs.mutation-inventory }}',
     exempt: '${{ inputs.mutation-inventory-exempt }}',
     'jest-config': '${{ inputs.mutation-inventory-jest-config }}',
+    'node-options': '${{ inputs.mutation-inventory-node-options }}',
   });
   const inputs = call(workflow).inputs;
   assert.equal(inputs['mutation-inventory'].default, 'off');
