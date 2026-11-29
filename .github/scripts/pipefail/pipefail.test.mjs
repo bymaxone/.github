@@ -72,8 +72,10 @@ function runStep(script, cwd, env) {
   return { status: r.status, output: readFileSync(out, 'utf8').trim(), log: r.stdout + r.stderr };
 }
 
+// The third field is what the step's own `env` adds for a way of calling the workflow.
 const DETECTORS = [
-  ['node-lib-ci.yml', 'Detect source changes'],
+  ['node-lib-ci.yml', 'Detect source changes', { DISPATCH: 'false' }],
+  ['node-lib-ci.yml', 'Detect source changes', { DISPATCH: 'true' }],
   ['node-ci.yml', 'Detect application-source changes'],
   ['rust-ci.yml', 'Detect source changes'],
 ];
@@ -95,36 +97,37 @@ test('the fixture is far over the pipe buffer and the old pipeline skips on it',
 });
 
 for (const site of DETECTORS) {
-  const [file] = site;
+  const [file, , env = {}] = site;
+  const label = env.DISPATCH === 'true' ? `${file} (opted in)` : file;
 
-  test(`${file} runs mutation on a diff far over the pipe buffer with a match listed first`, () => {
+  test(`${label} runs mutation on a diff far over the pipe buffer with a match listed first`, () => {
     const { dir, before, sha } = bigDiffRepo();
-    const r = runStep(detector(site), dir, { EVENT_NAME: 'push', BEFORE: before, SHA: sha, SOURCE_GLOBS: '^(src/)' });
+    const r = runStep(detector(site), dir, { EVENT_NAME: 'push', BEFORE: before, SHA: sha, SOURCE_GLOBS: '^(src/)', ...env });
     assert.equal(r.status, 0, r.log);
     assert.equal(r.output, 'run=true');
   });
 
-  test(`${file} skips when no listed path matches, on the same large diff`, () => {
+  test(`${label} skips when no listed path matches, on the same large diff`, () => {
     const { dir, before, sha } = bigDiffRepo();
-    const r = runStep(detector(site), dir, { EVENT_NAME: 'push', BEFORE: before, SHA: sha, SOURCE_GLOBS: '^(lib/)' });
+    const r = runStep(detector(site), dir, { EVENT_NAME: 'push', BEFORE: before, SHA: sha, SOURCE_GLOBS: '^(lib/)', ...env });
     assert.equal(r.status, 0, r.log);
     assert.equal(r.output, 'run=false');
   });
 
-  test(`${file} fails the step when git cannot produce the diff, and writes no verdict`, () => {
+  test(`${label} fails the step when git cannot produce the diff, and writes no verdict`, () => {
     const { dir, before } = bigDiffRepo();
     const missing = 'f'.repeat(40);
-    const r = runStep(detector(site), dir, { EVENT_NAME: 'push', BEFORE: before, SHA: missing, SOURCE_GLOBS: '^(src/)' });
+    const r = runStep(detector(site), dir, { EVENT_NAME: 'push', BEFORE: before, SHA: missing, SOURCE_GLOBS: '^(src/)', ...env });
     assert.notEqual(r.status, 0, r.log);
     assert.equal(r.output, '');
   });
 
-  test(`${file} keeps its other branches: a manual dispatch runs, a root commit is diffed whole`, () => {
+  test(`${label} keeps its other branches: a manual dispatch runs, a root commit is diffed whole`, () => {
     const { dir, sha } = bigDiffRepo();
-    const dispatch = runStep(detector(site), dir, { EVENT_NAME: 'workflow_dispatch', BEFORE: '', SHA: sha, SOURCE_GLOBS: '^(src/)' });
+    const dispatch = runStep(detector(site), dir, { EVENT_NAME: 'workflow_dispatch', BEFORE: '', SHA: sha, SOURCE_GLOBS: '^(src/)', ...env });
     assert.equal(dispatch.output, 'run=true');
     const root = git(dir, 'rev-list', '--max-parents=0', 'HEAD');
-    const first = runStep(detector(site), dir, { EVENT_NAME: 'push', BEFORE: '0'.repeat(40), SHA: root, SOURCE_GLOBS: '^(README)' });
+    const first = runStep(detector(site), dir, { EVENT_NAME: 'push', BEFORE: '0'.repeat(40), SHA: root, SOURCE_GLOBS: '^(README)', ...env });
     assert.equal(first.status, 0, first.log);
     assert.equal(first.output, 'run=true');
   });
