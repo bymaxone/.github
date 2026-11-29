@@ -126,7 +126,10 @@ function main() {
   if (problems.length > 0) {
     for (const problem of problems) console.error(problem)
     console.error(`\n${String(problems.length)} suppression(s) added to ${BASELINE}.`)
-    process.exit(1)
+    // Not `process.exit`: where stderr is a pipe written asynchronously (on macOS, measured), exiting
+    // at once can cut the list short. Setting the code lets Node finish writing first.
+    process.exitCode = 1
+    return
   }
   console.log(`${BASELINE} does not grow.`)
 }

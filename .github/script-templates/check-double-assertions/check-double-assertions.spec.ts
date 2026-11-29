@@ -5,7 +5,7 @@
  *
  * @layer tests
  */
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -230,5 +230,34 @@ describe('check-double-assertions', () => {
 
     expect(written.status).toBe(0)
     expect(checked.status).toBe(0)
+  })
+})
+
+/**
+ * Runs the script with `args` and reads its output only after a pause, the way a slow reader of a pipe
+ * does, so a run that exits before its output is written loses the rest.
+ */
+async function runReadLate(args: string[]): Promise<Result> {
+  const child = spawn(process.execPath, [SCRIPT, ...args], { env: ENV })
+  const closed = new Promise<number | null>((done) => child.on('close', (code) => done(code)))
+  await new Promise<void>((done) => setTimeout(done, 1500))
+  let output = ''
+  child.stdout.setEncoding('utf8').on('data', (chunk: string) => (output += chunk))
+  child.stderr.setEncoding('utf8').on('data', (chunk: string) => (output += chunk))
+  return { status: await closed, output }
+}
+
+describe('a long run', () => {
+  /** A list longer than the pipe holds still reaches its end: exiting at once could cut it short. */
+  it('prints the whole list before it exits', async () => {
+    const count = 3000
+    const files = Object.fromEntries(
+      Array.from({ length: count }, (_, i) => [`src/gone-${i}.ts`, 1])
+    )
+    const root = repo({ 'src/a.ts': 'export {}\n' }, { files })
+    const result = await runReadLate(['--root', root])
+    expect(result.status).toBe(1)
+    expect(result.output.split('has no site left').length - 1).toBe(count)
+    expect(result.output).toContain(`\n${count} double-assertion problem(s).`)
   })
 })

@@ -440,7 +440,9 @@ const problems = [
 if (problems.length > 0) {
   for (const problem of problems) console.error(`✖ ${problem}`)
   console.error(`\n${problems.length} descriptor problem(s).`)
-  process.exit(1)
+  // Not `process.exit`: where stderr is a pipe written asynchronously (on macOS, measured), exiting
+  // at once can cut the list short. Setting the code lets Node finish writing first.
+  process.exitCode = 1
+} else {
+  console.log(`Checked ${scanned} source file(s): no descriptor site beyond the baseline.`)
 }
-
-console.log(`Checked ${scanned} source file(s): no descriptor site beyond the baseline.`)

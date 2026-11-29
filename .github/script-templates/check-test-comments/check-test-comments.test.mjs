@@ -6,7 +6,7 @@
  */
 
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -649,5 +649,34 @@ describe('--write-baseline', () => {
       'test/b.spec.ts'
     ])
     assert.equal(run(root).status, 0)
+  })
+})
+
+/**
+ * Runs the script with `args` and reads its output only after a pause, the way a slow reader of a pipe
+ * does, so a run that exits before its output is written loses the rest.
+ *
+ * @param {string[]} args The command-line arguments.
+ * @returns {Promise<{ status: number | null, output: string }>} Exit status and combined output.
+ */
+async function runReadLate(args) {
+  const child = spawn(process.execPath, [SCRIPT, ...args])
+  const closed = new Promise((done) => child.on('close', (code) => done(code)))
+  await new Promise((done) => setTimeout(done, 1500))
+  let output = ''
+  child.stdout.setEncoding('utf8').on('data', (chunk) => (output += chunk))
+  child.stderr.setEncoding('utf8').on('data', (chunk) => (output += chunk))
+  return { status: await closed, output }
+}
+
+describe('a long run', () => {
+  /** A list longer than the pipe holds still reaches its end: exiting at once could cut it short. */
+  it('prints the whole list before it exits', async () => {
+    const count = 3000
+    const files = Object.fromEntries(Array.from({ length: count }, (_, i) => [`src/gone-${i}.spec.ts`, 1]))
+    const { status, output } = await runReadLate(['--root', repo({}, { files })])
+    assert.equal(status, 1)
+    assert.equal(output.split('has no offender left').length - 1, count)
+    assert.ok(output.includes(`\n${count} test-comment problem(s).`), output.slice(-500))
   })
 })

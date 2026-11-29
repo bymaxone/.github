@@ -368,7 +368,9 @@ const problems = [
 if (problems.length > 0) {
   for (const problem of problems) console.error(`✖ ${problem}`)
   console.error(`\n${problems.length} test-comment problem(s).`)
-  process.exit(1)
+  // Not `process.exit`: where stderr is a pipe written asynchronously (on macOS, measured), exiting
+  // at once can cut the list short. Setting the code lets Node finish writing first.
+  process.exitCode = 1
+} else {
+  console.log('Every test call in a tracked spec file has a comment or is on the baseline.')
 }
-
-console.log('Every test call in a tracked spec file has a comment or is on the baseline.')
