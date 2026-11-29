@@ -218,8 +218,8 @@ inventory: it sets `mutation-full-needed`, and a job of
 the caller starts the full run through
 [`mutation-dispatch.yml`](.github/workflows/mutation-dispatch.yml), whose header shows that job. The
 full run is at the head of the default branch, checks the inventory itself and saves the baseline the
-next push restores. A run on any other ref stays cold here, since the full run measures the default
-branch only.
+next push restores. The run stays cold here on any other ref, and for a caller that passes
+`library-repo`, `post-install` or another `node-version`, since the full run takes none of those.
 
 A library that runs mutation here must pass `mutation-inventory: enforce` and `mutation-dispatch: true`,
 with the dispatch job, and its full run must pass `inventory: enforce` and the same inventory Jest config

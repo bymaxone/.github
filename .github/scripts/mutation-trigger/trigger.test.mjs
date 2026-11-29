@@ -137,7 +137,7 @@ test('a package.json that cannot be parsed fails the step and writes no verdict'
  * A baseline made at the first commit, then `changes` committed one by one: runs the detect step for
  * the last push and the baseline step with the cache key the restore reported.
  */
-function baselineStep(changes, { key = (first) => `stryker-incremental-${first}`, dispatch = 'false', ref = 'refs/heads/main' } = {}) {
+function baselineStep(changes, { key = (first) => `stryker-incremental-${first}`, dispatch = 'false', ref = 'refs/heads/main', ownSetup = 'false' } = {}) {
   const { dir, first } = repository();
   let before = first;
   let sha = first;
@@ -149,7 +149,7 @@ function baselineStep(changes, { key = (first) => `stryker-incremental-${first}`
   write(dir, 'reports/stryker-incremental.json', '{}\n');
   const runnerTemp = scratch();
   assert.equal(detect(dir, before, sha, runnerTemp).status, 0);
-  const r = run('Drop a baseline made under other verdict files', dir, runnerTemp, { MATCHED_KEY: key(first), SHA: sha, DISPATCH: dispatch, REF: ref, DEFAULT_REF: 'refs/heads/main' });
+  const r = run('Drop a baseline made under other verdict files', dir, runnerTemp, { MATCHED_KEY: key(first), SHA: sha, DISPATCH: dispatch, REF: ref, DEFAULT_REF: 'refs/heads/main', OWN_SETUP: ownSetup });
   assert.equal(r.status, 0, r.log);
   return { baseline: existsSync(join(dir, 'reports/stryker-incremental.json')) ? 'kept' : 'dropped', output: r.output };
 }
@@ -223,6 +223,24 @@ test('a run of a ref other than the default branch stays a cold run here', () =>
   const { env } = step('Drop a baseline made under other verdict files');
   assert.equal(env.REF, '${{ github.ref }}');
   assert.equal(env.DEFAULT_REF, 'refs/heads/${{ github.event.repository.default_branch }}');
+});
+
+// mutation-full takes none of the setup inputs: it measures under the setup action's own defaults, so a
+// caller that sets up anything else is measured here.
+test('a caller with a setup of its own stays a cold run here', () => {
+  assert.deepEqual(baselineStep([configChange], { dispatch: 'true', ownSetup: 'true' }), { baseline: 'dropped', output: 'dispatch=false' });
+  assert.deepEqual(baselineStep([configChange], { dispatch: 'true', ownSetup: '' }), { baseline: 'dropped', output: 'dispatch=false' });
+  const action = load('../actions/setup-node-pnpm/action.yml');
+  const node = action.inputs['node-version'].default;
+  assert.equal(
+    step('Drop a baseline made under other verdict files').env.OWN_SETUP,
+    `\${{ inputs.node-version != '${node}' || inputs.library-repo != '' || inputs.post-install != '' }}`,
+  );
+  const setups = Object.values(load('mutation-full.yml').jobs)
+    .flatMap((job) => job.steps ?? [])
+    .filter((s) => String(s.uses ?? '').includes('/setup-node-pnpm@'));
+  assert.ok(setups.length > 0);
+  assert.deepEqual(setups.filter((s) => s.with !== undefined), [], 'mutation-full sets up with the defaults');
 });
 
 test('a library that opted in dispatches the full run instead of a cold run here', () => {
