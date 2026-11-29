@@ -79,12 +79,12 @@ of the repository `GIT_DIR` names. Git exports `GIT_DIR` and `GIT_INDEX_FILE` to
 throwaway repository and inherits them commits into the repository being committed to instead. The test selects every
 other tracked `*.test.mjs`, `*.spec.ts` and `*.e2e-spec.ts` whose text holds a literal `spawn`, `exec` or `execFile`
 call (or its `Sync` form) of `git`, runs each one with both variables naming a scratch repository, and requires that
-repository unchanged in those and the run green. A `.mjs` file runs under `node --test`. A spec runs by path under the
-library's jest, with the root configuration file that lists it: `jest.config.*` first, then any other, and the
-`coverage`, `mutants` and `stryker` ones last; a spec none of them lists fails. It has no baseline and no exemption,
-and fails when it selects nothing. It does not see git started through a wrapper, a script or another file. A test that
-only reads through git fails too when it inherits the variables, because it reads the scratch repository. Fix either
-kind by passing its git children an environment without the `GIT_` variables.
+repository unchanged in those and the run green. A `.mjs` file runs under `node --test`, and a spec by path under the
+library's jest; [the test](git-env-isolation/git-env-isolation.test.mjs) holds which Jest configuration a spec runs
+with. It has no baseline and no exemption, and fails when it selects nothing. It does not see git started through a
+wrapper, a script or another file. A test that only reads through git can fail too when it inherits the variables,
+because it reads the scratch repository. Fix either kind by passing its git children an environment without the `GIT_`
+variables.
 
 Plain Node with no dependencies of its own. It must run in `pnpm lint`, the script the shared CI runs:
 `node --test scripts/git-env-isolation.test.mjs` as a part of it joined by `&&`, directly or through
