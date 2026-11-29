@@ -199,6 +199,40 @@ test('passes a comment that only mentions Stryker', () => {
   assert.equal(status, 0, output)
 })
 
+// Scenario: a directive inside a block is indented, and is read at its own line like one at the margin.
+test('fails an indented directive with no reason, at its line', () => {
+  const source = 'function probe() {\n  // Stryker disable next-line StringLiteral\n  return 1\n}\n'
+  const { status, output } = run(tree(source))
+  assert.equal(status, 1, output)
+  assert.match(output, /probe\.ts:2 — no reason/)
+})
+
+// Scenario: the rest of an indented reason is indented too.
+test('fails an indented reason that wraps onto the next line', () => {
+  const source =
+    'function probe() {\n  // Stryker disable next-line StringLiteral: equivalent because\n  // the value is unused\n  return 1\n}\n'
+  const { status, output } = run(tree(source))
+  assert.equal(status, 1, output)
+  assert.match(output, /probe\.ts:2 — reason continues on the next line/)
+})
+
+// Scenario: one run reports every violation, so a second one is not found only after the first is fixed.
+test('reports every violation and counts them', () => {
+  const root = tree(above('// Stryker disable next-line StringLiteral'))
+  writeFileSync(join(root, 'src', 'other.ts'), above('// Stryker disable StringLiteral'))
+  const { status, output } = run(root)
+  assert.equal(status, 1, output)
+  assert.match(output, /other\.ts:1 — no reason/)
+  assert.match(output, /probe\.ts:1 — no reason/)
+  assert.match(output, /2 malformed Stryker directive/)
+})
+
+// Scenario: a word that only starts with Stryker, such as a product name, does not open a directive.
+test('passes a comment that opens with a longer word', () => {
+  const { status, output } = run(tree(above('// StrykerJS reads this file.')))
+  assert.equal(status, 0, output)
+})
+
 for (const path of ['src/deep/er/probe.ts', 'src/probe.tsx']) {
   // Scenario: production source in a subdirectory, or in a .tsx file, is read too.
   test(`reads ${path}`, () => {
