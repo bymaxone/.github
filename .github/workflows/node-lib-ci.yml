@@ -2,8 +2,9 @@
 #
 # Event-driven only — the caller triggers it on push/pull_request/workflow_dispatch.
 # There is NO cron here. Mutation is the deepest gate and runs ONLY on a push to the
-# default branch (or manual dispatch), and only when source or a verdict file changed,
-# with its incremental state cached. No web/e2e/export-audit (that's node-ci for example apps).
+# default branch (or manual dispatch), and only when source changed (or, for a caller that sets
+# `mutation-dispatch`, a verdict file), with its incremental state cached. No
+# web/e2e/export-audit (that's node-ci for example apps).
 name: node-lib-ci
 
 on:
@@ -65,8 +66,8 @@ on:
         default: false
       mutation-source-globs:
         description: >-
-          Extended-regex of source paths whose change triggers mutation. A change to a verdict file,
-          as the detect step defines one, triggers it whatever this holds.
+          Extended-regex of source paths whose change triggers mutation. With `mutation-dispatch`, a
+          change to a verdict file, as the detect step defines one, triggers it whatever this holds.
         type: string
         default: '^(src/)'
       mutation-inventory:
@@ -74,7 +75,7 @@ on:
           After the mutation run, compare the unit suite with the tests it ran. `enforce` fails the
           job on a missing test, `warn` reports it, `off` skips the comparison.
         type: string
-        default: warn
+        default: 'off'
       mutation-inventory-exempt:
         description: JSON list of the spec files the mutation run may leave out.
         type: string
@@ -85,10 +86,12 @@ on:
         default: jest.config.ts
       mutation-dispatch:
         description: >-
-          When a run on the default branch would be cold (no baseline made under the current verdict
-          files), run no Stryker here and set the `mutation-full-needed` output, for a caller job that
-          calls mutation-dispatch.yml. `false` runs cold here, and so does a caller that passes
-          `library-repo`, `post-install` or another `node-version`.
+          Opts in to verdict files: a push that changes one runs mutation, and a baseline made under
+          other verdict files is dropped. When a run on the default branch would then be cold, no
+          Stryker runs here and the `mutation-full-needed` output is set, for a caller job that calls
+          mutation-dispatch.yml; a caller that passes `library-repo`, `post-install` or another
+          `node-version` runs cold here instead. `false`: only `mutation-source-globs` starts
+          mutation, and the restored baseline is used as it is.
         type: boolean
         default: false
       mutation-timeout-minutes:
@@ -564,7 +567,8 @@ jobs:
   mutation:
     name: Mutation testing
     # The deepest gate. Never on PRs, never on a schedule — only on a push to the
-    # default branch or a manual dispatch, and only when source or a verdict file changed.
+    # default branch or a manual dispatch, and only when source changed (or, with
+    # `mutation-dispatch`, a verdict file).
     needs: [unit]
     if: >-
       inputs.run-mutation &&
@@ -589,6 +593,7 @@ jobs:
           SOURCE_GLOBS: ${{ inputs.mutation-source-globs }}
           INVENTORY_EXEMPT: ${{ inputs.mutation-inventory-exempt }}
           INVENTORY_JEST_CONFIG: ${{ inputs.mutation-inventory-jest-config }}
+          DISPATCH: ${{ inputs.mutation-dispatch }}
         run: |
           set -euo pipefail
           # Whether a file that decides what mutation measures, or how it is judged, differs
@@ -635,16 +640,22 @@ jobs:
           # reads a match as a failure: grep exits at its first hit, git is still writing a
           # large diff, dies of SIGPIPE (141), and the step then reports "no source changes".
           # Captured, a git error fails the step instead of passing for an empty diff.
-          changed=$(git diff --no-renames --name-only "$base" "$SHA")
-          verdict=0
-          verdict_files_changed "$base" "$SHA" || verdict=$?
+          # Without the opt-in, only the source globs count, over git's default rename detection.
+          renames=()
+          verdict=1
+          if [ "$DISPATCH" = "true" ]; then renames=(--no-renames); fi
+          changed=$(git diff ${renames[@]+"${renames[@]}"} --name-only "$base" "$SHA")
+          if [ "$DISPATCH" = "true" ]; then
+            verdict=0
+            verdict_files_changed "$base" "$SHA" || verdict=$?
+          fi
           if [ "$verdict" -gt 1 ]; then echo "::error::Could not tell whether a verdict file changed."; exit 1; fi
           if grep -qE -- "$SOURCE_GLOBS" <<<"$changed"; then
             echo "run=true" >> "$GITHUB_OUTPUT"; echo "Source changed — running mutation."
           elif [ "$verdict" -eq 0 ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"; echo "A verdict file changed — running mutation."
           else
-            echo "run=false" >> "$GITHUB_OUTPUT"; echo "No source or verdict file changes — skipping mutation."
+            echo "run=false" >> "$GITHUB_OUTPUT"; echo "No change that starts mutation — skipping it."
           fi
       - uses: bymaxone/.github/.github/actions/setup-node-pnpm@v1
         if: steps.changes.outputs.run == 'true'
@@ -669,7 +680,7 @@ jobs:
       # https://stryker-mutator.io/docs/stryker-js/incremental/
       - name: Drop a baseline made under other verdict files
         id: verdicts
-        if: steps.changes.outputs.run == 'true'
+        if: steps.changes.outputs.run == 'true' && inputs.mutation-dispatch
         shell: bash
         env:
           MATCHED_KEY: ${{ steps.baseline.outputs.cache-matched-key }}

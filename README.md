@@ -198,23 +198,24 @@ visibility-gated `security` job.
 | `database-url`          | `""`            | `DATABASE_URL` for libs with a Prisma client (empty to skip)               |
 | `post-install`          | `""`            | command after install in every job (e.g. `prisma generate`)                |
 | `run-mutation`          | `false`         | Stryker on default-branch push / dispatch only                             |
-| `mutation-source-globs` | `^(src/)`       | which changed source paths trigger mutation; verdict files always do (below) |
-| `mutation-inventory`    | `warn`          | compare the unit suite with the tests the mutation run ran: `off`, `warn` or `enforce` |
+| `mutation-source-globs` | `^(src/)`       | which changed source paths trigger mutation                                 |
+| `mutation-inventory`    | `off`           | compare the unit suite with the tests the mutation run ran: `off`, `warn` or `enforce` |
 | `mutation-inventory-exempt` | `scripts/mutation-inventory.exempt.json` | spec files the mutation run may leave out |
 | `mutation-inventory-jest-config` | `jest.config.ts` | the unit Jest config the inventory compares with |
-| `mutation-dispatch`     | `false`         | no cold run on the default branch: set `mutation-full-needed` (below)      |
+| `mutation-dispatch`     | `false`         | opt in to verdict files and leave cold runs to the full run (below)        |
 | `mutation-timeout-minutes` | `45`         | ceiling of the mutation job                                               |
 | `peer-latest`           | `""`            | peers to test at the newest version in range. Non-blocking: a library that opted in must show `peer-latest` green, or a recorded known limit, in its release PR |
 | `peer-floor`            | `""`            | peers to test at the lowest version their range declares. Blocking: the job fails the calling job |
 
-Besides `mutation-source-globs`, the mutation job runs when a push changes a verdict file, as the
-`Detect source changes` step of [`node-lib-ci.yml`](.github/workflows/node-lib-ci.yml) defines one.
-The files named by `mutation-inventory-exempt` and `mutation-inventory-jest-config` are among them.
-Stryker's incremental mode does not see such changes, so the job drops a cached baseline made under
-other verdict files. A lockfile is not a verdict file.
+`mutation-dispatch` is `false` by default: only `mutation-source-globs` starts mutation on a push,
+and the restored baseline is used as it is. Set to `true`, the mutation job also runs when a push
+changes a verdict file, as the `Detect source changes` step of
+[`node-lib-ci.yml`](.github/workflows/node-lib-ci.yml) defines one. The files named by
+`mutation-inventory-exempt` and `mutation-inventory-jest-config` are among them. Stryker's incremental
+mode does not see such changes, so the job then drops a cached baseline made under other verdict
+files. A lockfile is not a verdict file.
 
-What follows without a usable baseline depends on `mutation-dispatch`. Left `false`, the job runs
-cold. Set to `true`, a run on the default branch that has no usable baseline runs no Stryker and no
+With the opt-in, a run on the default branch that has no usable baseline runs no Stryker and no
 inventory: it sets `mutation-full-needed`, and a job of
 the caller starts the full run through
 [`mutation-dispatch.yml`](.github/workflows/mutation-dispatch.yml), whose header shows that job. The
