@@ -225,3 +225,37 @@ test('the family walk reads each repository at the commit its default branch poi
   assert.match(text, new RegExp(`o/bad @ ${'b'.repeat(40)}: publish:missing`));
   assert.match(text, /o\/gone @ -: -:unreadable/);
 });
+
+const caller = (withLines) => `jobs:\n  ci:\n    uses: bymaxone/.github/.github/workflows/node-lib-ci.yml@v1\n    with:\n${withLines}`;
+
+test('a library that runs mutation per push and does not enforce the inventory fails the family check', () => {
+  const sha = 'a'.repeat(40);
+  const ci = {
+    enforced: caller('      run-mutation: true\n      mutation-inventory: enforce\n'),
+    absent: caller('      run-mutation: true\n'),
+    warning: caller('      run-mutation: true\n      mutation-inventory: warn\n'),
+    nomutation: caller('      run-mutation: false\n'),
+    broken: 'jobs: [',
+  };
+  const calls = [];
+  const fetch = (args) => {
+    calls.push(args[1]);
+    const [, repo, rest = ''] = /^repos\/o\/([a-z]+)\/?(.*)$/.exec(args[1]);
+    if (rest === '') return 'main\n';
+    if (rest === 'commits/main') return `${sha}\n`;
+    if (rest.startsWith('contents/.github/workflows/release.yml')) return template;
+    if (repo in ci) return ci[repo];
+    throw new Error('404');
+  };
+  const names = ['enforced', 'absent', 'warning', 'nomutation', 'broken', 'noci'];
+  const results = checkFamily(names.map((name) => `o/${name}`), SHA, fetch);
+  assert.deepEqual(results.map((r) => [r.repo, r.problems.map((p) => `${p.job}:${p.code}`)]), [
+    ['o/enforced', []],
+    ['o/absent', ['ci:inventory-not-enforced']],
+    ['o/warning', ['ci:inventory-not-enforced']],
+    ['o/nomutation', []],
+    ['o/broken', ['-:ci-unparseable']],
+    ['o/noci', ['-:no-ci-file']],
+  ]);
+  assert.ok(calls.includes(`repos/o/absent/contents/.github/workflows/ci.yml?ref=${sha}`), 'the file is read at the commit, not at the branch');
+});

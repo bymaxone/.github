@@ -11,6 +11,9 @@
 # comment next to the pin is not part of a parsed file and is not checked. The step is checked, not
 # proven to run. The summary names the commit read for each repository.
 #
+# It also reads .github/workflows/ci.yml at the same commit: a job that calls node-lib-ci.yml with
+# `run-mutation: true` passes `mutation-inventory: enforce`.
+#
 # Not a gate on pull requests: it reads other repositories, so a red run is the signal that an adopter
 # needs a pull request, most often after the template's pin moved.
 name: release-family-check
@@ -56,7 +59,7 @@ jobs:
           node-version: 24
           package-manager-cache: false
 
-      - name: Check every adopter's release.yml
+      - name: Check every adopter's release.yml and ci.yml
         env:
           # The adopters are public, so the job's own token reads them; no other credential is used.
           GH_TOKEN: ${{ github.token }}

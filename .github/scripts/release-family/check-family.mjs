@@ -1,5 +1,6 @@
 // Reads every adopter's release.yml at the commit its default branch points to and applies the rule of
-// check-release.mjs. Layer: CI tooling for release-family-check.yml.
+// check-release.mjs, and reads its ci.yml at the same commit: a library that runs mutation per push
+// through node-lib-ci.yml enforces the mutation inventory. Layer: CI tooling for release-family-check.yml.
 //
 //   node check-family.mjs --list <file> --template <file> [--summary <file>]
 //
@@ -15,6 +16,9 @@ import { checkRelease, forwardRule, parseWorkflow, parseWorkflowResult, pinnedSh
 const REPO = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
 const SHA = /^[0-9a-f]{40}$/;
 const RELEASE_PATH = '.github/workflows/release.yml';
+const CI_PATH = '.github/workflows/ci.yml';
+const LIB_CI = 'bymaxone/.github/.github/workflows/node-lib-ci.yml@';
+const clean = (text) => String(text).replace(/[\u0000-\u001f\u007f]/g, '');
 
 /** Repositories from the list file: one `owner/name` per line, `#` comments and blank lines ignored. */
 export function readList(text) {
@@ -30,6 +34,8 @@ export function readList(text) {
 
 const gh = (args) => execFileSync('gh', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 
+const readAt = (repo, path, sha, fetch) => fetch(['api', `repos/${repo}/contents/${path}?ref=${sha}`, '-H', 'Accept: application/vnd.github.raw+json']);
+
 /** `{ sha, text }` for a repository, or `{ error }`; `fetch` is injectable for tests. */
 export function readRelease(repo, fetch = gh) {
   let sha;
@@ -41,11 +47,26 @@ export function readRelease(repo, fetch = gh) {
   }
   if (!SHA.test(sha)) return { error: 'unreadable' };
   try {
-    const text = fetch(['api', `repos/${repo}/contents/${RELEASE_PATH}?ref=${sha}`, '-H', 'Accept: application/vnd.github.raw+json']);
-    return { sha, text };
+    return { sha, text: readAt(repo, RELEASE_PATH, sha, fetch) };
   } catch {
     return { sha, error: 'no-release-file' };
   }
+}
+
+/** The jobs of a ci.yml that run mutation through node-lib-ci.yml without enforcing the inventory. */
+function checkCi(repo, sha, fetch) {
+  let text;
+  try {
+    text = readAt(repo, CI_PATH, sha, fetch);
+  } catch {
+    return [{ job: '-', code: 'no-ci-file' }];
+  }
+  const parsed = parseWorkflowResult(text);
+  if (parsed.error !== undefined) return [{ job: '-', code: 'ci-unparseable', detail: clean(parsed.error) }];
+  return Object.entries(parsed.workflow.jobs ?? {})
+    .filter(([, job]) => String(job?.uses ?? '').startsWith(LIB_CI))
+    .filter(([, job]) => String(job.with?.['run-mutation']) === 'true' && job.with['mutation-inventory'] !== 'enforce')
+    .map(([id]) => ({ job: clean(id), code: 'inventory-not-enforced' }));
 }
 
 /** One result per repository: `{ repo, sha, problems }`. */
@@ -55,8 +76,11 @@ export function checkFamily(repos, expectedSha, fetch = gh, forward = null) {
     if (got.error) return { repo, sha: got.sha ?? '-', problems: [{ job: '-', code: got.error }] };
     const parsed = parseWorkflowResult(got.text);
     // What Ruby printed comes from the adopter's file: one line, control characters removed.
-    if (parsed.error !== undefined) return { repo, sha: got.sha, problems: [{ job: '-', code: 'unparseable', detail: parsed.error.replace(/[\u0000-\u001f\u007f]/g, '') }] };
-    return { repo, sha: got.sha, problems: checkRelease(parsed.workflow, expectedSha, forward) };
+    const release =
+      parsed.error !== undefined
+        ? [{ job: '-', code: 'unparseable', detail: clean(parsed.error) }]
+        : checkRelease(parsed.workflow, expectedSha, forward);
+    return { repo, sha: got.sha, problems: [...release, ...checkCi(repo, got.sha, fetch)] };
   });
 }
 
@@ -85,10 +109,10 @@ export function main(argv, env = process.env) {
   const text = report(results, expected);
   console.log(text);
   const out = args.summary ?? env.GITHUB_STEP_SUMMARY;
-  if (out) appendFileSync(out, `### Release template family\n\n${text}\n`);
+  if (out) appendFileSync(out, `### Library family\n\n${text}\n`);
   const bad = results.filter((r) => r.problems.length > 0);
   if (bad.length > 0) {
-    console.log(`::error title=release-family::${bad.length} adopter(s) break the release template rule: ${bad.map((r) => r.repo).join(', ')}`);
+    console.log(`::error title=release-family::${bad.length} adopter(s) break a family rule: ${bad.map((r) => r.repo).join(', ')}`);
     return 1;
   }
   return 0;

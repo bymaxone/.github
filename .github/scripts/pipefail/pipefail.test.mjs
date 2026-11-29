@@ -68,7 +68,7 @@ function buildBigDiffRepo() {
 function runStep(script, cwd, env) {
   const out = join(scratch('pipefail-out-'), 'out');
   writeFileSync(out, '');
-  const r = spawnSync('bash', ['-c', script], { cwd, encoding: 'utf8', env: { PATH: process.env.PATH, GITHUB_OUTPUT: out, ...env } });
+  const r = spawnSync('bash', ['-c', script], { cwd, encoding: 'utf8', env: { PATH: process.env.PATH, GITHUB_OUTPUT: out, RUNNER_TEMP: dirname(out), ...env } });
   return { status: r.status, output: readFileSync(out, 'utf8').trim(), log: r.stdout + r.stderr };
 }
 
