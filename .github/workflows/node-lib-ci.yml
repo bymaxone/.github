@@ -85,8 +85,8 @@ on:
         default: jest.config.ts
       mutation-dispatch:
         description: >-
-          When the per-push run would be cold (no baseline made under the current verdict files),
-          run no Stryker here and set the `mutation-full-needed` output, for a caller job that
+          When a run on the default branch would be cold (no baseline made under the current verdict
+          files), run no Stryker here and set the `mutation-full-needed` output, for a caller job that
           calls mutation-dispatch.yml. `false` runs cold here.
         type: boolean
         default: false
@@ -667,6 +667,8 @@ jobs:
           MATCHED_KEY: ${{ steps.baseline.outputs.cache-matched-key }}
           SHA: ${{ github.sha }}
           DISPATCH: ${{ inputs.mutation-dispatch }}
+          REF: ${{ github.ref }}
+          DEFAULT_REF: refs/heads/${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
           . "$RUNNER_TEMP/verdict-files.sh"
@@ -678,14 +680,15 @@ jobs:
           fi
           if [ "$verdict" -gt 1 ]; then echo "::error::Could not tell whether a verdict file changed."; exit 1; fi
           # No baseline, one of a commit that is not here, or a verdict file differs: the run
-          # would be cold. A library that opted in leaves it to mutation-full, which is sharded;
-          # a cold run here is cut off by the job timeout in the larger libraries.
+          # would be cold. On the default branch, a library that opted in leaves it to mutation-full,
+          # which is sharded; a cold run here is cut off by the job timeout in the larger libraries.
+          # mutation-full measures the default branch only, so any other ref is measured here.
           dispatch=false
           if [ "$verdict" -eq 1 ]; then
             echo "Reusing the incremental baseline of ${from}."
           else
             rm -f reports/stryker-incremental.json
-            if [ "$DISPATCH" = "true" ]; then
+            if [ "$DISPATCH" = "true" ] && [ "$REF" = "$DEFAULT_REF" ]; then
               dispatch=true
               echo "No baseline made under these verdict files: the full run has to measure this."
             else

@@ -1,6 +1,7 @@
 // Reads every adopter's release.yml at the commit its default branch points to and applies the rule of
 // check-release.mjs, and reads its ci.yml at the same commit: a library that runs mutation per push
-// through node-lib-ci.yml enforces the mutation inventory. Layer: CI tooling for release-family-check.yml.
+// through node-lib-ci.yml enforces the mutation inventory, there and in the full run it dispatches.
+// Layer: CI tooling for release-family-check.yml.
 //
 //   node check-family.mjs --list <file> --template <file> [--summary <file>]
 //
@@ -19,6 +20,12 @@ const RELEASE_PATH = '.github/workflows/release.yml';
 const CI_PATH = '.github/workflows/ci.yml';
 const LIB_CI = 'bymaxone/.github/.github/workflows/node-lib-ci.yml@';
 const DISPATCH = 'bymaxone/.github/.github/workflows/mutation-dispatch.yml@';
+const FULL = 'bymaxone/.github/.github/workflows/mutation-full.yml@';
+// The inventory inputs of node-lib-ci.yml, the same inputs of mutation-full.yml, and the default both give them.
+const SAME_INVENTORY = [
+  ['mutation-inventory-jest-config', 'inventory-jest-config', 'jest.config.ts'],
+  ['mutation-inventory-exempt', 'inventory-exempt', 'scripts/mutation-inventory.exempt.json'],
+];
 const clean = (text) => String(text).replace(/[\u0000-\u001f\u007f]/g, '');
 
 /** Repositories from the list file: one `owner/name` per line, `#` comments and blank lines ignored. */
@@ -54,7 +61,30 @@ export function readRelease(repo, fetch = gh) {
   }
 }
 
-/** The jobs of a ci.yml that run mutation through node-lib-ci.yml without enforcing the inventory. */
+/**
+ * What is wrong with the inventory of the full run one dispatch job starts: on that path the per-push
+ * job checks none, so the full run's own file has to check the same one.
+ */
+function fullRunCodes(repo, sha, fetch, perPush, dispatcher) {
+  const file = String(dispatcher.with?.workflow ?? 'mutation-full.yml');
+  // The name comes from the adopter's file and goes into an API path.
+  if (!/^[A-Za-z0-9_][A-Za-z0-9_.-]*\.ya?ml$/.test(file)) return ['full-run-unreadable'];
+  let parsed;
+  try {
+    parsed = parseWorkflowResult(readAt(repo, `.github/workflows/${file}`, sha, fetch));
+  } catch {
+    return ['full-run-unreadable'];
+  }
+  if (parsed.error !== undefined) return ['full-run-unreadable'];
+  const runs = Object.values(parsed.workflow.jobs ?? {}).filter((job) => String(job?.uses ?? '').startsWith(FULL));
+  if (runs.length === 0 || runs.some((job) => job.with?.inventory !== 'enforce')) return ['full-run-inventory-not-enforced'];
+  const differs = runs.some((job) =>
+    SAME_INVENTORY.some(([here, there, fallback]) => String(perPush.with[here] ?? fallback) !== String(job.with[there] ?? fallback)),
+  );
+  return differs ? ['full-run-inventory-differs'] : [];
+}
+
+/** What is wrong, by job, with the way a ci.yml runs mutation through node-lib-ci.yml. */
 function checkCi(repo, sha, fetch) {
   let text;
   try {
@@ -65,9 +95,9 @@ function checkCi(repo, sha, fetch) {
   const parsed = parseWorkflowResult(text);
   if (parsed.error !== undefined) return [{ job: '-', code: 'ci-unparseable', detail: clean(parsed.error) }];
   const jobs = Object.entries(parsed.workflow.jobs ?? {});
-  // A job that starts the full run when this one asks for it.
-  const dispatches = (id) =>
-    jobs.some(
+  // The jobs that start the full run when this one asks for it.
+  const dispatchers = (id) =>
+    jobs.filter(
       ([, job]) =>
         String(job?.uses ?? '').startsWith(DISPATCH) &&
         [job.needs].flat().includes(id) &&
@@ -79,7 +109,8 @@ function checkCi(repo, sha, fetch) {
       const codes = [];
       if (job.with['mutation-inventory'] !== 'enforce') codes.push('inventory-not-enforced');
       if (String(job.with['mutation-dispatch']) !== 'true') codes.push('dispatch-not-opted-in');
-      else if (!dispatches(id)) codes.push('no-dispatch-job');
+      else if (dispatchers(id).length === 0) codes.push('no-dispatch-job');
+      else codes.push(...new Set(dispatchers(id).flatMap(([, dispatcher]) => fullRunCodes(repo, sha, fetch, job, dispatcher))));
       return codes.map((code) => ({ job: clean(id), code }));
     });
 }

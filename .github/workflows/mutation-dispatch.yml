@@ -50,4 +50,4 @@ jobs:
           id=$(jq -r '.workflow_run_id // empty' <<<"$response")
           if ! [[ "$id" =~ ^[0-9]+$ ]]; then echo "::error::The dispatch of $WORKFLOW named no run."; exit 1; fi
           head=$(gh api "repos/$REPO/actions/runs/$id" --jq .head_sha)
-          echo "Dispatched $WORKFLOW: run $id at $head." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Dispatched $WORKFLOW: run $id at $head. The per-push job had no usable incremental baseline, so it ran no mutation; this run measures it." | tee -a "$GITHUB_STEP_SUMMARY"

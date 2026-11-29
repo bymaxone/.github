@@ -229,6 +229,8 @@ test('the family walk reads each repository at the commit its default branch poi
 const caller = (withLines) => `jobs:\n  ci:\n    uses: bymaxone/.github/.github/workflows/node-lib-ci.yml@v1\n    with:\n${withLines}`;
 
 const OPTED_IN = '      run-mutation: true\n      mutation-dispatch: true\n';
+const fullRun = (withLines = '      inventory: enforce\n') =>
+  `jobs:\n  full:\n    uses: bymaxone/.github/.github/workflows/mutation-full.yml@v1\n    with:\n${withLines}`;
 const dispatchJob = (needs, condition = `needs.${needs}.outputs.mutation-full-needed == 'true'`) =>
   `\n  full:\n    needs: ${needs}\n    if: \${{ !cancelled() && ${condition} }}\n    uses: bymaxone/.github/.github/workflows/mutation-dispatch.yml@v1\n`;
 
@@ -248,6 +250,7 @@ test('a library that runs mutation per push and does not enforce the inventory f
     if (rest === '') return 'main\n';
     if (rest === 'commits/main') return `${sha}\n`;
     if (rest.startsWith('contents/.github/workflows/release.yml')) return template;
+    if (rest.startsWith('contents/.github/workflows/mutation-full.yml')) return fullRun();
     if (repo in ci) return ci[repo];
     throw new Error('404');
   };
@@ -278,6 +281,7 @@ test('a library that runs mutation per push and cannot dispatch the full run fai
     if (rest === '') return 'main\n';
     if (rest === 'commits/main') return `${sha}\n`;
     if (rest.startsWith('contents/.github/workflows/release.yml')) return template;
+    if (rest.startsWith('contents/.github/workflows/mutation-full.yml')) return fullRun();
     return ci[repo];
   };
   const results = checkFamily(Object.keys(ci).map((name) => `o/${name}`), SHA, fetch);
@@ -287,4 +291,58 @@ test('a library that runs mutation per push and cannot dispatch the full run fai
     ['o/otherneeds', ['ci:no-dispatch-job']],
     ['o/unconditional', ['ci:no-dispatch-job']],
   ]);
+});
+
+// On the dispatch path the only inventory check is the full run's, under the inputs of its own file.
+test('a library whose dispatched full run checks the inventory differently fails the family check', () => {
+  const sha = 'a'.repeat(40);
+  const opted = caller(`${OPTED_IN}      mutation-inventory: enforce\n`) + dispatchJob('ci');
+  const jest = '      mutation-inventory-jest-config: jest.unit.config.ts\n';
+  const exempt = '      mutation-inventory-exempt: scripts/other.json\n';
+  const named = (file) => `${opted}    with:\n      workflow: ${file}\n`;
+  const withInputs = (lines) => caller(`${OPTED_IN}      mutation-inventory: enforce\n${lines}`) + dispatchJob('ci');
+  const cases = {
+    same: [opted, fullRun()],
+    sameinputs: [withInputs(jest + exempt), fullRun('      inventory: enforce\n      inventory-jest-config: jest.unit.config.ts\n      inventory-exempt: scripts/other.json\n')],
+    spelled: [opted, fullRun('      inventory: enforce\n      inventory-jest-config: jest.config.ts\n      inventory-exempt: scripts/mutation-inventory.exempt.json\n')],
+    defaulted: [opted, fullRun('      shards: 2\n')],
+    warning: [opted, fullRun('      inventory: warn\n')],
+    nofulljob: [opted, 'jobs:\n  full:\n    runs-on: ubuntu-latest\n'],
+    onewarns: [opted, `${fullRun()}  other:\n    uses: bymaxone/.github/.github/workflows/mutation-full.yml@v1\n`],
+    otherjest: [withInputs(jest), fullRun()],
+    otherexempt: [opted, fullRun('      inventory: enforce\n      inventory-exempt: scripts/other.json\n')],
+    nofile: [opted, null],
+    broken: [opted, 'jobs: ['],
+    named: [named('cold.yml'), fullRun('      inventory: warn\n'), 'cold.yml'],
+    path: [named('../x.yml'), fullRun()],
+  };
+  const calls = [];
+  const fetch = (args) => {
+    calls.push(args[1]);
+    const [, repo, rest = ''] = /^repos\/o\/([a-z]+)\/?(.*)$/.exec(args[1]);
+    if (rest === '') return 'main\n';
+    if (rest === 'commits/main') return `${sha}\n`;
+    if (rest.startsWith('contents/.github/workflows/release.yml')) return template;
+    const [ci, full, file = 'mutation-full.yml'] = cases[repo];
+    if (rest.startsWith('contents/.github/workflows/ci.yml')) return ci;
+    if (full !== null && rest === `contents/.github/workflows/${file}?ref=${sha}`) return full;
+    throw new Error('404');
+  };
+  const results = checkFamily(Object.keys(cases).map((name) => `o/${name}`), SHA, fetch);
+  assert.deepEqual(results.map((r) => [r.repo, r.problems.map((p) => `${p.job}:${p.code}`)]), [
+    ['o/same', []],
+    ['o/sameinputs', []],
+    ['o/spelled', []],
+    ['o/defaulted', ['ci:full-run-inventory-not-enforced']],
+    ['o/warning', ['ci:full-run-inventory-not-enforced']],
+    ['o/nofulljob', ['ci:full-run-inventory-not-enforced']],
+    ['o/onewarns', ['ci:full-run-inventory-not-enforced']],
+    ['o/otherjest', ['ci:full-run-inventory-differs']],
+    ['o/otherexempt', ['ci:full-run-inventory-differs']],
+    ['o/nofile', ['ci:full-run-unreadable']],
+    ['o/broken', ['ci:full-run-unreadable']],
+    ['o/named', ['ci:full-run-inventory-not-enforced']],
+    ['o/path', ['ci:full-run-unreadable']],
+  ]);
+  assert.ok(!calls.some((call) => call.includes('x.yml')), 'a name that is not a plain file name is not read');
 });

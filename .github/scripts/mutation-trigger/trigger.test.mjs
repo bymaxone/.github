@@ -137,7 +137,7 @@ test('a package.json that cannot be parsed fails the step and writes no verdict'
  * A baseline made at the first commit, then `changes` committed one by one: runs the detect step for
  * the last push and the baseline step with the cache key the restore reported.
  */
-function baselineStep(changes, { key = (first) => `stryker-incremental-${first}`, dispatch = 'false' } = {}) {
+function baselineStep(changes, { key = (first) => `stryker-incremental-${first}`, dispatch = 'false', ref = 'refs/heads/main' } = {}) {
   const { dir, first } = repository();
   let before = first;
   let sha = first;
@@ -149,7 +149,7 @@ function baselineStep(changes, { key = (first) => `stryker-incremental-${first}`
   write(dir, 'reports/stryker-incremental.json', '{}\n');
   const runnerTemp = scratch();
   assert.equal(detect(dir, before, sha, runnerTemp).status, 0);
-  const r = run('Drop a baseline made under other verdict files', dir, runnerTemp, { MATCHED_KEY: key(first), SHA: sha, DISPATCH: dispatch });
+  const r = run('Drop a baseline made under other verdict files', dir, runnerTemp, { MATCHED_KEY: key(first), SHA: sha, DISPATCH: dispatch, REF: ref, DEFAULT_REF: 'refs/heads/main' });
   assert.equal(r.status, 0, r.log);
   return { baseline: existsSync(join(dir, 'reports/stryker-incremental.json')) ? 'kept' : 'dropped', output: r.output };
 }
@@ -215,6 +215,16 @@ test('the inventory step takes its mode and files from the inputs, and warns by 
   assert.match(inventory.if, /inputs\.mutation-inventory != 'off'/);
 });
 
+// The dispatch measures the default branch, so it cannot stand in for a run of any other ref.
+test('a run of a ref other than the default branch stays a cold run here', () => {
+  for (const ref of ['refs/heads/feature', 'refs/tags/main']) {
+    assert.deepEqual(baselineStep([configChange], { dispatch: 'true', ref }), { baseline: 'dropped', output: 'dispatch=false' }, ref);
+  }
+  const { env } = step('Drop a baseline made under other verdict files');
+  assert.equal(env.REF, '${{ github.ref }}');
+  assert.equal(env.DEFAULT_REF, 'refs/heads/${{ github.event.repository.default_branch }}');
+});
+
 test('a library that opted in dispatches the full run instead of a cold run here', () => {
   assert.deepEqual(baselineStep([configChange], { dispatch: 'true' }), { baseline: 'dropped', output: 'dispatch=true' });
   assert.deepEqual(baselineStep([sourceChange], { key: () => '', dispatch: 'true' }), { baseline: 'dropped', output: 'dispatch=true' });
@@ -277,6 +287,8 @@ test('the dispatch starts the full workflow on the default branch and names the 
   assert.match(r.calls, /--method POST repos\/o\/lib\/actions\/workflows\/mutation-full\.yml\/dispatches .*-f ref=main/);
   assert.match(r.calls, /repos\/o\/lib\/actions\/runs\/42/);
   assert.match(r.summary, new RegExp(`run 42 at ${'b'.repeat(40)}`));
+  // The reader of this summary sees a green per-push job that measured nothing: the summary says why.
+  assert.match(r.summary, /no usable incremental baseline/);
 });
 
 test('a refused dispatch, or one that names no run, fails the job', () => {
