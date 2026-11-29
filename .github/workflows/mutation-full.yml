@@ -242,11 +242,15 @@ jobs:
         # the mutants — and the per-push gate cannot tell that apart from a complete one. It
         # would silently treat the unmeasured remainder as unchanged. A failed run leaving the
         # previous week's baseline in place is the safe outcome: stale beats wrong.
+        #
+        # The key is this run's own. A cache entry cannot be overwritten, and the per-push job saves
+        # `stryker-incremental-<sha>` for the same commit: sharing it made this save a no-op. The
+        # per-push restore still finds this one by prefix, the most recently created entry first.
         if: steps.changed.outputs.run == 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: reports/stryker-incremental.json
-          key: stryker-incremental-${{ github.sha }}
+          key: stryker-incremental-${{ github.sha }}-full-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Upload the mutation report
         # `always()` so a failed run still uploads its partial report, but only when the suite
@@ -766,10 +770,11 @@ jobs:
       - name: Save the incremental baseline for the week's pushes
         # Only on success and only on the default branch, for the reasons the single job gives: a
         # run that did not measure every file must never become the baseline.
+        # The key is this run's own, as in the single job.
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: reports/stryker-incremental.json
-          key: stryker-incremental-${{ github.sha }}
+          key: stryker-incremental-${{ github.sha }}-full-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Upload the merged mutation report
         if: always() && steps.merge.conclusion == 'success'

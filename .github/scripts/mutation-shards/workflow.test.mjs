@@ -285,3 +285,19 @@ test('the batch of suppressions that has a documented fix stays removed', () => 
   assert.match(download, /^ {10}pattern: coverage-unit$/m);
   assert.doesNotMatch(download, /continue-on-error/);
 });
+
+// Scenario: the per-push job and the full run measure the same commit, and the per-push job saves
+// first. A cache entry cannot be overwritten, so a shared key makes the full run's save a no-op that
+// leaves the job green. Rule: the full run saves under its own key, one per run and attempt, that the
+// per-push restore prefix still matches.
+test('the full run saves its baseline under a key the per-push job never takes', () => {
+  const perPush = readFileSync(new URL('../../workflows/node-lib-ci.yml', import.meta.url), 'utf8');
+  const [, perPushKey, restorePrefix] = perPush.match(/\n +key: (stryker-incremental-\S.*)\n +restore-keys: \|\n +(\S+)\n/);
+  const saves = stepsNamed("Save the incremental baseline for the week's pushes");
+  assert.equal(saves.length, 2, 'the single job and the aggregate job each save');
+  for (const step of saves) {
+    const [, key] = step.match(/\n +key: (.+)/);
+    assert.equal(key, `${perPushKey}-full-\${{ github.run_id }}-\${{ github.run_attempt }}`);
+    assert.ok(key.startsWith(restorePrefix), 'the per-push restore prefix matches it');
+  }
+});
