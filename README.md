@@ -224,6 +224,10 @@ full run is at the head of the default branch, checks the inventory itself and s
 next push restores. The run stays cold here on any other ref, and for a caller that passes
 `library-repo`, `post-install` or another `node-version`, since the full run takes none of those.
 
+Known limit: the dispatch job is green once the full run is started, not once it passes. A full run
+that fails shows only in that run, which the dispatch job names; nothing in the pushing commit's checks
+waits for it. Reporting its result back to that commit as a status is planned for v2.0.
+
 A library that runs mutation here must pass `mutation-inventory: enforce` and `mutation-dispatch: true`,
 with the dispatch job under the `if` of that header. Its full run must declare `workflow_dispatch`, call
 `mutation-full` in jobs with no `if` and no `needs`, and pass `inventory: enforce` and the same inventory
