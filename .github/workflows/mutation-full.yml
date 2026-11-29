@@ -6,10 +6,10 @@
 # stored verdicts, and Stryker's own guidance is that reused verdicts for STATIC mutants can be
 # stale. A score built on reuse is a fast signal, not the truth.
 #
-# The truth is measured here, cold, once a week. This workflow also refreshes the cache the
-# per-push job restores: it saves under the same `stryker-incremental-` prefix `node-lib-ci`
-# reads, so every push in the following week starts from a baseline a full run produced rather
-# than from a chain of incremental deltas.
+# The truth is measured here, cold, on the caller's schedule. This workflow also refreshes the
+# cache the per-push job restores: it saves under the same `stryker-incremental-` prefix
+# `node-lib-ci` reads, so every push until the next full run starts from a baseline a full run
+# produced rather than from a chain of incremental deltas.
 #
 # The caller owns the schedule (`on: schedule` cannot live in a reusable) and the ceiling.
 name: mutation-full
