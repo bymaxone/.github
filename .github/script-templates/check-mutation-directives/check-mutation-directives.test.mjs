@@ -233,6 +233,132 @@ test('passes a comment that opens with a longer word', () => {
   assert.equal(status, 0, output)
 })
 
+/** `comment` after code. */
+const trailing = (comment) => `export const a = 1 ${comment}\nexport const probe = 2\n`
+
+const NO_REASON = 'Stryker disable next-line StringLiteral'
+
+for (const [form, source, line] of [
+  ['a block comment', above(`/* ${NO_REASON} */`), 1],
+  ['a block comment that disables everything', above('/* Stryker disable all */'), 1],
+  ['a block comment with nothing after its colon', above('/* Stryker disable all: */'), 1],
+  ['a block comment that opens on the line above', above('/*\nStryker disable all\n*/'), 1],
+  ['a line comment after code', trailing(`// ${NO_REASON}`), 1],
+  ['a block comment after code', trailing('/* Stryker disable StringLiteral */'), 1],
+  ['a comment between arguments', above(`probe(/* ${NO_REASON} */ 'x')`), 1],
+  ['a comment before a closing brace', `function f() {\n  g()\n  // ${NO_REASON}\n}\n`, 3],
+  ['a comment alone in a block', `function f() {\n  /* ${NO_REASON} */\n}\n`, 2],
+  ['a comment at the end of the file', `export const a = 1\n// ${NO_REASON}\n`, 2]
+]) {
+  // Scenario: a directive in any of these places needs its reason too.
+  test(`fails ${form} with no reason`, () => {
+    const { status, output } = run(tree(source))
+    assert.equal(status, 1, output)
+    assert.match(output, new RegExp(`probe\\.ts:${line} — no reason`))
+    assert.match(output, /1 malformed Stryker directive/)
+  })
+}
+
+for (const comment of [
+  '/** Stryker disable all: a reason */',
+  '/*\n * Stryker disable all: a reason\n */',
+  '/*\n   Stryker disable all: a reason\n*/'
+]) {
+  // Scenario: Stryker takes nothing before the word but one whitespace character, so these silence nothing.
+  test(`fails ${JSON.stringify(comment)} as one Stryker cannot parse`, () => {
+    const { status, output } = run(tree(above(comment)))
+    assert.equal(status, 1, output)
+    assert.match(output, /probe\.ts:1 — not a directive Stryker can parse/)
+  })
+}
+
+for (const comment of [
+  '/* Stryker disable next-line NoSuchMutator: a reason */',
+  'probe() // Stryker disable next-line NoSuchMutator: a reason'
+]) {
+  // Scenario: an unknown name is refused wherever the comment stands.
+  test(`fails ${JSON.stringify(comment)} for its unknown mutator`, () => {
+    const { status, output } = run(tree(above(comment)))
+    assert.equal(status, 1, output)
+    assert.match(output, /unknown mutator "NoSuchMutator"/)
+  })
+}
+
+// Scenario: "--" in a block comment loses the reason as it does in a line comment.
+test('names "--" as the cause in a block comment', () => {
+  const { status, output } = run(tree(above('/* Stryker disable all -- a reason */')))
+  assert.equal(status, 1, output)
+  assert.match(output, /reason written after "--"/)
+})
+
+// Scenario: Stryker ends a reason at the line break.
+test('fails a block comment whose reason wraps', () => {
+  const comment = '/* Stryker disable all: equivalent because\n * the value is unused */'
+  const { status, output } = run(tree(above(comment)))
+  assert.equal(status, 1, output)
+  assert.match(output, /probe\.ts:1 — reason continues on the next line/)
+})
+
+for (const comment of [
+  '/* Stryker disable next-line StringLiteral: a reason */',
+  '/* Stryker disable next-line StringLiteral: a reason\n */',
+  '/* Stryker disable all: a reason.\n * Another sentence. */',
+  '/* Stryker disable all: a reason\n * @ts-expect-error */',
+  '/* Stryker restore all */',
+  '/**\n * Stryker reads this file.\n */',
+  'probe() // Stryker disable next-line StringLiteral: a reason'
+]) {
+  // Scenario: a whole reason on the first line, a restore and prose about Stryker are accepted.
+  test(`passes ${JSON.stringify(comment)}`, () => {
+    const { status, output } = run(tree(above(comment)))
+    assert.equal(status, 0, output)
+  })
+}
+
+for (const [place, source, path] of [
+  ['a string', "export const s = '// Stryker disable all'\n"],
+  [
+    'a template literal',
+    'export const s = `\n// Stryker disable all\n${1} /* Stryker disable all */`\n'
+  ],
+  ['a regular expression', 'export const r = /[/]* Stryker disable all */\n'],
+  ['JSX text', 'export const e = <p>// Stryker disable all</p>\n', 'src/probe.tsx'],
+  [
+    'JSX text after an element',
+    'export const e = (\n  <p>\n    <br /> /* Stryker disable all */{1} // Stryker disable all\n  </p>\n)\n',
+    'src/probe.tsx'
+  ]
+]) {
+  // Scenario: text that only looks like a comment is not one.
+  test(`passes the words inside ${place}`, () => {
+    const { status, output } = run(tree(source, path ? { path } : {}))
+    assert.equal(status, 0, output)
+  })
+}
+
+// Scenario: a documentation block is one comment, whatever its text spells.
+test('passes the words inside a documentation tag', () => {
+  const source = '/**\n * @returns // Stryker disable all\n */\nexport const f = () => 1\n'
+  const { status, output } = run(tree(source))
+  assert.equal(status, 0, output)
+})
+
+// Scenario: violations are listed in the order they stand, so the list can be worked from the top.
+test('lists the violations of one file from the top', () => {
+  const source = `function f() {\n  // ${NO_REASON}\n  g()\n} // ${NO_REASON}\n`
+  const { status, output } = run(tree(source))
+  assert.equal(status, 1, output)
+  assert.match(output, /probe\.ts:2 [^]*probe\.ts:4 /)
+})
+
+// Scenario: a directive in the braces of a JSX child is a real comment.
+test('fails a directive in a JSX expression', () => {
+  const source = `export const e = (\n  <p>\n    {/* ${NO_REASON} */}\n  </p>\n)\n`
+  const { status, output } = run(tree(source, { path: 'src/probe.tsx' }))
+  assert.equal(status, 1, output)
+  assert.match(output, /probe\.tsx:3 — no reason/)
+})
+
 for (const path of ['src/deep/er/probe.ts', 'src/probe.tsx']) {
   // Scenario: production source in a subdirectory, or in a .tsx file, is read too.
   test(`reads ${path}`, () => {

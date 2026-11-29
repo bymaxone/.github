@@ -1,9 +1,10 @@
 // Runs the check-mutation-directives script template the way an adopter holds it. Its test reads the mutator names
 // from the repository's own node_modules, so it cannot run from the templates directory: a repository is laid out
-// around it, with stand-in Stryker packages that know one mutator.
+// around it, with stand-in Stryker packages that know one mutator and this repository's TypeScript.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { it } from 'node:test'
@@ -13,6 +14,8 @@ import { victim } from '../template-git-env/victim.mjs'
 const TEMPLATE = fileURLToPath(
   new URL('../../script-templates/check-mutation-directives/check-mutation-directives.test.mjs', import.meta.url)
 )
+
+const TYPESCRIPT = dirname(createRequire(import.meta.url).resolve('typescript/package.json'))
 
 const PACKAGES = {
   'core/index.js': '',
@@ -35,6 +38,7 @@ it('the check-mutation-directives template passes its own test in an adopter', (
       writeFileSync(join(dir, 'package.json'), '{ "type": "module", "main": "index.js" }')
       writeFileSync(join(root, 'node_modules', '@stryker-mutator', path), text)
     }
+    symlinkSync(TYPESCRIPT, join(root, 'node_modules', 'typescript'), 'dir')
 
     const env = { ...process.env, ...caller.env }
     // Set by the outer test run; with it the inner run reports to a parent that is not listening.
