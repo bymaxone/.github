@@ -84,7 +84,7 @@ test('the npm release template checks out the full history and still leaves no c
   assert.match(checkout, /persist-credentials: false\n/);
 });
 
-// Egress auditing lives in the template (DEC-164), not in each repository's own release.yml: an
+// Egress hardening lives in the template (DEC-164), not in each repository's own release.yml: an
 // adopter copies the step with the file instead of writing one, so it is not dropped or varied per
 // repository.
 test('the npm release template starts both jobs with a harden-runner pinned to a commit: build audits, publish blocks', () => {
