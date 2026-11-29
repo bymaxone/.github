@@ -1,10 +1,10 @@
 // The rule behind the family check of the npm release template. Layer: CI tooling.
 //
 // An adopter copies `.github/workflow-templates/npm-release.yml` into its own `release.yml`. The
-// template starts every job that holds the release with an audit-mode `step-security/harden-runner`
-// pinned to a commit (DEC-164). A copy cannot be updated from here, so the rule is checked on the
+// template starts every job that holds the release with a `step-security/harden-runner` pinned to a
+// commit (DEC-164). A copy cannot be updated from here, so the rule is checked on the
 // copies: which jobs must carry the step, that it is the FIRST step, that it is pinned to the commit
-// the template carries, that it audits, and that it is not made conditional.
+// the template carries, that it audits or blocks with a list, and that it is not made conditional.
 //
 // Every job whose effective permissions hold the token must also carry the template's forward-only step,
 // the one whose script refuses a release that does not move forward: the same step as a parsed object
@@ -128,6 +128,14 @@ function checkForwardStep(job, { step: forward, before }) {
 
 const isHardenRunner = (step) => stepUses(step).startsWith(`${ACTION}@`);
 
+/** Whether the step's `with` audits egress, or blocks it with a list of endpoints: a block with no list is not one. */
+function hasEgressPolicy(inputs) {
+  if (!isObject(inputs)) return false;
+  if (inputs['egress-policy'] === 'audit') return true;
+  const allowed = inputs['allowed-endpoints'];
+  return inputs['egress-policy'] === 'block' && typeof allowed === 'string' && allowed.trim() !== '';
+}
+
 /** The commit the template pins `harden-runner` to: the first such step of its first job, or null. */
 export function pinnedSha(workflow) {
   const jobs = isObject(workflow?.jobs) ? Object.values(workflow.jobs) : [];
@@ -146,7 +154,7 @@ export function pinnedSha(workflow) {
  * Codes: `unparseable` (not YAML Psych accepts), `no-release-jobs` (no job holds `id-token: write`),
  * `no-steps`, `missing` (no harden-runner step in the job), `not-first` (the step is there but another
  * precedes it), `not-pinned` (not a 40-hex commit), `stale-sha` (a commit other than the template's),
- * `wrong-policy` (not `egress-policy: audit`), `conditional` (the step carries an `if` or
+ * `wrong-policy` (neither `egress-policy: audit` nor `block` with a non-empty `allowed-endpoints`), `conditional` (the step carries an `if` or
  * `continue-on-error`, so it may not run or may fail unnoticed).
  */
 export function checkRelease(workflow, expectedSha, forward = null) {
@@ -168,7 +176,7 @@ export function checkRelease(workflow, expectedSha, forward = null) {
     const sha = stepUses(first).slice(ACTION.length + 1);
     if (!/^[0-9a-f]{40}$/.test(sha)) problems.push({ job: id, code: 'not-pinned' });
     else if (sha !== expectedSha) problems.push({ job: id, code: 'stale-sha' });
-    if (!isObject(first.with) || first.with['egress-policy'] !== 'audit') problems.push({ job: id, code: 'wrong-policy' });
+    if (!hasEgressPolicy(first.with)) problems.push({ job: id, code: 'wrong-policy' });
     if ('if' in first || 'continue-on-error' in first) problems.push({ job: id, code: 'conditional' });
   }
   if (!Object.entries(jobs).some(([, job]) => holdsIdToken(workflow, job))) problems.push({ job: '-', code: 'no-release-jobs' });

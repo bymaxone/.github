@@ -75,8 +75,50 @@ test('a tag instead of a commit, a stale commit and a wrong policy each have the
   const tag = template.replace(new RegExp(`@${SHA} # v2\\.23\\.0`, 'g'), '@v2.23.0');
   assert.deepEqual(check(tag).map((p) => p.code), ['not-pinned', 'not-pinned']);
   assert.deepEqual(check(template, 'f'.repeat(40)).map((p) => p.code), ['stale-sha', 'stale-sha']);
-  const block = template.replace(/egress-policy: audit/g, 'egress-policy: block');
-  assert.deepEqual(check(block).map((p) => p.code), ['wrong-policy', 'wrong-policy']);
+  const other = template.replace(/egress-policy: (audit|block)/g, 'egress-policy: disabled');
+  assert.deepEqual(check(other).map((p) => p.code), ['wrong-policy', 'wrong-policy']);
+});
+
+/** A publish job whose harden-runner step has exactly these `with` lines. */
+const policy = (...lines) => wf(job('publish', `      - name: Harden runner\n        uses: step-security/harden-runner@${SHA}\n        with:\n${lines.map((l) => `          ${l}\n`).join('')}`, ID_TOKEN));
+const WRONG = [{ job: 'publish', code: 'wrong-policy' }];
+
+test('block passes only with a list of endpoints, audit passes, and any other value fails', () => {
+  assert.deepEqual(check(policy('egress-policy: block', 'allowed-endpoints: >', '  api.github.com:443', '  registry.npmjs.org:443')), []);
+  assert.deepEqual(check(policy('egress-policy: block', 'allowed-endpoints: api.github.com:443')), []);
+  assert.deepEqual(check(policy('egress-policy: audit')), []);
+  for (const empty of ["allowed-endpoints: ''", 'allowed-endpoints: "  "', 'allowed-endpoints:', 'allowed-endpoints: >', 'allowed-endpoints: [a.example:443]', 'allowed-endpoints: true']) {
+    assert.deepEqual(check(policy('egress-policy: block', empty)), WRONG, empty);
+  }
+  assert.deepEqual(check(policy('egress-policy: block')), WRONG, 'no allowed-endpoints key');
+  for (const value of ['disabled', 'Block', 'AUDIT', "''", 'true']) {
+    assert.deepEqual(check(policy(`egress-policy: ${value}`, 'allowed-endpoints: api.github.com:443')), WRONG, value);
+  }
+  assert.deepEqual(check(policy('allowed-endpoints: api.github.com:443')), WRONG, 'no egress-policy key');
+});
+
+test('the publish job of the template blocks egress, and its list covers every host a publish is expected to reach', () => {
+  const step = (id) => parseWorkflow(template).jobs[id].steps[0].with;
+  assert.equal(step('build')['egress-policy'], 'audit', 'the hosts of a build differ per repository');
+  assert.equal(step('publish')['egress-policy'], 'block');
+  const allowed = step('publish')['allowed-endpoints'].trim().split(/\s+/);
+  assert.deepEqual(allowed, [
+    'api.github.com:443',
+    'registry.npmjs.org:443',
+    'fulcio.sigstore.dev:443',
+    'rekor.sigstore.dev:443',
+    '*.githubapp.com:443',
+    '*.actions.githubusercontent.com:443',
+    '*.blob.core.windows.net:443',
+  ]);
+  const baseline = JSON.parse(read('.github/workflow-templates/egress-baseline.json'));
+  // The agent allows its own API by itself, so the list does not carry it.
+  const expected = baseline.jobs.publish.hosts.filter((host) => !host.endsWith('.stepsecurity.io'));
+  const covers = (entry, host) => {
+    const name = entry.slice(0, -':443'.length);
+    return name.startsWith('*.') ? host.endsWith(name.slice(1)) : host === name;
+  };
+  assert.deepEqual(expected.filter((host) => !allowed.some((entry) => covers(entry, host))), []);
 });
 
 test('the rule does not depend on any comment, not even the version comment (a parsed file has none)', () => {
