@@ -200,6 +200,23 @@ function mutatorProblems(mutators, knownMutators) {
 }
 
 /**
+ * Finds what may carry on the reason of a block comment: its own next line or, when the comment
+ * closes right there, the line below it.
+ *
+ * @param {string} rest The part of the comment Stryker does not read.
+ * @param {string} after The source that follows the comment.
+ * @returns {string} That line, written as a `//` comment when it stands inside the block.
+ */
+function belowBlock(rest, after) {
+  const lines = rest.split('\n')
+  const inside = lines[1]?.replace(/^\s*\*?/, '') ?? ''
+  // A line of text, or an empty one before the close, ends the matter inside the comment.
+  if (inside.trim() !== '' || lines.length > 2) return `//${inside}`
+  const [sameLine, below = ''] = after.split('\n')
+  return sameLine.trim() === '' ? below.trim() : ''
+}
+
+/**
  * Tells whether a reason runs on past the directive line: further down the same block comment,
  * or on the next line.
  *
@@ -208,9 +225,7 @@ function mutatorProblems(mutators, knownMutators) {
  * @returns {boolean} Whether what follows reads as the rest of the reason.
  */
 function reasonWraps({ block, value, after }, read) {
-  const rest = block ? value.slice(read) : ''
-  const inside = rest.split('\n')[1]?.replace(/^\s*\*?/, '') ?? ''
-  const next = block ? `//${inside}` : (after.split('\n')[1]?.trim() ?? '')
+  const next = block ? belowBlock(value.slice(read), after) : (after.split('\n')[1]?.trim() ?? '')
   return CONTINUATION_RE.test(next) && !TOOL_DIRECTIVE_RE.test(next)
 }
 
