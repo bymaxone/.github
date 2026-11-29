@@ -304,8 +304,8 @@ if (problems.length > 0) {
     console.error(`\nMutators Stryker accepts: ${mutatorNames.join(', ')}`)
   }
   console.error(`\n${problems.length} malformed Stryker directive(s).`)
-  // Not `process.exit`: on a pipe stderr is written asynchronously, and exiting at once can cut
-  // the list short. Setting the code lets Node finish writing first.
+  // Not `process.exit`: where stderr is a pipe written asynchronously (on macOS, measured), exiting
+  // at once can cut the list short. Setting the code lets Node finish writing first.
   process.exitCode = 1
 } else {
   console.log('All Stryker directives parse and carry their reason.')

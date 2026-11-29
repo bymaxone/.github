@@ -5,7 +5,7 @@
  */
 
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -137,6 +137,27 @@ describe('the command', () => {
 
   const run = (root, ...args) =>
     spawnSync('node', [SCRIPT, '--root', root, ...args], { encoding: 'utf8' })
+
+  /** A list longer than the pipe holds still reaches its end: exiting at once could cut it short. */
+  it('prints the whole list before it exits, read late through a pipe', async () => {
+    const count = 3000
+    const counts = Object.fromEntries(Array.from({ length: count }, (_, i) => [`src/f${i}.ts`, 1]))
+    const root = repository(baseline({}), baseline(counts))
+    try {
+      const child = spawn(process.execPath, [SCRIPT, '--root', root, '--base', 'HEAD'])
+      const closed = new Promise((done) => child.on('close', (code) => done(code)))
+      // Read nothing for a while, so the pipe fills the way it does in front of a slow reader.
+      await new Promise((done) => setTimeout(done, 1500))
+      let output = ''
+      child.stdout.setEncoding('utf8').on('data', (chunk) => (output += chunk))
+      child.stderr.setEncoding('utf8').on('data', (chunk) => (output += chunk))
+      assert.equal(await closed, 1)
+      assert.equal(output.split('the base revision has 0').length - 1, count)
+      assert.ok(output.includes(`\n${count} suppression(s) added to`), output.slice(-500))
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
 
   /** CI acts on the exit status, so growth must fail the process and an equal baseline must not. */
   it('exits 0 for a baseline that does not grow, and 1 for one that does', () => {
