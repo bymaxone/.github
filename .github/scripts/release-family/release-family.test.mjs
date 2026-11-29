@@ -270,7 +270,7 @@ test('a library that runs mutation per push and cannot dispatch the full run fai
   const ci = {
     inline: caller(`      run-mutation: true\n${enforce}`),
     nojob: caller(`${OPTED_IN}${enforce}`),
-    otherneeds: caller(`${OPTED_IN}${enforce}`) + dispatchJob('lint'),
+    otherneeds: caller(`${OPTED_IN}${enforce}`) + dispatchJob('lint', "needs.ci.outputs.mutation-full-needed == 'true'"),
     unconditional: caller(`${OPTED_IN}${enforce}`) + dispatchJob('ci', 'true'),
   };
   const fetch = (args) => {
