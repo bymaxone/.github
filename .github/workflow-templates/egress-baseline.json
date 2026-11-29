@@ -1,5 +1,5 @@
 {
-  "description": "The hosts a library release is expected to reach, so a harden-runner report is read against a list instead of from memory. Documentation only: nothing reads this file in CI, and a host that is not listed is a question to answer, not a failure. Written from the harden-runner report of a library's 1.4.14 release. A host with a star is a family: the numbered or hashed part varies from run to run.",
+  "description": "The hosts a library release is expected to reach, so a harden-runner report is read against a list instead of from memory. Documentation. In the build job, which audits, a host that is not listed is a question to answer; the template's publish job blocks by its own list, which a test keeps covering the publish hosts here, the agent's own aside. Written from the harden-runner report of a library's 1.4.14 release. A host with a star is a family: the numbered or hashed part varies from run to run.",
   "jobs": {
     "publish": {
       "description": "The credentialed job: nothing from the package runs while the token exists.",

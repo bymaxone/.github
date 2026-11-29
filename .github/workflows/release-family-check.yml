@@ -1,12 +1,12 @@
 # Checks that every repository carrying the org npm release template still starts its release jobs with
-# the audit-mode harden-runner the template pins (DEC-164).
+# the harden-runner the template pins (DEC-164).
 #
 # The template is COPIED into each adopter's release.yml, so nothing here can update a copy; this reads
 # the copies. For each repository in .github/release-adopters.txt it resolves the default branch to a
 # commit, reads .github/workflows/release.yml at that commit, and applies the rule of
 # .github/scripts/release-family/check-release.mjs: the jobs named build or publish, and any job that
 # holds `id-token: write`, start with `step-security/harden-runner` pinned to the commit the template
-# carries, with `egress-policy: audit` and no `if`. The file is read by Ruby's YAML parser, which the
+# carries, with `egress-policy: audit` (or `block` with its endpoint list) and no `if`. The file is read by Ruby's YAML parser, which the
 # GitHub-hosted Ubuntu images ship, so quoting, flow style and aliases are the parser's job; the version
 # comment next to the pin is not part of a parsed file and is not checked. The step is checked, not
 # proven to run. The summary names the commit read for each repository.

@@ -84,18 +84,17 @@ test('the npm release template checks out the full history and still leaves no c
   assert.match(checkout, /persist-credentials: false\n/);
 });
 
-// Egress auditing lives in the template (DEC-164), not in each repository's own release.yml: an
-// adopter copies the step with the file instead of writing one, so it is not dropped or varied per
-// repository.
-test('the npm release template starts both jobs with an egress-audit harden-runner pinned to a commit', () => {
+// Egress hardening lives in the template (DEC-164), not in each repository's own release.yml: an
+// adopter copies the step with the file instead of writing one, so it is not dropped.
+test('the npm release template starts both jobs with a harden-runner pinned to a commit: build audits, publish blocks', () => {
   const { build, publish } = jobs();
-  for (const [name, job] of [['build', build], ['publish', publish]]) {
+  for (const [name, job, policy] of [['build', build, 'audit'], ['publish', publish, 'block\\n {10}allowed-endpoints: >']]) {
     const steps = job.slice(job.indexOf('    steps:\n') + '    steps:\n'.length);
     const first = steps.slice(steps.search(/^ {6}- name:/m));
     assert.match(
       first,
-      /^ {6}- name: Harden runner\n(?: {8}#[^\n]*\n)* {8}uses: step-security\/harden-runner@[0-9a-f]{40} # v\d+\.\d+\.\d+\n {8}with:\n {10}egress-policy: audit\n/,
-      `${name}: the first step is the audit-mode harden-runner, pinned to a commit with its version`,
+      new RegExp(`^ {6}- name: Harden runner\\n(?: {8}#[^\\n]*\\n)* {8}uses: step-security/harden-runner@[0-9a-f]{40} # v\\d+\\.\\d+\\.\\d+\\n {8}with:\\n {10}egress-policy: ${policy}\\n`),
+      `${name}: the first step is the harden-runner in ${name === 'build' ? 'audit' : 'block'} mode, pinned to a commit with its version`,
     );
   }
 });
@@ -221,7 +220,7 @@ test('the agents-sync guard prints no character that could start a workflow comm
   assert.equal(result.stdout.split('\n').filter((l) => l.startsWith('::')).length, 1, 'one workflow command only');
 });
 
-// The egress baseline is documentation read by hand, so its shape is the only thing a test can keep: both jobs
+// The egress baseline is documentation read by hand, and this test keeps its shape: both jobs
 // list the registry and the harden-runner agent's own host, the build job also lists the other agent host and the
 // container-registry hosts of a repository that uses Testcontainers, and the template points at the file.
 test('the egress baseline lists the agent hosts for both jobs and the template points at it', () => {
