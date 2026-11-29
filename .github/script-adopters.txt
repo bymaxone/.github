@@ -68,3 +68,14 @@ bymaxone/nest-subscription check-abort-on-error
 bymaxone/nest-core check-spec-headers
 bymaxone/nest-core check-trufflehog-version
 bymaxone/nest-storage stryker-scope
+bymaxone/nest-ai-tokens git-env-isolation
+bymaxone/nest-auth git-env-isolation
+bymaxone/nest-cache git-env-isolation
+bymaxone/nest-logger git-env-isolation
+bymaxone/nest-notification git-env-isolation
+bymaxone/nest-queue git-env-isolation
+bymaxone/nest-storage git-env-isolation
+bymaxone/nest-auth check-trufflehog-version
+bymaxone/nest-config check-trufflehog-version
+bymaxone/nest-queue check-trufflehog-version
+bymaxone/nest-logger published-surface-links
