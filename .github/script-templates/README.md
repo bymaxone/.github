@@ -74,8 +74,8 @@ while an offender that drops to the limit renumbers the same-named offenders aft
 
 ## git-env-isolation
 
-Fails when a tracked test file that starts git changes the index, refs or configuration of the repository `GIT_DIR`
-names. Git exports `GIT_DIR` and `GIT_INDEX_FILE` to a hook, so a test that makes a throwaway repository and inherits
+Fails when a tracked test file that starts git changes the index, `HEAD`, refs or configuration of the repository
+`GIT_DIR` names. Git exports `GIT_DIR` and `GIT_INDEX_FILE` to a hook, so a test that makes a throwaway repository and inherits
 them commits into the repository being committed to instead. The test selects every other tracked `*.test.mjs`,
 `*.spec.ts` and `*.e2e-spec.ts` whose text holds a literal `spawn`, `exec` or `execFile` call (or its `Sync` form) of
 `git`, runs each one with both variables naming a scratch repository (`node --test` for `.mjs`, the library's jest by

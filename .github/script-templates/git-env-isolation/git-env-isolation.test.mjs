@@ -1,7 +1,7 @@
 /**
  * @fileoverview Runs each other tracked test file with a literal git call while GIT_DIR names a throwaway
- * repository, as a git hook would export it, and requires that repository's index, refs and configuration to
- * stay as they were.
+ * repository, as a git hook would export it, and requires that repository's index, HEAD, refs and configuration
+ * to stay as they were.
  * @layer scripts
  */
 import assert from 'node:assert/strict'
@@ -41,6 +41,8 @@ function otherRepository() {
 
 const state = (root) => ({
   index: git(root, 'ls-files', '--stage'),
+  // for-each-ref does not list HEAD, which a test can move on its own.
+  head: readFileSync(join(root, '.git', 'HEAD'), 'utf8'),
   refs: git(root, 'for-each-ref'),
   config: readFileSync(join(root, '.git', 'config'), 'utf8')
 })

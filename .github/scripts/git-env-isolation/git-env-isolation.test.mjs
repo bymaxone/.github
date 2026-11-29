@@ -94,6 +94,18 @@ describe('the git-env-isolation template in an adopter', () => {
     assert.deepEqual(result.changes, [])
   })
 
+  // Moving HEAD leaves the index, the refs and the configuration as they were, and the next commit goes elsewhere.
+  it('fails when a test file only moves HEAD of the repository GIT_DIR names', () => {
+    const result = run({
+      'scripts/moves-head.test.mjs':
+        "import { execFileSync } from 'node:child_process'\n" +
+        "execFileSync('git', ['symbolic-ref', 'HEAD', 'refs/heads/elsewhere'])\n"
+    })
+    assert.notEqual(result.status, 0)
+    assert.match(result.output, /not ok .* scripts\/moves-head\.test\.mjs passes and leaves/)
+    assert.deepEqual(result.changes, [])
+  })
+
   // A spec runs under the adopter's Jest, by path, and its writes are seen like those of a node:test file.
   it('runs a spec through Jest by its path and catches what it writes', () => {
     const result = run({
