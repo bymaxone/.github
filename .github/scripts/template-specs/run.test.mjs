@@ -160,3 +160,19 @@ test('no spec template at all, and a fixture nothing uses, are failures', () => 
     'gone: a fixture for a template that carries no spec'
   ])
 })
+
+test('the stryker-scope data file reaches no spec through its imports', () => {
+  const templatesDir = join(ROOT, '.github/script-templates')
+  const template = specTemplates(templatesDir).find((found) => found.name === 'stryker-scope')
+  const into = scratch()
+  materialise(template, { templatesDir, fixturesDir: join(ROOT, 'template-specs/fixtures'), into })
+
+  const reached = new Set(['src/stryker-scope.data.ts'])
+  for (const path of reached) {
+    for (const [, specifier] of readFileSync(join(into, path), 'utf8').matchAll(/\bfrom '(\.[^']+)'/g)) {
+      reached.add(join(dirname(path), `${specifier}.ts`))
+    }
+  }
+
+  assert.deepEqual([...reached].sort(), ['src/stryker-scope.data.ts', 'src/stryker-scope.types.ts'])
+})

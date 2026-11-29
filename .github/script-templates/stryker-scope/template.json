@@ -1,3 +1,6 @@
 {
-  "files": [{ "source": "stryker-scope.spec.ts", "target": "src/stryker-scope.spec.ts" }]
+  "files": [
+    { "source": "stryker-scope.spec.ts", "target": "src/stryker-scope.spec.ts" },
+    { "source": "stryker-scope.types.ts", "target": "src/stryker-scope.types.ts" }
+  ]
 }
