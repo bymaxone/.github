@@ -19,7 +19,9 @@ const roots = []
 
 // A git hook exports GIT_DIR, GIT_INDEX_FILE and others. Left set, the fixtures' git commands would write to
 // that repository instead of the temporary one.
-for (const name of Object.keys(process.env)) if (name.startsWith('GIT_')) delete process.env[name]
+for (const name of Object.keys(process.env)) {
+  if (name.startsWith('GIT_')) Reflect.deleteProperty(process.env, name)
+}
 
 /** The default baseline path the script reads, relative to the repository root. */
 const BASELINE = join('scripts', 'test-comment-baseline.json')
