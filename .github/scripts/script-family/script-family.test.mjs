@@ -5,7 +5,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { checkFamily, lintRuns, main, readList, readTemplate, report } from './check-family.mjs';
+import { checkFamily, jestIgnores, lintRuns, main, readList, readTemplate, report } from './check-family.mjs';
 
 const SHA = 'a'.repeat(40);
 const TEMPLATES = new Map([['demo', [{ target: 'scripts/demo.mjs', text: 'one\n' }, { target: 'src/demo.spec.ts', text: 'two\n' }]]]);
@@ -108,6 +108,47 @@ test('a missing or unreadable exempt list is one problem, and a spec the adopter
   assert.deepEqual(checkFamily(entry, TEMPLATES, fake({ ...base, [EXEMPT]: 'not json' }))[0].problems, [`${EXEMPT}: missing or unreadable`]);
   assert.deepEqual(checkFamily(entry, TEMPLATES, fake({ ...base, [EXEMPT]: '{"file": "x"}' }))[0].problems, [`${EXEMPT}: missing or unreadable`]);
   assert.deepEqual(checkFamily(entry, TEMPLATES, fake({ 'scripts/demo.mjs': 'one\n', [EXEMPT]: exempting() }))[0].problems, ['src/demo.spec.ts: missing']);
+});
+
+// A spec the unit config ignores must not be listed: the cold run fails an exempt spec that is not in the unit suite.
+const jest = (patterns, before = '') => `${before}const config = {\n  rootDir: 'src',\n  testPathIgnorePatterns: ${patterns},\n}\nexport default config\n`;
+const SHARED = "// repository specs\nconst REPO = [\n  '<rootDir>/demo(\\\\.key)?\\\\.spec\\\\.ts$'\n]\n";
+
+test('a template spec the unit config ignores needs no exempt entry, and no exempt list', () => {
+  const files = { 'scripts/demo.mjs': 'one\n', 'src/demo.spec.ts': 'two\n', 'jest.config.ts': jest("['/node_modules/', ...REPO]", SHARED) };
+  assert.deepEqual(checkFamily(entry, TEMPLATES, fake({ ...files, [EXEMPT]: '[]' }))[0].problems, []);
+  assert.deepEqual(checkFamily(entry, TEMPLATES, fake(files))[0].problems, []);
+});
+
+test('a spec the ignore patterns do not match stays required', () => {
+  const files = { 'scripts/demo.mjs': 'one\n', 'src/demo.spec.ts': 'two\n', [EXEMPT]: '[]', 'jest.config.ts': jest("['/node_modules/', '<rootDir>/other\\\\.spec\\\\.ts$']") };
+  assert.deepEqual(checkFamily(entry, TEMPLATES, fake(files))[0].problems, [`src/demo.spec.ts: not in ${EXEMPT}`]);
+});
+
+test('the ignore patterns are read with the config rootDir, and a form the reader does not know ignores nothing', () => {
+  const spec = 'src/demo.spec.ts';
+  assert.ok(jestIgnores(jest("['<rootDir>/demo']"), spec));
+  assert.ok(jestIgnores('export default { testPathIgnorePatterns: ["<rootDir>/src/demo"] }', spec));
+  assert.ok(!jestIgnores(jest("['<rootDir>/src/demo']"), spec));
+  for (const config of [
+    '',
+    jest("['/node_modules/'] /* '<rootDir>/demo' */"),
+    jest("// ['demo']\n  ['/node_modules/']"),
+    jest("['demo'].filter(Boolean)"),
+    jest("['demo', name]"),
+    jest("[`demo`]"),
+    jest("['demo\\d']"),
+    jest("['(']"),
+    jest('patterns'),
+    jest('[...base.testPathIgnorePatterns]'),
+    jest('[...REPO]', "const REPO = ['demo']\nREPO.pop()\n"),
+    jest('[...REPO]', "let REPO = ['demo']\n"),
+    jest('[...REPO]', "const REPO = ['demo'].slice(1)\nconst X = REPO\n"),
+    jest("['demo']", "const other = { testPathIgnorePatterns: [] }\n"),
+    "export default { rootDir: dir, testPathIgnorePatterns: ['demo'] }",
+  ]) {
+    assert.ok(!jestIgnores(config, spec), config);
+  }
 });
 
 test('a template without a spec asks for no exempt list', () => {
