@@ -202,6 +202,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
     main()
   } catch (error) {
     console.error(`✖ ${error instanceof Error ? error.message : String(error)}`)
-    process.exit(2)
+    process.exitCode = 2
   }
 }
