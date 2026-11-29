@@ -209,6 +209,7 @@ visibility-gated `security` job.
 
 Besides `mutation-source-globs`, the mutation job runs when a push changes a verdict file, as the
 `Detect source changes` step of [`node-lib-ci.yml`](.github/workflows/node-lib-ci.yml) defines one.
+The files named by `mutation-inventory-exempt` and `mutation-inventory-jest-config` are among them.
 Stryker's incremental mode does not see such changes, so the job drops a cached baseline made under
 other verdict files. A lockfile is not a verdict file.
 

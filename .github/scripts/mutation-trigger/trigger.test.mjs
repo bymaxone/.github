@@ -75,14 +75,14 @@ function run(name, cwd, runnerTemp, env) {
   return { status: r.status, output: readFileSync(out, 'utf8').trim(), log: r.stdout + r.stderr };
 }
 
-const detect = (dir, before, sha, runnerTemp = scratch()) =>
-  run('Detect source changes', dir, runnerTemp, { EVENT_NAME: 'push', BEFORE: before, SHA: sha, SOURCE_GLOBS: '^(src/)' });
+const detect = (dir, before, sha, runnerTemp = scratch(), inputs = {}) =>
+  run('Detect source changes', dir, runnerTemp, { EVENT_NAME: 'push', BEFORE: before, SHA: sha, SOURCE_GLOBS: '^(src/)', ...inputs });
 
 /** Applies `change` on top of the base repository and returns what the detect step decided. */
-function decide(change) {
+function decide(change, inputs) {
   const { dir, first } = repository();
   change(dir);
-  const r = detect(dir, first, commit(dir));
+  const r = detect(dir, first, commit(dir), scratch(), inputs);
   assert.equal(r.status, 0, r.log);
   return r.output;
 }
@@ -125,6 +125,37 @@ for (const [what, change] of SKIPS) {
   test(`a push that changes only ${what} skips mutation`, () => assert.equal(decide(change), 'run=false'));
 }
 
+// The two inventory inputs name files the verdict is judged by, wherever the caller keeps them.
+const OWN_PATHS = { INVENTORY_EXEMPT: 'config/exemptions.json', INVENTORY_JEST_CONFIG: './config/unit.jest.ts' };
+const put = (path) => (dir) => write(dir, path, '[]\n');
+
+test('a push that changes an inventory file the caller chose runs mutation', () => {
+  assert.equal(decide(put('config/exemptions.json'), OWN_PATHS), 'run=true');
+  assert.equal(decide(put('config/unit.jest.ts'), OWN_PATHS), 'run=true');
+});
+
+test('only the exact path the caller chose counts, and an empty input names no file', () => {
+  for (const path of ['other/config/exemptions.json', 'config/exemptions.json.bak', 'config/exemptionsXjson']) {
+    assert.equal(decide(put(path), OWN_PATHS), 'run=false', path);
+  }
+  const { dir, first } = repository();
+  git(dir, 'commit', '-q', '--allow-empty', '-m', 'c');
+  const r = detect(dir, first, git(dir, 'rev-parse', 'HEAD'), scratch(), { INVENTORY_EXEMPT: '', INVENTORY_JEST_CONFIG: '' });
+  assert.equal(r.output, 'run=false', r.log);
+});
+
+test('a baseline older than a change of an inventory file the caller chose is dropped', () => {
+  assert.equal(baselineStep([put('config/exemptions.json'), sourceChange], { inputs: OWN_PATHS }).baseline, 'dropped');
+});
+
+test('both steps that read the verdict files take the inventory paths from the inputs', () => {
+  for (const name of ['Detect source changes', 'Drop a baseline made under other verdict files']) {
+    const { env } = step(name);
+    assert.equal(env.INVENTORY_EXEMPT, '${{ inputs.mutation-inventory-exempt }}', name);
+    assert.equal(env.INVENTORY_JEST_CONFIG, '${{ inputs.mutation-inventory-jest-config }}', name);
+  }
+});
+
 test('a package.json that cannot be parsed fails the step and writes no verdict', () => {
   const { dir, first } = repository();
   write(dir, 'package.json', '{');
@@ -137,7 +168,7 @@ test('a package.json that cannot be parsed fails the step and writes no verdict'
  * A baseline made at the first commit, then `changes` committed one by one: runs the detect step for
  * the last push and the baseline step with the cache key the restore reported.
  */
-function baselineStep(changes, { key = (first) => `stryker-incremental-${first}`, dispatch = 'false', ref = 'refs/heads/main', ownSetup = 'false' } = {}) {
+function baselineStep(changes, { key = (first) => `stryker-incremental-${first}`, dispatch = 'false', ref = 'refs/heads/main', ownSetup = 'false', inputs = {} } = {}) {
   const { dir, first } = repository();
   let before = first;
   let sha = first;
@@ -148,8 +179,8 @@ function baselineStep(changes, { key = (first) => `stryker-incremental-${first}`
   }
   write(dir, 'reports/stryker-incremental.json', '{}\n');
   const runnerTemp = scratch();
-  assert.equal(detect(dir, before, sha, runnerTemp).status, 0);
-  const r = run('Drop a baseline made under other verdict files', dir, runnerTemp, { MATCHED_KEY: key(first), SHA: sha, DISPATCH: dispatch, REF: ref, DEFAULT_REF: 'refs/heads/main', OWN_SETUP: ownSetup });
+  assert.equal(detect(dir, before, sha, runnerTemp, inputs).status, 0);
+  const r = run('Drop a baseline made under other verdict files', dir, runnerTemp, { MATCHED_KEY: key(first), SHA: sha, DISPATCH: dispatch, REF: ref, DEFAULT_REF: 'refs/heads/main', OWN_SETUP: ownSetup, ...inputs });
   assert.equal(r.status, 0, r.log);
   return { baseline: existsSync(join(dir, 'reports/stryker-incremental.json')) ? 'kept' : 'dropped', output: r.output };
 }

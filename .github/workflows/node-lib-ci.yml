@@ -587,11 +587,14 @@ jobs:
           BEFORE: ${{ github.event.before }}
           SHA: ${{ github.sha }}
           SOURCE_GLOBS: ${{ inputs.mutation-source-globs }}
+          INVENTORY_EXEMPT: ${{ inputs.mutation-inventory-exempt }}
+          INVENTORY_JEST_CONFIG: ${{ inputs.mutation-inventory-jest-config }}
         run: |
           set -euo pipefail
           # Whether a file that decides what mutation measures, or how it is judged, differs
           # between two commits: 0 yes, 1 no, 2 it could not be told. The caller's globs do not
-          # reach this list. The step that drops a stale baseline reads it too.
+          # reach this list, and the two inventory files the caller names join it. The step that
+          # drops a stale baseline reads it too.
           cat > "$RUNNER_TEMP/verdict-files.sh" <<'EOF'
           manifest_part() {
             local text='{}'
@@ -600,10 +603,14 @@ jobs:
               optionalDependencies, scripts: ((.scripts // {}) | with_entries(select(.key | startswith("mutation"))))}' <<<"$text" || return 2
           }
           verdict_files_changed() {
-            local names old new
+            local names old new path
             # --no-renames: a spec moved out of a measured directory must list where it was.
             names=$(git diff --no-renames --name-only "$1" "$2") || return 2
             if grep -qE '^(stryker\.config\.[a-z]+|jest[^/]*\.config\.[cm]?[jt]s|tsconfig[^/]*\.json|pnpm-workspace\.yaml|scripts/mutation-inventory[^/]*\.json|scripts/jest-[^/]*|\.github/workflows/(ci|mutation-full)\.yml)$' <<<"$names"; then return 0; fi
+            for path in "${INVENTORY_EXEMPT:-}" "${INVENTORY_JEST_CONFIG:-}"; do
+              path="${path#./}"
+              if [ -n "$path" ] && grep -qxF -- "$path" <<<"$names"; then return 0; fi
+            done
             # Setup files, helpers and fixtures of the tests: everything under test/ but specs and documents.
             local support
             support=$(grep -E '^test/' <<<"$names" | grep -vE '(\.(spec|e2e-spec|test)\.[cm]?[jt]sx?|\.md)$' || true)
@@ -671,6 +678,8 @@ jobs:
           REF: ${{ github.ref }}
           DEFAULT_REF: refs/heads/${{ github.event.repository.default_branch }}
           OWN_SETUP: ${{ inputs.node-version != '24' || inputs.library-repo != '' || inputs.post-install != '' }}
+          INVENTORY_EXEMPT: ${{ inputs.mutation-inventory-exempt }}
+          INVENTORY_JEST_CONFIG: ${{ inputs.mutation-inventory-jest-config }}
         run: |
           set -euo pipefail
           . "$RUNNER_TEMP/verdict-files.sh"
