@@ -84,7 +84,11 @@ export function lintRuns(scripts, target, name = 'lint', seen = new Set()) {
   const command = scripts?.[name];
   if (typeof command !== 'string' || seen.has(name)) return false;
   seen.add(name);
-  if (OPERATORS.test(command.replace(/'[^']*'|"[^"]*"/g, ''))) return false;
+  const quoted = /'[^']*'|"[^"]*"/g;
+  // An `&&` inside quotes would be split on, and what follows a `#`, an `exit` or an `exec` never runs.
+  if ((command.match(quoted) ?? []).some((text) => text.includes('&&'))) return false;
+  const bare = command.replace(quoted, '');
+  if (OPERATORS.test(bare) || /(^|\s)#|(^|&&)\s*(exit|exec)(\s|$)/.test(bare)) return false;
   const sibling = `${posix.dirname(target)}/*.test.mjs`;
   return command.split('&&').some((part) => {
     const [tool, ...args] = part.trim().split(/\s+/);

@@ -1,6 +1,7 @@
 /**
- * @fileoverview Runs every tracked test file that starts git while GIT_DIR names a throwaway repository, as
- * a git hook would export it, and requires that repository's index, refs and configuration to stay as they were.
+ * @fileoverview Runs each other tracked test file with a literal git call while GIT_DIR names a throwaway
+ * repository, as a git hook would export it, and requires that repository's index, refs and configuration to
+ * stay as they were.
  * @layer scripts
  */
 import assert from 'node:assert/strict'

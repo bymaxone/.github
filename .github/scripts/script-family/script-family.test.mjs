@@ -153,7 +153,11 @@ test('lint does not run the file when no part of it names it, or when the script
     `node --test ${GUARD} & eslint .`,
     `eslint .\nnode --test ${GUARD}`,
     'pnpm test:scripts --if-present',
-    'pnpm lint'
+    'pnpm lint',
+    `eslint . # && node --test ${GUARD}`,
+    `exit 0 && node --test ${GUARD}`,
+    `exec eslint . && node --test ${GUARD}`,
+    `echo "&& node --test ${GUARD} && "`
   ]) {
     assert.equal(runs(lint, { 'test:scripts': `node --test ${GUARD}` }), false, lint);
   }

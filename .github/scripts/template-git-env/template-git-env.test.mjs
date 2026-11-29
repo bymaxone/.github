@@ -1,6 +1,6 @@
 /**
  * @file Runs every script template's `node:test` file with `GIT_DIR` and `GIT_INDEX_FILE` pointed at another
- * repository, which it must leave untouched. The templates' Jest specs get the same from `template-specs/run.mjs`.
+ * repository, which it must leave untouched. Those in `LAID_OUT` are run by their own harness. The templates' Jest specs get the same from `template-specs/run.mjs`.
  */
 
 import assert from 'node:assert/strict'

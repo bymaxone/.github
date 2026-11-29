@@ -42,7 +42,8 @@ it('commits', () => {
 })
 `
 
-// A stand-in for Jest: it fails unless asked for one file by path, and stages a file wherever git points.
+// A stand-in for Jest: it fails unless asked for one file by path, and removes a staged file from the index git
+// points at.
 const JEST_STUB = `
 const { execFileSync } = require('node:child_process')
 const args = process.argv.slice(2)
