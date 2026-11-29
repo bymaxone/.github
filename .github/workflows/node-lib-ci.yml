@@ -84,6 +84,11 @@ on:
         description: The unit Jest config the inventory compares with.
         type: string
         default: jest.config.ts
+      mutation-inventory-node-options:
+        description: >-
+          Node flags the unit suite needs for the inventory, such as `--experimental-vm-modules`.
+        type: string
+        default: ''
       mutation-dispatch:
         description: >-
           Opts in to verdict files: a push that changes one runs mutation, and a baseline made under
@@ -735,6 +740,7 @@ jobs:
           mode: ${{ inputs.mutation-inventory }}
           exempt: ${{ inputs.mutation-inventory-exempt }}
           jest-config: ${{ inputs.mutation-inventory-jest-config }}
+          node-options: ${{ inputs.mutation-inventory-node-options }}
       - name: Upload mutation reports
         if: always() && steps.changes.outputs.run == 'true' && steps.verdicts.outputs.dispatch != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

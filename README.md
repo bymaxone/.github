@@ -202,6 +202,7 @@ visibility-gated `security` job.
 | `mutation-inventory`    | `off`           | compare the unit suite with the tests the mutation run ran: `off`, `warn` or `enforce` |
 | `mutation-inventory-exempt` | `scripts/mutation-inventory.exempt.json` | spec files the mutation run may leave out |
 | `mutation-inventory-jest-config` | `jest.config.ts` | the unit Jest config the inventory compares with |
+| `mutation-inventory-node-options` | `""`           | Node flags the unit suite needs for the inventory   |
 | `mutation-dispatch`     | `false`         | opt in to verdict files and leave cold runs to the full run (below)        |
 | `mutation-timeout-minutes` | `45`         | ceiling of the mutation job                                               |
 | `peer-latest`           | `""`            | peers to test at the newest version in range. Non-blocking: a library that opted in must show `peer-latest` green, or a recorded known limit, in its release PR |
@@ -368,6 +369,7 @@ out-of-memory restart of a worker as the target. With a checker configured, Stry
 | `score-paths`     | _(see the workflow)_ | pathspecs that can move the score; wider than the per-push glob on purpose (a changed test moves it too) |
 | `inventory-exempt` | `scripts/mutation-inventory.exempt.json` | spec files the run may leave out, as `[{ "file", "reason" }]` |
 | `inventory-jest-config` | `jest.config.ts`      | the unit Jest config whose tests the mutation run must have run |
+| `inventory-node-options` | `""`                 | Node flags the unit suite needs, such as `--experimental-vm-modules` |
 
 Dispatch it on the default branch: on any other ref every job would be skipped, so a `guard` job fails the run
 with a message instead. Use scoped Stryker on the changed files for a pre-merge check.

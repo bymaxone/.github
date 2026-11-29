@@ -133,7 +133,7 @@ test('the signatures job is opt-in, checks its mode before installing, and holds
 // repository being synchronised) reach a workflow command through `clean`, which removes control
 // characters and cuts the length. The two files below are where such values are named in messages.
 const CLEANED_FILES = ['workflows/agents-sync.yml', 'actions/mutation-inventory/action.yml'];
-const OUTSIDE_VALUES = ['AGENTS_PATH', 'BRANCH', 'CANONICAL_REF', 'MODE', 'EXEMPT', 'JEST_CONFIG', 'raw', 'override', 'nested', 'worst_chain', 'out'];
+const OUTSIDE_VALUES = ['AGENTS_PATH', 'BRANCH', 'CANONICAL_REF', 'MODE', 'EXEMPT', 'JEST_CONFIG', 'JEST_NODE_OPTIONS', 'raw', 'override', 'nested', 'worst_chain', 'out'];
 
 /** The text of every `run:` body, one string per step. */
 function runBlocks(file) {
