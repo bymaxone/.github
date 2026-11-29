@@ -205,13 +205,12 @@ visibility-gated `security` job.
 | `peer-latest`           | `""`            | peers to test at the newest version in range. Non-blocking: a library that opted in must show `peer-latest` green, or a recorded known limit, in its release PR |
 | `peer-floor`            | `""`            | peers to test at the lowest version their range declares. Blocking: the job fails the calling job |
 
-Besides `mutation-source-globs`, the mutation job runs when a push changes a verdict file: a root
-`stryker.config.<ext>`, JS or TS `jest*.config.*` or `tsconfig*.json`, `scripts/mutation-inventory*.json`,
-`scripts/jest-*`, the `ci.yml` or `mutation-full.yml` workflow, or in `package.json` the `mutation*`
-scripts, the dependencies, `overrides`, `resolutions`, `pnpm` or `jest`. Stryker's incremental mode
-does not see such changes, so the job drops a cached baseline made under other verdict files and runs
-cold. A lockfile is not a verdict file. A library that runs mutation here passes
-`mutation-inventory: enforce`; the weekly family check reports a listed release adopter that does not.
+Besides `mutation-source-globs`, the mutation job runs when a push changes a verdict file, as the
+`Detect source changes` step of [`node-lib-ci.yml`](.github/workflows/node-lib-ci.yml) defines one.
+Stryker's incremental mode does not see such changes, so the job drops a cached baseline made under
+other verdict files and runs cold. A lockfile is not a verdict file. A library that runs mutation here
+passes `mutation-inventory: enforce`; the weekly family check reports a listed release adopter that
+does not.
 
 `peer-latest: ioredis` adds a `Latest peers in range` job: after the frozen install it moves each
 named peer to the newest version its `peerDependencies` range and the repository's pnpm settings
