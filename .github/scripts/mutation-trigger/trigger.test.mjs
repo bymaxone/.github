@@ -76,7 +76,7 @@ function run(name, cwd, runnerTemp, env) {
 }
 
 const detect = (dir, before, sha, runnerTemp = scratch(), inputs = {}) =>
-  run('Detect source changes', dir, runnerTemp, { EVENT_NAME: 'push', BEFORE: before, SHA: sha, SOURCE_GLOBS: '^(src/)', ...inputs });
+  run('Detect source changes', dir, runnerTemp, { EVENT_NAME: 'push', BEFORE: before, SHA: sha, SOURCE_GLOBS: '^(src/)', DISPATCH: 'true', ...inputs });
 
 /** Applies `change` on top of the base repository and returns what the detect step decided. */
 function decide(change, inputs) {
@@ -124,6 +124,27 @@ const SKIPS = [
 for (const [what, change] of SKIPS) {
   test(`a push that changes only ${what} skips mutation`, () => assert.equal(decide(change), 'run=false'));
 }
+
+// A caller that did not opt in keeps the rule it had before the opt-in existed: only its source globs
+// start mutation, whatever else the push changes.
+const NOT_OPTED = { DISPATCH: 'false' };
+
+for (const [what, change] of RUNS) {
+  test(`without the opt-in, a push that changes ${what} skips mutation`, () => assert.equal(decide(change, NOT_OPTED), 'run=false'));
+}
+
+test('without the opt-in, a push that changes source runs mutation', () => {
+  assert.equal(decide((dir) => write(dir, 'src/b.ts', 'export const b = 1;\n'), NOT_OPTED), 'run=true');
+});
+
+test('without the opt-in, no package.json is read', () => {
+  assert.equal(decide((dir) => write(dir, 'package.json', '{'), NOT_OPTED), 'run=false');
+});
+
+test('only the opt-in turns on the verdict files and the dropping of a baseline', () => {
+  assert.equal(step('Detect source changes').env.DISPATCH, '${{ inputs.mutation-dispatch }}');
+  assert.equal(step('Drop a baseline made under other verdict files').if, "steps.changes.outputs.run == 'true' && inputs.mutation-dispatch");
+});
 
 // The two inventory inputs name files the verdict is judged by, wherever the caller keeps them.
 const OWN_PATHS = { INVENTORY_EXEMPT: 'config/exemptions.json', INVENTORY_JEST_CONFIG: './config/unit.jest.ts' };
@@ -233,7 +254,7 @@ test('the job restores, drops, mutates, saves and then checks the inventory, in 
   assert.equal(save.with.path, restore.with.path);
 });
 
-test('the inventory step takes its mode and files from the inputs, and warns by default', () => {
+test('the inventory step takes its mode and files from the inputs, and is off by default', () => {
   const inventory = step('Check the mutation inventory');
   assert.equal(inventory.uses, 'bymaxone/.github/.github/actions/mutation-inventory@v1');
   assert.deepEqual(inventory.with, {
@@ -242,7 +263,7 @@ test('the inventory step takes its mode and files from the inputs, and warns by 
     'jest-config': '${{ inputs.mutation-inventory-jest-config }}',
   });
   const inputs = call(workflow).inputs;
-  assert.equal(inputs['mutation-inventory'].default, 'warn');
+  assert.equal(inputs['mutation-inventory'].default, 'off');
   assert.match(inventory.if, /inputs\.mutation-inventory != 'off'/);
 });
 
