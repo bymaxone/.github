@@ -4,13 +4,14 @@
 //   node check-family.mjs --list <file> --templates <dir> [--summary <file>]
 //
 // A template is a directory holding template.json, `{ "files": [{ "source", "target" }] }`: each source is
-// the canonical file, each target is where an adopter keeps its copy. The adopters are public repositories,
+// the canonical file, each target is where an adopter keeps its copy. A file entry with `"inLint": true` is a test
+// the adopter's `pnpm lint` must also run. The adopters are public repositories,
 // so `gh api` with the job's own token is enough. Each file is read with `ref=<commit sha>`, resolved from
 // the default branch first, so a green report names exactly what it read. Exit code 1 when a copy differs,
-// is missing or cannot be read.
+// is missing, cannot be read, or must run in `pnpm lint` and does not.
 import { appendFileSync, readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from '../mutation-shards/lib.mjs';
 
@@ -40,11 +41,12 @@ export function readTemplate(dir, name) {
   if (!Array.isArray(manifest.files) || manifest.files.length === 0) {
     throw new Error(`${name}: template.json lists no files.`);
   }
-  return manifest.files.map(({ source, target }) => {
+  return manifest.files.map(({ source, target, inLint }) => {
     if (!TARGET.test(source ?? '') || !TARGET.test(target ?? '') || source.split('/').includes('..') || target.split('/').includes('..')) {
       throw new Error(`${name}: a file entry of template.json is not a plain relative path.`);
     }
-    return { target, text: readFileSync(join(dir, name, source), 'utf8') };
+    const file = { target, text: readFileSync(join(dir, name, source), 'utf8') };
+    return inLint === true ? { ...file, inLint } : file;
   });
 }
 
@@ -71,6 +73,49 @@ function unlistedSpecs(repo, sha, held, fetch) {
   return specs.filter((target) => !listed.has(target)).map((target) => `${target}: not in ${EXEMPT_PATH}`);
 }
 
+// Shell syntax after which a command may not run, or may fail without failing the script.
+const OPERATORS = /\|\||\||;|\n|(?<!&)&(?!&)/;
+
+/**
+ * Whether the script `name` runs `node --test` over `target`, following the `pnpm <script>` calls it chains with `&&`.
+ * It reads the command's text, and answers no for any command it cannot read that way.
+ */
+export function lintRuns(scripts, target, name = 'lint', seen = new Set()) {
+  const command = scripts?.[name];
+  if (typeof command !== 'string' || seen.has(name)) return false;
+  seen.add(name);
+  const quoted = /'[^']*'|"[^"]*"/g;
+  // An `&&` inside quotes would be split on, and what follows a `#`, an `exit` or an `exec` never runs.
+  if ((command.match(quoted) ?? []).some((text) => text.includes('&&'))) return false;
+  const bare = command.replace(quoted, '');
+  if (OPERATORS.test(bare) || /(^|\s)#|(^|&&)\s*(exit|exec)(\s|$)/.test(bare)) return false;
+  const sibling = `${posix.dirname(target)}/*.test.mjs`;
+  return command.split('&&').some((part) => {
+    const [tool, ...args] = part.trim().split(/\s+/);
+    if (tool === 'pnpm') {
+      const rest = args[0] === 'run' ? args.slice(1) : args;
+      return rest.length === 1 && lintRuns(scripts, target, rest[0], seen);
+    }
+    if (tool !== 'node' || args[0] !== '--test') return false;
+    // Another option could narrow what runs (`--test-name-pattern`, `--test-only`).
+    const files = args.slice(1).map((arg) => arg.replace(/^(['"])(.*)\1$/, '$2'));
+    if (files.some((file) => file.startsWith('-'))) return false;
+    return files.some((file) => file === target || (file === sibling && target.endsWith('.test.mjs')));
+  });
+}
+
+/** The targets that must run in the adopter's `pnpm lint` and do not. */
+function unrunInLint(repo, sha, wanted, fetch) {
+  if (wanted.length === 0) return [];
+  let scripts;
+  try {
+    scripts = JSON.parse(fetch(['api', `repos/${repo}/contents/package.json?ref=${sha}`, '-H', 'Accept: application/vnd.github.raw+json'])).scripts;
+  } catch {
+    return ['package.json: missing or unreadable'];
+  }
+  return wanted.filter((target) => !lintRuns(scripts, target)).map((target) => `${target}: not run by pnpm lint`);
+}
+
 /** One result per adopter: `{ repo, template, sha, problems }`; `fetch` is injectable for tests. */
 export function checkFamily(entries, templates, fetch = gh) {
   return entries.map(({ repo, template }) => {
@@ -86,7 +131,8 @@ export function checkFamily(entries, templates, fetch = gh) {
     if (!SHA.test(sha)) return { repo, template, sha: '-', problems: ['unreadable'] };
     const problems = [];
     const held = [];
-    for (const { target, text } of files) {
+    const wanted = [];
+    for (const { target, text, inLint } of files) {
       let got;
       try {
         got = fetch(['api', `repos/${repo}/contents/${target}?ref=${sha}`, '-H', 'Accept: application/vnd.github.raw+json']);
@@ -95,9 +141,11 @@ export function checkFamily(entries, templates, fetch = gh) {
         continue;
       }
       held.push(target);
+      if (inLint) wanted.push(target);
       if (got !== text) problems.push(`${target}: differs from the template`);
     }
     problems.push(...unlistedSpecs(repo, sha, held, fetch));
+    problems.push(...unrunInLint(repo, sha, wanted, fetch));
     return { repo, template, sha, problems };
   });
 }
@@ -128,7 +176,7 @@ export function main(argv, env = process.env) {
   if (out) appendFileSync(out, `### Script template family\n\n${text}\n`);
   const bad = results.filter((r) => r.problems.length > 0);
   if (bad.length > 0) {
-    console.log(`::error title=script-family::${bad.length} adopter(s) carry a copy that differs from its template: ${bad.map((r) => r.repo).join(', ')}`);
+    console.log(`::error title=script-family::${bad.length} adopter(s) fail the check of their template copy: ${bad.map((r) => r.repo).join(', ')}`);
     return 1;
   }
   return 0;

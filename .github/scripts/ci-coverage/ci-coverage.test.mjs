@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { LAID_OUT } from '../template-git-env/laid-out.mjs';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const STEP_GLOB = '.github/scripts/*/*.test.mjs';
@@ -113,6 +114,15 @@ test('every test a script template carries is imported by a test file the glob r
       .filter((path) => /^\.github\/scripts\/[^/]+\/[^/]+\.test\.mjs$/.test(path))
       .flatMap((path) => templatesImportedBy(readFileSync(join(ROOT, path), 'utf8'))),
   );
-  const unwired = filesBelow('.github/script-templates').filter((path) => path.endsWith('.test.mjs') && !imported.has(path));
+  const unwired = filesBelow('.github/script-templates').filter((path) => path.endsWith('.test.mjs') && !imported.has(path) && !(path in LAID_OUT));
   assert.deepEqual(unwired, []);
+});
+
+test('a template test that cannot be imported names a harness the glob reaches, and the harness names it', () => {
+  for (const [template, harness] of Object.entries(LAID_OUT)) {
+    assert.ok(statSync(join(ROOT, template)).isFile(), template);
+    assert.match(harness, /^\.github\/scripts\/[^/]+\/[^/]+\.test\.mjs$/);
+    const source = readFileSync(join(ROOT, harness), 'utf8');
+    assert.ok(source.includes(template.replace('.github/', '../../')), `${harness} does not name ${template}`);
+  }
 });

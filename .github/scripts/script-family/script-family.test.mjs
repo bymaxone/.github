@@ -5,7 +5,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { checkFamily, main, readList, readTemplate, report } from './check-family.mjs';
+import { checkFamily, lintRuns, main, readList, readTemplate, report } from './check-family.mjs';
 
 const SHA = 'a'.repeat(40);
 const TEMPLATES = new Map([['demo', [{ target: 'scripts/demo.mjs', text: 'one\n' }, { target: 'src/demo.spec.ts', text: 'two\n' }]]]);
@@ -123,4 +123,61 @@ test('every spec of every template is a src/ spec, which is where the exempt lis
       if (target.endsWith('.spec.ts')) assert.match(target, /^src\/[A-Za-z0-9._-]+\.spec\.ts$/, `${name}: ${target}`);
     }
   }
+});
+
+const GUARD = 'scripts/guard.test.mjs';
+const runs = (lint, rest = {}) => lintRuns({ lint, ...rest }, GUARD);
+
+// Equal bytes say nothing about whether the file runs. A template that only means something when it runs asks for
+// the adopter's `pnpm lint`, the script CI runs, to run it.
+test('lint runs the file when it names it to node --test, directly, by glob or through another script', () => {
+  assert.ok(runs(`node --test ${GUARD}`));
+  assert.ok(runs(`eslint "src/**/*.{ts,tsx}" && node --test scripts/other.test.mjs ${GUARD}`));
+  assert.ok(runs('eslint . && node --test scripts/*.test.mjs'));
+  assert.ok(runs("node --test 'scripts/*.test.mjs'"));
+  assert.ok(runs('eslint . && pnpm test:scripts', { 'test:scripts': `node --test ${GUARD}` }));
+  assert.ok(runs('pnpm run guards', { guards: 'pnpm check:env', 'check:env': `node --test ${GUARD}` }));
+});
+
+test('lint does not run the file when no part of it names it, or when the script cannot be read that way', () => {
+  for (const lint of [
+    'eslint .',
+    'node --test scripts/other.test.mjs',
+    'node --test test/*.test.mjs',
+    `node ${GUARD}`,
+    `eslint . ${GUARD}`,
+    `node --test --test-name-pattern=x ${GUARD}`,
+    `node --test ${GUARD} || true`,
+    `node --test ${GUARD}; true`,
+    `node --test ${GUARD} | tee log`,
+    `node --test ${GUARD} & eslint .`,
+    `eslint .\nnode --test ${GUARD}`,
+    'pnpm test:scripts --if-present',
+    'pnpm lint',
+    `eslint . # && node --test ${GUARD}`,
+    `exit 0 && node --test ${GUARD}`,
+    `exec eslint . && node --test ${GUARD}`,
+    `echo "&& node --test ${GUARD} && "`
+  ]) {
+    assert.equal(runs(lint, { 'test:scripts': `node --test ${GUARD}` }), false, lint);
+  }
+  assert.equal(lintRuns({ test: `node --test ${GUARD}` }, GUARD), false);
+  assert.equal(lintRuns(undefined, GUARD), false);
+});
+
+test('a held file that must run in lint is a problem when lint does not run it or package.json cannot be read', () => {
+  const templates = new Map([['guard', [{ target: GUARD, text: 'x\n', inLint: true }]]]);
+  const problems = (files) => checkFamily([{ repo: 'o/r', template: 'guard' }], templates, fake(files))[0].problems;
+  const pkg = (lint) => JSON.stringify({ scripts: { lint } });
+  assert.deepEqual(problems({ [GUARD]: 'x\n', 'package.json': pkg(`node --test ${GUARD}`) }), []);
+  assert.deepEqual(problems({ [GUARD]: 'x\n', 'package.json': pkg('eslint .') }), [`${GUARD}: not run by pnpm lint`]);
+  assert.deepEqual(problems({ [GUARD]: 'x\n' }), ['package.json: missing or unreadable']);
+  assert.deepEqual(problems({ [GUARD]: 'x\n', 'package.json': 'not json' }), ['package.json: missing or unreadable']);
+  assert.deepEqual(problems({ 'package.json': pkg(`node --test ${GUARD}`) }), [`${GUARD}: missing`]);
+});
+
+test('the isolation template asks for its test to run in lint', () => {
+  const root = new URL('../../script-templates/', import.meta.url).pathname;
+  const files = readTemplate(root, 'git-env-isolation');
+  assert.deepEqual(files.map(({ target, inLint }) => [target, inLint]), [['scripts/git-env-isolation.test.mjs', true]]);
 });

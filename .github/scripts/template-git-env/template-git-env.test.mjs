@@ -1,6 +1,6 @@
 /**
  * @file Runs every script template's `node:test` file with `GIT_DIR` and `GIT_INDEX_FILE` pointed at another
- * repository, which it must leave untouched. The templates' Jest specs get the same from `template-specs/run.mjs`.
+ * repository, which it must leave untouched. Those in `LAID_OUT` are run by their own harness. The templates' Jest specs get the same from `template-specs/run.mjs`.
  */
 
 import assert from 'node:assert/strict'
@@ -10,11 +10,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { LAID_OUT } from './laid-out.mjs'
 import { victim } from './victim.mjs'
 
 const TEMPLATES = fileURLToPath(new URL('../../script-templates/', import.meta.url))
 const TESTS = readdirSync(TEMPLATES, { recursive: true })
   .filter((path) => path.endsWith('.test.mjs'))
+  // Run by its own harness, which also points GIT_DIR at another repository and requires it unchanged.
+  .filter((path) => !(`.github/script-templates/${path}` in LAID_OUT))
   .sort()
 
 describe('the guard', () => {
