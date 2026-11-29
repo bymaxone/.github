@@ -6,9 +6,9 @@
 // The adopters are public repositories, so `gh api` with the job's own token is enough. Each file is
 // read through the contents API with `ref=<commit sha>`, resolved from the default branch first, so a
 // green report names exactly what it read. Exit code 1 when any adopter breaks the rule.
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, existsSync, realpathSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from '../mutation-shards/lib.mjs';
 import { checkRelease, forwardRule, parseWorkflow, parseWorkflowResult, pinnedSha } from './check-release.mjs';
 
@@ -94,6 +94,6 @@ export function main(argv, env = process.env) {
   return 0;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   process.exitCode = main(process.argv.slice(2));
 }

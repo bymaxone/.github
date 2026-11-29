@@ -5,8 +5,8 @@
 //
 // Usage: node .github/ai-attribution/build-patterns.mjs [--check]
 //   --check  write nothing and exit 1 when a copy differs
-import { readFileSync, writeFileSync } from 'node:fs'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { readFileSync, writeFileSync, existsSync, realpathSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 
 const here = (path) => fileURLToPath(new URL(path, import.meta.url))
 /** A JavaScript string literal in single quotes, the form the formatter keeps. */
@@ -199,4 +199,4 @@ function main() {
   return check && differs > 0 ? 1 : 0
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) process.exit(main())
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) process.exit(main())

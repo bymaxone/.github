@@ -9,8 +9,8 @@
 // Usage: node scan-comments.mjs --patterns <file> [--summary] < comments.json
 //   --summary  also print a markdown table of the hits, for a job summary
 // Exit status: 0 always when the input was read, 2 when the input or an option could not be read.
-import { readFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
+import { readFileSync, existsSync, realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { findAttribution, profileFor } from './find-attribution.mjs';
 
 /**
@@ -90,4 +90,4 @@ function main() {
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) process.exit(main());
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) process.exit(main());

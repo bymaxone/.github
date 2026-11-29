@@ -6,8 +6,8 @@
 // `--break` wins over the config's `thresholds.break`. With neither, the score is reported and
 // nothing is enforced, which is what Stryker does too. The comparison is Stryker's: below the
 // break fails, equal passes.
-import { appendFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
+import { appendFileSync, existsSync, realpathSync } from 'node:fs';
+import { pathToFileURL, fileURLToPath } from 'node:url';
 import { loadStrykerConfig, parseArgs, readJson, resolveFromCaller } from './lib.mjs';
 
 export async function scoreOf(report) {
@@ -36,7 +36,7 @@ async function main() {
   console.log(`The merged score is at or above the break threshold ${threshold}.`);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   main().catch((error) => {
     console.error(`::error title=Mutation score::${error.message}`);
     process.exit(1);

@@ -8,8 +8,8 @@
 // renumbers: a test is identified by (spec file, name, location) and gets one id in the merged
 // file however many shards ran it; mutants are numbered in file order. The merged file keeps the
 // schema Stryker reads back for incremental runs, which is what the per-push job restores.
-import { writeFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
+import { writeFileSync, existsSync, realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { SHARD_OVERRIDES, loadStrykerConfig, parseArgs, readJson } from './lib.mjs';
 
 // Jest's title placeholders. `%#` and `%$` are a row number and `%%` is one percent sign; every
@@ -138,7 +138,7 @@ async function main() {
   console.log(`Merged ${inputs.length} shards: ${Object.keys(merged.files).length} files, ${mutants} mutants.`);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   main().catch((error) => {
     console.error(`::error title=Mutation shards::${error.message}`);
     process.exit(1);
