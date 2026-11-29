@@ -86,3 +86,13 @@ bymaxone/nest-config check-abort-on-error
 bymaxone/nest-telemetry check-abort-on-error
 bymaxone/nest-notification check-trufflehog-version
 bymaxone/nest-storage check-trufflehog-version
+bymaxone/nest-ai-tokens check-mutation-directives
+bymaxone/nest-auth check-mutation-directives
+bymaxone/nest-cache check-mutation-directives
+bymaxone/nest-config check-mutation-directives
+bymaxone/nest-core check-mutation-directives
+bymaxone/nest-queue check-mutation-directives
+bymaxone/nest-realtime check-mutation-directives
+bymaxone/nest-storage check-mutation-directives
+bymaxone/nest-subscription check-mutation-directives
+bymaxone/nest-telemetry check-mutation-directives

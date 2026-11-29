@@ -74,6 +74,15 @@ in document order and a function within the limit is not counted, so adding a sm
 while an offender that drops to the limit renumbers the same-named offenders after it. Wire it as
 `"check:function-length": "node scripts/check-function-length.mjs"`, with `--base origin/<default branch>` on pull requests.
 
+## check-mutation-directives
+
+Fails when a `//` comment that opens with `Stryker` in a production source under `src/` is one Stryker cannot parse,
+names a mutator the installed Stryker does not have, or disables without a reason on its own line: a directive that is
+wrong either silences nothing or reaches the report without its justification. The script and its test hold which
+files and comment forms it reads. It needs `@stryker-mutator/core` installed and has no baseline. Wire it as
+`"check:mutants": "node scripts/check-mutation-directives.mjs"`, run it in the CI job that runs the other `check:*`
+scripts, and run its test with `node --test scripts/check-mutation-directives.test.mjs`.
+
 ## git-env-isolation
 
 Fails when a tracked test file that starts git changes the index (its flags included), `HEAD`, refs or configuration
@@ -240,6 +249,7 @@ reads the `file` of each entry; the reason is the line below.
 | `check-descriptor-literals` | `src/check-descriptor-literals.spec.ts` | Runs `scripts/check-descriptor-literals.mjs` as a child process and imports nothing from `src/`, so it judges no mutant. |
 | `check-dist-fresh` | none | Its test is `scripts/check-dist-fresh.test.mjs`, not a `src/` spec, so the mutation inventory does not list it. |
 | `check-double-assertions` | `src/check-double-assertions.spec.ts` | Runs `scripts/check-double-assertions.mjs` as a child process and imports nothing from `src/`, so it judges no mutant. |
+| `check-mutation-directives` | none | Its test is `scripts/check-mutation-directives.test.mjs`, not a `src/` spec, so the mutation inventory does not list it. |
 | `git-env-isolation` | none | Its test is `scripts/git-env-isolation.test.mjs`, not a `src/` spec, so the mutation inventory does not list it. |
 | `check-function-length` | `src/check-function-length.spec.ts`, `src/check-function-length.baseline.spec.ts`, `src/check-function-length.key.spec.ts` | Runs `scripts/check-function-length.mjs` (or `scripts/function-length-key.mjs`) as a child process and imports nothing from `src/`, so it judges no mutant. |
 | `check-spec-headers` | `src/check-spec-headers.spec.ts` | Runs `scripts/check-spec-headers.mjs` as a child process and imports nothing from `src/`, so it judges no mutant. |
