@@ -26,6 +26,8 @@ const SAME_INVENTORY = [
   ['mutation-inventory-jest-config', 'inventory-jest-config', 'jest.config.ts'],
   ['mutation-inventory-exempt', 'inventory-exempt', 'scripts/mutation-inventory.exempt.json'],
 ];
+// A job's `if` without the optional expression braces.
+const condition = (job) => String(job.if ?? '').trim().replace(/^\$\{\{\s*(.*?)\s*\}\}$/s, '$1');
 const clean = (text) => String(text).replace(/[\u0000-\u001f\u007f]/g, '');
 
 /** Repositories from the list file: one `owner/name` per line, `#` comments and blank lines ignored. */
@@ -61,9 +63,16 @@ export function readRelease(repo, fetch = gh) {
   }
 }
 
+/** Whether a workflow's `on` names `workflow_dispatch`. A YAML 1.1 parser reads the `on` key as true. */
+function dispatchable(workflow) {
+  const on = workflow.on ?? workflow.true;
+  if (on === null || typeof on !== 'object') return on === 'workflow_dispatch';
+  return Array.isArray(on) ? on.includes('workflow_dispatch') : Object.hasOwn(on, 'workflow_dispatch');
+}
+
 /**
- * What is wrong with the inventory of the full run one dispatch job starts: on that path the per-push
- * job checks none, so the full run's own file has to check the same one.
+ * What is wrong with the full run one dispatch job starts: on that path the per-push job runs no
+ * mutation and no inventory, so the full run has to run when dispatched and check the same inventory.
  */
 function fullRunCodes(repo, sha, fetch, perPush, dispatcher) {
   const file = String(dispatcher.with?.workflow ?? 'mutation-full.yml');
@@ -78,6 +87,7 @@ function fullRunCodes(repo, sha, fetch, perPush, dispatcher) {
   if (parsed.error !== undefined) return ['full-run-unreadable'];
   const runs = Object.values(parsed.workflow.jobs ?? {}).filter((job) => String(job?.uses ?? '').startsWith(FULL));
   if (runs.length === 0 || runs.some((job) => job.with?.inventory !== 'enforce')) return ['full-run-inventory-not-enforced'];
+  if (!dispatchable(parsed.workflow) || runs.some((job) => 'if' in job || 'needs' in job)) return ['full-run-may-not-run'];
   const differs = runs.some((job) =>
     SAME_INVENTORY.some(([here, there, fallback]) => String(perPush.with[here] ?? fallback) !== String(job.with[there] ?? fallback)),
   );
@@ -101,7 +111,7 @@ function checkCi(repo, sha, fetch) {
       ([, job]) =>
         String(job?.uses ?? '').startsWith(DISPATCH) &&
         [job.needs].flat().includes(id) &&
-        String(job.if ?? '').includes(`needs.${id}.outputs.mutation-full-needed`),
+        condition(job) === `!cancelled() && needs.${id}.outputs.mutation-full-needed == 'true'`,
     );
   return jobs
     .filter(([, job]) => String(job?.uses ?? '').startsWith(LIB_CI) && String(job.with?.['run-mutation']) === 'true')

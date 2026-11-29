@@ -87,7 +87,8 @@ on:
         description: >-
           When a run on the default branch would be cold (no baseline made under the current verdict
           files), run no Stryker here and set the `mutation-full-needed` output, for a caller job that
-          calls mutation-dispatch.yml. `false` runs cold here.
+          calls mutation-dispatch.yml. `false` runs cold here, and so does a caller that passes
+          `library-repo`, `post-install` or another `node-version`.
         type: boolean
         default: false
       mutation-timeout-minutes:

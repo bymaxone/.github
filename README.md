@@ -222,8 +222,9 @@ next push restores. The run stays cold here on any other ref, and for a caller t
 `library-repo`, `post-install` or another `node-version`, since the full run takes none of those.
 
 A library that runs mutation here must pass `mutation-inventory: enforce` and `mutation-dispatch: true`,
-with the dispatch job, and its full run must pass `inventory: enforce` and the same inventory Jest config
-and exempt list; the weekly family check reports a listed release adopter that does not.
+with the dispatch job under the `if` of that header. Its full run must declare `workflow_dispatch`, call
+`mutation-full` in jobs with no `if` and no `needs`, and pass `inventory: enforce` and the same inventory
+Jest config and exempt list. The weekly family check reports a listed release adopter that does not.
 
 `peer-latest: ioredis` adds a `Latest peers in range` job: after the frozen install it moves each
 named peer to the newest version its `peerDependencies` range and the repository's pnpm settings

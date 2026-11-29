@@ -229,8 +229,8 @@ test('the family walk reads each repository at the commit its default branch poi
 const caller = (withLines) => `jobs:\n  ci:\n    uses: bymaxone/.github/.github/workflows/node-lib-ci.yml@v1\n    with:\n${withLines}`;
 
 const OPTED_IN = '      run-mutation: true\n      mutation-dispatch: true\n';
-const fullRun = (withLines = '      inventory: enforce\n') =>
-  `jobs:\n  full:\n    uses: bymaxone/.github/.github/workflows/mutation-full.yml@v1\n    with:\n${withLines}`;
+const fullRun = (withLines = '      inventory: enforce\n', on = 'on:\n  schedule:\n    - cron: "0 3 * * 1"\n  workflow_dispatch:\n') =>
+  `${on}jobs:\n  full:\n    uses: bymaxone/.github/.github/workflows/mutation-full.yml@v1\n    with:\n${withLines}`;
 const dispatchJob = (needs, condition = `needs.${needs}.outputs.mutation-full-needed == 'true'`) =>
   `\n  full:\n    needs: ${needs}\n    if: \${{ !cancelled() && ${condition} }}\n    uses: bymaxone/.github/.github/workflows/mutation-dispatch.yml@v1\n`;
 
@@ -345,4 +345,49 @@ test('a library whose dispatched full run checks the inventory differently fails
     ['o/path', ['ci:full-run-unreadable']],
   ]);
   assert.ok(!calls.some((call) => call.includes('x.yml')), 'a name that is not a plain file name is not read');
+});
+
+// A dispatch only creates a run: a file nothing can dispatch, or a job a condition can skip, leaves the
+// per-push run that asked for it with no measurement at all.
+test('a library whose dispatch or full run can be skipped fails the family check', () => {
+  const sha = 'a'.repeat(40);
+  const opted = caller(`${OPTED_IN}      mutation-inventory: enforce\n`);
+  const good = opted + dispatchJob('ci');
+  const job = '    uses: bymaxone/.github/.github/workflows/mutation-full.yml@v1\n    with:\n      inventory: enforce\n';
+  const dispatched = (condition) => `${opted}\n  full:\n    needs: ci\n${condition}    uses: bymaxone/.github/.github/workflows/mutation-dispatch.yml@v1\n`;
+  const asked = "needs.ci.outputs.mutation-full-needed == 'true'";
+  const cases = {
+    scalar: [good, fullRun(undefined, 'on: workflow_dispatch\n')],
+    list: [good, fullRun(undefined, 'on: [schedule, workflow_dispatch]\n')],
+    unquoted: [dispatched(`    if: "!cancelled() && ${asked}"\n`), fullRun()],
+    scheduleonly: [good, fullRun(undefined, 'on:\n  schedule:\n    - cron: "0 3 * * 1"\n')],
+    noon: [good, fullRun(undefined, '')],
+    conditional: [good, `${fullRun()}    if: github.event_name == 'schedule'\n`],
+    needing: [good, `${fullRun()}    needs: other\n`],
+    oneconditional: [good, `${fullRun()}  other:\n    if: false\n${job}`],
+    narrowed: [dispatched(`    if: \${{ !cancelled() && ${asked} && github.event_name == 'schedule' }}\n`), fullRun()],
+    inverted: [dispatched("    if: ${{ !cancelled() && needs.ci.outputs.mutation-full-needed != 'true' }}\n"), fullRun()],
+    cancellable: [dispatched(`    if: ${asked}\n`), fullRun()],
+  };
+  const fetch = (args) => {
+    const [, repo, rest = ''] = /^repos\/o\/([a-z]+)\/?(.*)$/.exec(args[1]);
+    if (rest === '') return 'main\n';
+    if (rest === 'commits/main') return `${sha}\n`;
+    if (rest.startsWith('contents/.github/workflows/release.yml')) return template;
+    return rest.startsWith('contents/.github/workflows/ci.yml') ? cases[repo][0] : cases[repo][1];
+  };
+  const results = checkFamily(Object.keys(cases).map((name) => `o/${name}`), SHA, fetch);
+  assert.deepEqual(results.map((r) => [r.repo, r.problems.map((p) => `${p.job}:${p.code}`)]), [
+    ['o/scalar', []],
+    ['o/list', []],
+    ['o/unquoted', []],
+    ['o/scheduleonly', ['ci:full-run-may-not-run']],
+    ['o/noon', ['ci:full-run-may-not-run']],
+    ['o/conditional', ['ci:full-run-may-not-run']],
+    ['o/needing', ['ci:full-run-may-not-run']],
+    ['o/oneconditional', ['ci:full-run-may-not-run']],
+    ['o/narrowed', ['ci:no-dispatch-job']],
+    ['o/inverted', ['ci:no-dispatch-job']],
+    ['o/cancellable', ['ci:no-dispatch-job']],
+  ]);
 });
