@@ -85,8 +85,7 @@ test('the npm release template checks out the full history and still leaves no c
 });
 
 // Egress hardening lives in the template (DEC-164), not in each repository's own release.yml: an
-// adopter copies the step with the file instead of writing one, so it is not dropped or varied per
-// repository.
+// adopter copies the step with the file instead of writing one, so it is not dropped.
 test('the npm release template starts both jobs with a harden-runner pinned to a commit: build audits, publish blocks', () => {
   const { build, publish } = jobs();
   for (const [name, job, policy] of [['build', build, 'audit'], ['publish', publish, 'block\\n {10}allowed-endpoints: >']]) {
@@ -221,7 +220,7 @@ test('the agents-sync guard prints no character that could start a workflow comm
   assert.equal(result.stdout.split('\n').filter((l) => l.startsWith('::')).length, 1, 'one workflow command only');
 });
 
-// The egress baseline is documentation read by hand, so its shape is the only thing a test can keep: both jobs
+// The egress baseline is documentation read by hand, and this test keeps its shape: both jobs
 // list the registry and the harden-runner agent's own host, the build job also lists the other agent host and the
 // container-registry hosts of a repository that uses Testcontainers, and the template points at the file.
 test('the egress baseline lists the agent hosts for both jobs and the template points at it', () => {
