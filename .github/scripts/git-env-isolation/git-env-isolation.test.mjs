@@ -49,11 +49,15 @@ it('commits', () => {
 const JEST_STUB = `
 const { execFileSync } = require('node:child_process')
 const { resolve } = require('node:path')
-const { lists, runs, leaks } = require(resolve('jest-stub.json'))
+const { lists, runs, leaks, broken } = require(resolve('jest-stub.json'))
 const args = process.argv.slice(2)
 const at = args.indexOf('--config')
 const config = at < 0 ? '' : args[at + 1]
 if (args.includes('--listTests')) {
+  if (config === broken) {
+    console.error('cannot load ' + config)
+    process.exit(1)
+  }
   console.log((lists[config] ?? []).map((path) => resolve(path)).join('\\n'))
   process.exit(0)
 }
@@ -62,14 +66,14 @@ if (leaks) execFileSync('git', ['update-index', '--force-remove', 'staged.txt'])
 `
 
 /** A repository with one spec that starts git, the configuration files named in `lists`, and the stand-in. */
-const jest = ({ lists, runs = '', leaks = false }) => ({
+const jest = ({ lists, runs = '', leaks = false, broken }) => ({
   'src/a.spec.ts': "execFileSync('git', [])\n",
   ...Object.fromEntries(
     Object.keys(lists)
       .filter(Boolean)
       .map((name) => [name, ''])
   ),
-  'jest-stub.json': JSON.stringify({ lists, runs, leaks }),
+  'jest-stub.json': JSON.stringify({ lists, runs, leaks, broken }),
   'node_modules/jest/bin/jest.js': JEST_STUB
 })
 
@@ -104,10 +108,14 @@ function run(files, extra = {}) {
 }
 
 /** Runs the template for a user whose global configuration is `config`, over one test file. */
-function configured(config, test) {
+function configured(config, test, extra = {}) {
   const home = mkdtempSync(join(tmpdir(), 'home-'))
   try {
     writeFileSync(join(home, '.gitconfig'), config)
+    for (const [path, text] of Object.entries(extra)) {
+      mkdirSync(dirname(join(home, path)), { recursive: true })
+      writeFileSync(join(home, path), text)
+    }
     return run({ 'scripts/probe.test.mjs': test }, { HOME: home, XDG_CONFIG_HOME: home })
   } finally {
     rmSync(home, { recursive: true, force: true })
@@ -166,6 +174,12 @@ describe('the git-env-isolation template in an adopter', () => {
     assert.equal(result.status, 0, result.output)
   })
 
+  // Git reads its default ignore file with no configuration at all, and a pattern there would refuse the fixtures.
+  it('makes its scratch repository without the ignore file of the user', () => {
+    const result = configured('', running('--version'), { 'git/ignore': '*.txt\n' })
+    assert.equal(result.status, 0, result.output)
+  })
+
   // Under reftable the HEAD file is a stub that never changes, so the scratch repository keeps the files format.
   it('sees a moved HEAD when the user defaults new repositories to reftable', () => {
     const result = configured(
@@ -208,6 +222,14 @@ describe('the git-env-isolation template in an adopter', () => {
     const result = run(jest({ lists: { 'jest.config.ts': [] } }))
     assert.notEqual(result.status, 0)
     assert.match(result.output, /no Jest configuration at the root lists src\/a\.spec\.ts/)
+  })
+
+  // A configuration Jest cannot list is not one that lists nothing: the next one must not stand in for it.
+  it('fails with the reason when Jest cannot list a configuration', () => {
+    const lists = { 'jest.config.ts': [], 'jest.coverage.config.ts': ['src/a.spec.ts'] }
+    const result = run(jest({ lists, runs: 'jest.coverage.config.ts', broken: 'jest.config.ts' }))
+    assert.notEqual(result.status, 0)
+    assert.match(result.output, /cannot load jest\.config\.ts/)
   })
 
   // A configuration kept in package.json has no file to name.

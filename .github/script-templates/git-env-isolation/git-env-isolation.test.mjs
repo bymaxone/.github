@@ -40,8 +40,9 @@ const git = (cwd, ...args) => execFileSync('git', args, { cwd, env: ENV, encodin
 // The scratch repository is made without the user's or the system's configuration: signing, hooks, templates or the
 // ref format set there would change what its commit needs or what the snapshot below can see.
 const PLAIN = { ...ENV, GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: '1' }
-const plain = (cwd, ...args) =>
-  execFileSync('git', ['-c', 'init.defaultRefFormat=files', ...args], { cwd, env: PLAIN })
+// Git reads the user's default ignore file even then, so that one is switched off by name.
+const SETTINGS = ['-c', 'init.defaultRefFormat=files', '-c', `core.excludesFile=${devNull}`]
+const plain = (cwd, ...args) => execFileSync('git', [...SETTINGS, ...args], { cwd, env: PLAIN })
 
 const testFiles = git(ROOT, 'ls-files', '-z', '--', '*.test.mjs', '*.spec.ts', '*.e2e-spec.ts')
   .split('\0')
@@ -82,6 +83,7 @@ function lists(config) {
       encoding: 'utf8',
       maxBuffer: MAX_OUTPUT
     })
+    assert.equal(run.status, 0, `Jest cannot list ${config}: ${run.stderr.slice(-4000)}`)
     listed.set(config, run.stdout.split('\n'))
   }
   return listed.get(config)
