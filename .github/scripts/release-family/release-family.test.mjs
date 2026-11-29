@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { checkRelease, parseWorkflow, pinnedSha, releaseJobs } from './check-release.mjs';
+import { checkRelease, parseWorkflow, pinnedSha, publishEgress, releaseJobs } from './check-release.mjs';
 import { checkFamily, readList, report } from './check-family.mjs';
 
 const read = (path) => readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8');
@@ -119,6 +119,47 @@ test('the publish job of the template blocks egress, and its list covers every h
     return name.startsWith('*.') ? host.endsWith(name.slice(1)) : host === name;
   };
   assert.deepEqual(expected.filter((host) => !allowed.some((entry) => covers(entry, host))), []);
+});
+
+const EGRESS = publishEgress(parseWorkflow(template));
+/** `checkRelease` with the template's publish egress, the way the family check runs it. */
+const checkEgress = (text) => checkRelease(parseWorkflow(text), SHA, null, EGRESS);
+/** The template with the `allowed-endpoints` block of its publish job replaced by `lines`. */
+const withEndpoints = (lines) =>
+  editJob(template, 'publish', (j) => j.replace(/( {10}allowed-endpoints: >\n)(?: {12}[^\n]*\n)+/, `$1${lines.map((l) => `            ${l}\n`).join('')}`));
+const ENDPOINTS = EGRESS['allowed-endpoints'].trim().split(/\s+/);
+const DIFFERS = [{ job: 'publish', code: 'egress-differs' }];
+
+test('a job that holds the token must block with the template publish list; the build job may still audit', () => {
+  assert.equal(EGRESS['egress-policy'], 'block');
+  assert.deepEqual(checkEgress(template), []);
+  const audit = editJob(template, 'publish', (j) => j.replace('egress-policy: block', 'egress-policy: audit'));
+  assert.deepEqual(checkEgress(audit), DIFFERS);
+  assert.deepEqual(check(audit), [], 'without the template egress the old rule still accepts audit');
+  const renamed = audit.replace('\n  publish:\n', '\n  release:\n');
+  assert.deepEqual(checkEgress(renamed), [{ job: 'release', code: 'egress-differs' }]);
+  const buildBlocks = editJob(template, 'build', (j) => j.replace('egress-policy: audit', `egress-policy: block\n          allowed-endpoints: ${ENDPOINTS[0]}`));
+  assert.deepEqual(checkEgress(buildBlocks), [], 'a job without the token is not held to the publish list');
+});
+
+test('the publish list is compared as a set: a host added or dropped differs, order and layout do not', () => {
+  assert.deepEqual(checkEgress(withEndpoints([...ENDPOINTS, 'evil.example:443'])), DIFFERS, 'added');
+  assert.deepEqual(checkEgress(withEndpoints(ENDPOINTS.slice(1))), DIFFERS, 'dropped');
+  assert.deepEqual(checkEgress(withEndpoints(ENDPOINTS.map((e) => e.replace(':443', ':80')))), DIFFERS, 'port');
+  assert.deepEqual(checkEgress(withEndpoints([...ENDPOINTS].reverse())), [], 'reordered');
+  assert.deepEqual(checkEgress(withEndpoints([...ENDPOINTS, ENDPOINTS[0]])), [], 'a repeated host');
+  const oneLine = editJob(template, 'publish', (j) => j.replace(/allowed-endpoints: >\n(?: {12}[^\n]*\n)+/, `allowed-endpoints: '${ENDPOINTS.join(' ')}'\n`));
+  assert.deepEqual(checkEgress(oneLine), [], 'one quoted line');
+  const extraKey = editJob(template, 'publish', (j) => j.replace('egress-policy: block\n', 'egress-policy: block\n          disable-telemetry: true\n'));
+  assert.deepEqual(checkEgress(extraKey), DIFFERS, 'any other input');
+  const noList = editJob(template, 'publish', (j) => j.replace(/ {10}allowed-endpoints: >\n(?: {12}[^\n]*\n)+/, ''));
+  assert.deepEqual(checkEgress(noList), [{ job: 'publish', code: 'wrong-policy' }], 'a block with no list keeps its own code');
+});
+
+test('the template egress is read only from a publish job that blocks with a list', () => {
+  assert.equal(publishEgress(parseWorkflow(editJob(template, 'publish', (j) => j.replace('egress-policy: block', 'egress-policy: audit')))), null);
+  assert.equal(publishEgress(parseWorkflow(template.replace('\n  publish:\n', '\n  release:\n'))), null);
+  assert.equal(publishEgress(parseWorkflow(editJob(template, 'publish', (j) => j.replace(STEP, '')))), null);
 });
 
 test('the rule does not depend on any comment, not even the version comment (a parsed file has none)', () => {
@@ -255,6 +296,8 @@ test('the family walk reads each repository at the commit its default branch poi
     throw new Error('404');
   };
   const results = checkFamily(['o/good', 'o/bad', 'o/norelease', 'o/gone'], SHA, fetch);
+  const audit = (args) => (args[1].startsWith('repos/o/bad/contents/') ? editJob(template, 'publish', (j) => j.replace('egress-policy: block', 'egress-policy: audit')) : fetch(args));
+  assert.deepEqual(checkFamily(['o/good', 'o/bad'], SHA, audit, null, EGRESS).map((r) => r.problems.map((p) => `${p.job}:${p.code}`)), [[], ['publish:egress-differs']]);
   assert.deepEqual(results.map((r) => [r.repo, r.problems.map((p) => `${p.job}:${p.code}`)]), [
     ['o/good', []],
     ['o/bad', ['publish:missing']],

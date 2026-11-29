@@ -5,6 +5,8 @@
 // commit (DEC-164). A copy cannot be updated from here, so the rule is checked on the
 // copies: which jobs must carry the step, that it is the FIRST step, that it is pinned to the commit
 // the template carries, that it audits or blocks with a list, and that it is not made conditional.
+// A job that holds the token must also block with the template's own publish list: the same `with`, the
+// endpoints compared as a set, so a host added in a copy is reported rather than allowed.
 //
 // Every job whose effective permissions hold the token must also carry the template's forward-only step,
 // the one whose script refuses a release that does not move forward: the same step as a parsed object
@@ -136,6 +138,20 @@ function hasEgressPolicy(inputs) {
   return inputs['egress-policy'] === 'block' && typeof allowed === 'string' && allowed.trim() !== '';
 }
 
+/** The endpoints of an `allowed-endpoints` value as a sorted set, or the value itself when it is not text. */
+const endpointSet = (value) => (typeof value === 'string' ? [...new Set(value.trim().split(/\s+/))].sort() : value);
+const egressOf = (inputs) => (isObject(inputs) ? { ...inputs, 'allowed-endpoints': endpointSet(inputs['allowed-endpoints']) } : inputs);
+
+/**
+ * The `with` of the harden-runner step that starts the template's publish job, when it blocks with a list;
+ * null otherwise. A job that holds the token must carry this `with`.
+ */
+export function publishEgress(workflow) {
+  const first = isObject(workflow?.jobs?.publish) && Array.isArray(workflow.jobs.publish.steps) ? workflow.jobs.publish.steps[0] : undefined;
+  if (!isHardenRunner(first) || !hasEgressPolicy(first.with) || first.with['egress-policy'] !== 'block') return null;
+  return first.with;
+}
+
 /** The commit the template pins `harden-runner` to: the first such step of its first job, or null. */
 export function pinnedSha(workflow) {
   const jobs = isObject(workflow?.jobs) ? Object.values(workflow.jobs) : [];
@@ -155,9 +171,10 @@ export function pinnedSha(workflow) {
  * `no-steps`, `missing` (no harden-runner step in the job), `not-first` (the step is there but another
  * precedes it), `not-pinned` (not a 40-hex commit), `stale-sha` (a commit other than the template's),
  * `wrong-policy` (neither `egress-policy: audit` nor `block` with a non-empty `allowed-endpoints`), `conditional` (the step carries an `if` or
- * `continue-on-error`, so it may not run or may fail unnoticed).
+ * `continue-on-error`, so it may not run or may fail unnoticed), `egress-differs` (given `egress`, a job that holds
+ * the token does not block with exactly the template's publish `with`; the endpoints are compared as a set).
  */
-export function checkRelease(workflow, expectedSha, forward = null) {
+export function checkRelease(workflow, expectedSha, forward = null, egress = null) {
   if (!isObject(workflow)) return [{ job: '-', code: 'unparseable' }];
   const problems = [];
   const jobs = isObject(workflow.jobs) ? workflow.jobs : {};
@@ -177,6 +194,7 @@ export function checkRelease(workflow, expectedSha, forward = null) {
     if (!/^[0-9a-f]{40}$/.test(sha)) problems.push({ job: id, code: 'not-pinned' });
     else if (sha !== expectedSha) problems.push({ job: id, code: 'stale-sha' });
     if (!hasEgressPolicy(first.with)) problems.push({ job: id, code: 'wrong-policy' });
+    else if (egress && holdsIdToken(workflow, job) && !sameValue(egressOf(first.with), egressOf(egress))) problems.push({ job: id, code: 'egress-differs' });
     if ('if' in first || 'continue-on-error' in first) problems.push({ job: id, code: 'conditional' });
   }
   if (!Object.entries(jobs).some(([, job]) => holdsIdToken(workflow, job))) problems.push({ job: '-', code: 'no-release-jobs' });

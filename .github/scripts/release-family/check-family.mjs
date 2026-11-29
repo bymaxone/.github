@@ -12,7 +12,7 @@ import { appendFileSync, readFileSync, existsSync, realpathSync } from 'node:fs'
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from '../mutation-shards/lib.mjs';
-import { checkRelease, forwardRule, parseWorkflow, parseWorkflowResult, pinnedSha } from './check-release.mjs';
+import { checkRelease, forwardRule, parseWorkflow, parseWorkflowResult, pinnedSha, publishEgress } from './check-release.mjs';
 
 const REPO = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
 const SHA = /^[0-9a-f]{40}$/;
@@ -127,7 +127,7 @@ function checkCi(repo, sha, fetch) {
 }
 
 /** One result per repository: `{ repo, sha, problems }`. */
-export function checkFamily(repos, expectedSha, fetch = gh, forward = null) {
+export function checkFamily(repos, expectedSha, fetch = gh, forward = null, egress = null) {
   return repos.map((repo) => {
     const got = readRelease(repo, fetch);
     if (got.error) return { repo, sha: got.sha ?? '-', problems: [{ job: '-', code: got.error }] };
@@ -136,7 +136,7 @@ export function checkFamily(repos, expectedSha, fetch = gh, forward = null) {
     const release =
       parsed.error !== undefined
         ? [{ job: '-', code: 'unparseable', detail: clean(parsed.error) }]
-        : checkRelease(parsed.workflow, expectedSha, forward);
+        : checkRelease(parsed.workflow, expectedSha, forward, egress);
     return { repo, sha: got.sha, problems: [...release, ...checkCi(repo, got.sha, fetch)] };
   });
 }
@@ -162,7 +162,9 @@ export function main(argv, env = process.env) {
   if (!expected) throw new Error('The template carries no pinned harden-runner step.');
   const forward = forwardRule(parseWorkflow(readFileSync(args.template, 'utf8')));
   if (!forward) throw new Error('The template carries no forward-only step in its publish job.');
-  const results = checkFamily(readList(readFileSync(args.list, 'utf8')), expected, gh, forward);
+  const egress = publishEgress(parseWorkflow(readFileSync(args.template, 'utf8')));
+  if (!egress) throw new Error('The publish job of the template does not block egress with a list.');
+  const results = checkFamily(readList(readFileSync(args.list, 'utf8')), expected, gh, forward, egress);
   const text = report(results, expected);
   console.log(text);
   const out = args.summary ?? env.GITHUB_STEP_SUMMARY;
