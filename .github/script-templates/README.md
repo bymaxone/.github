@@ -172,12 +172,11 @@ The spec holds the engine and every generic check. What differs between librarie
 | `SHIPPED_DATA`  | `readonly { path: string; tsupNeedle: string }[]`                             | Non-TypeScript files the build copies; `[]` when none                                                               |
 | `E2E_OWNED`     | `{ suites: readonly string[]; subpath: string } \| null`                      | Suites (repository-relative paths) that must mention `subpath`; `null` when no exclusion is `e2e-owned`             |
 
-**Where the types live.** `Exclusion` and `ExclusionKind` are declared and exported by the spec, and the data file
-brings them in with `import type { Exclusion } from './stryker-scope.spec'`. That keeps one declaration, so the union of
-kinds cannot drift between libraries, and the spec can compare against any kind without a "no overlap" type error under
-ts-jest. The import is type-only and erased, so the spec is not loaded twice and there is no runtime cycle. The opposite
-direction (the data file declaring the types) would copy the union into every library and make every kind a per-library
-edit.
+**Where the types live.** `Exclusion` and `ExclusionKind` are declared in `src/stryker-scope.types.ts`, the second file
+of the template, and the data file brings them in with `import type { Exclusion } from './stryker-scope.types'`. That
+keeps one declaration, so the union of kinds cannot drift between libraries, and keeps the spec, with its Jest globals,
+out of the TypeScript build. The spec re-exports both types, so a data file that still imports them from the spec
+compiles under Jest.
 
 Kinds, each checked against the files it covers:
 
@@ -192,10 +191,10 @@ Notes. The self-tests of the constants and const-table detectors run in every li
 of the byte-identical file; they are cheap and need no library data. A library that gains a kind it did not use before
 (for example its first `const-table`) needs only a data edit.
 
-To adopt: copy `stryker-scope.spec.ts` to `src/`, write `src/stryker-scope.data.ts` from the library's current
+To adopt: copy `stryker-scope.spec.ts` and `stryker-scope.types.ts` to `src/`, write `src/stryker-scope.data.ts` from the library's current
 exclusions, delete the old spec, run `jest src/stryker-scope.spec.ts`, and add the library to `script-adopters.txt` here.
-A library whose `mutate` selects `src/**/*.ts` adds `!src/stryker-scope.data.ts`, which is not shipped and is not a spec.
-The data file imports a type from the spec, so list it in the `exclude` of both `tsconfig.json` and `tsconfig.build.json`.
+A library whose `mutate` selects `src/**/*.ts` adds `!src/stryker-scope.data.ts` and `!src/stryker-scope.types.ts`,
+which are not shipped and are not specs.
 Every pair of an `entry: { ... }` object in `tsup.config.ts` counts, with a quoted or a bare key.
 
 ## Specs run here too

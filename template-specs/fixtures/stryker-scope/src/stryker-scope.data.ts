@@ -2,7 +2,7 @@
  * The scope data of a small library that uses every exclusion kind, so that each check of the
  * template spec has a file to judge.
  */
-import type { Exclusion } from './stryker-scope.spec'
+import type { Exclusion } from './stryker-scope.types'
 
 export const EXCLUSIONS: readonly Exclusion[] = [
   { kind: 'barrel', reason: 'Re-exports only, so there is nothing to mutate.', files: ['src/index.ts'] },
