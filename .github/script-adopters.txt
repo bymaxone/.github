@@ -91,6 +91,8 @@ bymaxone/nest-auth check-mutation-directives
 bymaxone/nest-cache check-mutation-directives
 bymaxone/nest-config check-mutation-directives
 bymaxone/nest-core check-mutation-directives
+bymaxone/nest-logger check-mutation-directives
+bymaxone/nest-notification check-mutation-directives
 bymaxone/nest-queue check-mutation-directives
 bymaxone/nest-realtime check-mutation-directives
 bymaxone/nest-storage check-mutation-directives
