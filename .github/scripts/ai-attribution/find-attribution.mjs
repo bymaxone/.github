@@ -7,8 +7,8 @@
 //
 // Usage: node find-attribution.mjs --patterns <file> [--repo <owner/name>] [--profile auto|strict|narrow] < items.json
 // Exit status: 0 nothing found, 1 something found, 2 the input or an option could not be read.
-import { readFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
+import { readFileSync, existsSync, realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 /**
  * The JavaScript form of a pattern in the patterns file: the leading `(?im)` becomes the `im` flags.
@@ -106,4 +106,4 @@ function main() {
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) process.exit(main());
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) process.exit(main());

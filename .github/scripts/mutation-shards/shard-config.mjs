@@ -13,8 +13,8 @@
 //   reporters       json plus clear-text: no html, which nothing downstream reads
 //   thresholds      `break` removed: a slice scores only itself, and the caller's break is
 //                   enforced once, on the merged score
-import { writeFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
+import { writeFileSync, existsSync, realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { loadStrykerConfig, parseArgs, readJson } from './lib.mjs';
 
 export function buildShardConfig(base, slice, index, concurrency) {
@@ -48,7 +48,7 @@ async function main() {
   console.log(`Wrote ${args.out}: shard ${index}, ${slice.files.length} files.`);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   main().catch((error) => {
     console.error(`::error title=Mutation shards::${error.message}`);
     process.exit(1);

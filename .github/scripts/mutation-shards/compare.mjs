@@ -8,7 +8,8 @@
 // per-run numbering. Exits 1 on any status difference, any mutant present in one run only, or
 // any score difference. A Killed/Timeout flip is listed apart: both mean "detected", and a
 // timeout depends on how loaded the machine was, so it is reported and does not fail.
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
+import { existsSync, realpathSync } from 'node:fs';
 import { readJson } from './lib.mjs';
 import { scoreOf } from './score.mjs';
 
@@ -76,7 +77,7 @@ async function main() {
   if (d.onlyA.length || d.onlyB.length || d.changed.length || scoreDiffers) process.exit(1);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   main().catch((error) => {
     console.error(error.message);
     process.exit(1);

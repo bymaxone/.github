@@ -10,8 +10,8 @@
 // link check cannot be found is `unrecognised`, which is a failure: a layout nobody looked at proves nothing.
 // With LINK_GATE_ISOLATE=1 each child also gets a network namespace and the `nobody` user (Linux, sudo).
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, readFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
+import { appendFileSync, readFileSync, existsSync, realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from '../mutation-shards/lib.mjs';
 import { readList } from '../release-family/check-family.mjs';
 import { mismatches } from './matrix.mjs';
@@ -78,6 +78,6 @@ export function main(argv, env = process.env) {
   return 0;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   process.exitCode = main(process.argv.slice(2));
 }

@@ -10,10 +10,10 @@
 // the mutants of the file; when it has no durations, the test executions those mutants cost
 // (`testsCompleted`), then the number of mutants that cost a test run; and bytes of source where
 // there is no report. A file the report has no weight for takes the median.
-import { appendFileSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, statSync, writeFileSync, existsSync, realpathSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join, resolve, sep } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { pathToFileURL, fileURLToPath } from 'node:url';
 import { TESTED, loadStrykerConfig, parseArgs, readJson, resolveFromCaller } from './lib.mjs';
 
 async function loadMinimatch() {
@@ -194,7 +194,7 @@ async function main() {
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   main().catch((error) => {
     console.error(`::error title=Mutation shards::${error.message}`);
     process.exit(1);

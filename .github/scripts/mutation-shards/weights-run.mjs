@@ -8,10 +8,10 @@
 // report, and its timings are as good as a green run's; a run that failed before it left none and
 // is skipped. Best effort and never fatal: with no report the plan falls back to file size, so this
 // exits 0 whatever `gh` answers.
-import { appendFileSync, existsSync } from 'node:fs';
+import { appendFileSync, existsSync, realpathSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from './lib.mjs';
 
 export const ARTIFACT = 'mutation-full';
@@ -76,6 +76,6 @@ export function main(argv, env = process.env) {
   return run;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   main(process.argv.slice(2));
 }

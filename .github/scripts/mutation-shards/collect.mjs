@@ -7,9 +7,9 @@
 // `mutation-shard-N-retry` when that first upload failed, so exactly one of the two may exist per
 // shard. None is an error that names what was expected; both is an error too, so a shard can never
 // be merged twice.
-import { readdirSync, existsSync } from 'node:fs';
+import { readdirSync, existsSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { parseArgs, readJson } from './lib.mjs';
 
 export function collect(shardCount, dir) {
@@ -41,4 +41,4 @@ function main() {
   console.log(paths.join('\n'));
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) main();
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) main();
