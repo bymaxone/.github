@@ -10,11 +10,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { LAID_OUT } from './laid-out.mjs'
 import { victim } from './victim.mjs'
 
 const TEMPLATES = fileURLToPath(new URL('../../script-templates/', import.meta.url))
 const TESTS = readdirSync(TEMPLATES, { recursive: true })
   .filter((path) => path.endsWith('.test.mjs'))
+  // Run by its own harness, which also points GIT_DIR at another repository and requires it unchanged.
+  .filter((path) => !(`.github/script-templates/${path}` in LAID_OUT))
   .sort()
 
 describe('the guard', () => {
