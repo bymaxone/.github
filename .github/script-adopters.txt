@@ -65,3 +65,6 @@ bymaxone/nest-subscription check-function-length
 bymaxone/nest-subscription commitlint-no-ai-attribution
 bymaxone/nest-subscription no-ai-attribution-caller
 bymaxone/nest-subscription check-abort-on-error
+bymaxone/nest-core check-spec-headers
+bymaxone/nest-core check-trufflehog-version
+bymaxone/nest-storage stryker-scope
