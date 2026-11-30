@@ -25,9 +25,24 @@ const exempting = (...files) => JSON.stringify(files.map((file) => ({ file, reas
 
 test('the list ignores comments and blank lines and rejects a malformed line', () => {
   assert.deepEqual(readList('# note\n\no/r demo # trailing\n'), [{ repo: 'o/r', template: 'demo' }]);
-  for (const bad of ['o/r', 'o/r demo extra', 'not-a-repo demo', 'o/r ../x', 'o/r Demo']) {
+  for (const bad of ['o/r', 'o/r demo extra', 'o/r demo Private', 'o/r demo private extra', 'not-a-repo demo', 'o/r ../x', 'o/r Demo']) {
     assert.throws(() => readList(bad), /owner\/name template/);
   }
+  assert.deepEqual(readList('o/r demo private\n'), [{ repo: 'o/r', template: 'demo', private: true }]);
+});
+
+// The job reads with its own token, which cannot read a private repository. A row marked private that this token
+// cannot read is a note; it is still checked in full where it can be read, and an unmarked row stays red.
+test('a private adopter the token cannot read is a note that does not fail the run; a public one still fails', () => {
+  const unreadable = () => {
+    throw new Error('404');
+  };
+  const [hidden] = checkFamily([{ repo: 'o/r', template: 'demo', private: true }], TEMPLATES, unreadable);
+  assert.deepEqual(hidden.problems, []);
+  assert.match(report([hidden]), /o\/r \(demo\) @ -: not read here \(private\)/);
+  assert.deepEqual(checkFamily(entry, TEMPLATES, unreadable)[0].problems, ['unreadable']);
+  const [readable] = checkFamily([{ repo: 'o/r', template: 'demo', private: true }], TEMPLATES, fake({ 'scripts/demo.mjs': 'one' }));
+  assert.deepEqual(readable.problems, ['scripts/demo.mjs: differs from the template', 'src/demo.spec.ts: missing']);
 });
 
 test('a copy equal to the template in every file is ok and names the commit it read', () => {

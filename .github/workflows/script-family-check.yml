@@ -4,8 +4,9 @@
 # every file the template's template.json lists at that commit. A copy that differs, or is missing, is red.
 #
 # It only reads and compares; no code from another repository is executed. The job holds `contents: read`,
-# references no secret, and starts with harden-runner in audit mode. The files are public, so the job's own
-# token reads them. Weekly, and on dispatch; not a gate on pull requests.
+# references no secret, and starts with harden-runner in audit mode. The job's own token reads the public
+# repositories; an adopter listed as `private` that it cannot read is a note, not a failure. Weekly, and on
+# dispatch; not a gate on pull requests.
 name: script-family-check
 
 on:

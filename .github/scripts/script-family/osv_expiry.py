@@ -31,13 +31,15 @@ def clean(text):
 
 
 def read_list(text):
-    """The repositories of an adopter list: `owner/name template` lines, comments and blank lines ignored."""
+    """The repositories of an adopter list: `owner/name template` lines, optionally ending in `private`; comments and blank lines ignored."""
     repos = []
     for raw in text.split("\n"):
         line = re.sub(r"#.*$", "", raw).strip()
         if not line:
             continue
         parts = line.split()
+        if len(parts) == 3 and parts[2] == "private":
+            parts = parts[:2]
         if len(parts) != 2 or not REPO.match(parts[0]) or not NAME.match(parts[1]):
             raise ValueError("A line of the adopter list is not `owner/name template`.")
         if parts[0] not in repos:
