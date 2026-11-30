@@ -1,0 +1,6 @@
+{
+  "files": [
+    { "source": "check-guard-live-reads.mjs", "target": "scripts/check-guard-live-reads.mjs" },
+    { "source": "check-guard-live-reads.test.mjs", "target": "scripts/check-guard-live-reads.test.mjs" }
+  ]
+}

@@ -50,14 +50,17 @@ function readJson(file) {
   }
 }
 
+/** A failure of the check itself, as opposed to a bug in this script. */
+class Failure extends Error {}
+
 /**
- * Prints the reason and exits non-zero.
+ * Stops the check with a reason. The entry point prints it and sets the exit status, so the
+ * process ends after the message is written rather than in the middle of a long listing.
  *
  * @param message - What went wrong.
  */
 function fail(message) {
-  console.error(`check-mutation-inventory: ${message}`);
-  process.exit(1);
+  throw new Failure(message);
 }
 
 /**
@@ -226,4 +229,10 @@ function main(argv) {
   );
 }
 
-main(process.argv.slice(2));
+try {
+  main(process.argv.slice(2));
+} catch (error) {
+  if (!(error instanceof Failure)) throw error;
+  console.error(`check-mutation-inventory: ${error.message}`);
+  process.exitCode = 1;
+}

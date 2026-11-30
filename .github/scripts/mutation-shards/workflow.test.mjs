@@ -301,3 +301,17 @@ test('the full run saves its baseline under a key the per-push job never takes',
     assert.ok(key.startsWith(restorePrefix), 'the per-push restore prefix matches it');
   }
 });
+
+// `concurrency` reaches Stryker only through the shard job; the single job runs the caller's own command. A
+// value set with one shard must not pass in silence, and the warning must sit in the job that ignores it.
+test('the single job warns when concurrency is set, and only the shard job reads it', () => {
+  const single = workflow.slice(workflow.indexOf('    name: Full mutation run'), workflow.indexOf('    name: Plan mutation shards'));
+  const [warn] = stepsNamed('Warn that concurrency is not read with one shard');
+  assert.ok(warn && single.includes(warn), 'the warning step is in the single job');
+  assert.match(warn, /if: inputs\.concurrency != 0\n/);
+  assert.match(warn, /CONCURRENCY: \$\{\{ inputs\.concurrency \}\}/);
+  assert.match(warn, /echo "::warning title=Mutation concurrency::/);
+  assert.doesNotMatch(single.replace(warn, ''), /inputs\.concurrency/);
+  const reads = [...workflow.matchAll(/\$\{\{ inputs\.concurrency \}\}/g)].length;
+  assert.equal(reads, 2, 'the warning and the shard job');
+});
