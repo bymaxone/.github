@@ -105,10 +105,21 @@ test('text from another repository file cannot add a workflow command, a line or
 
 test('a list line that is not owner/name template is a warning that reads nothing', () => {
   const dirOf = mkdtempSync(join(tmpdir(), 'osv-bad-'));
-  writeFileSync(join(dirOf, 'list.txt'), 'not-a-repo demo\n');
-  const run = python('--list', join(dirOf, 'list.txt'), '--from-dir', dirOf);
+  for (const bad of ['not-a-repo demo\n', 'o/a demo extra\n', 'o/a demo private extra\n']) {
+    writeFileSync(join(dirOf, 'list.txt'), bad);
+    const run = python('--list', join(dirOf, 'list.txt'), '--from-dir', dirOf);
+    assert.equal(run.status, 0);
+    assert.match(run.stdout, /the expiry check could not finish; nothing it read is shown/, bad);
+  }
+});
+
+test('a line marked private is read like any other', () => {
+  const dirOf = mkdtempSync(join(tmpdir(), 'osv-private-'));
+  writeFileSync(join(dirOf, 'list.txt'), 'o/a demo private\n');
+  writeFileSync(join(dirOf, 'o__a.toml'), block('SOON', '2026-11-30T00:00:00Z'));
+  const run = python('--list', join(dirOf, 'list.txt'), '--now', NOW, '--days', '21', '--from-dir', dirOf);
   assert.equal(run.status, 0);
-  assert.match(run.stdout, /the expiry check could not finish; nothing it read is shown/);
+  assert.match(run.stdout, /o\/a: the ignore of SOON ends on 2026-11-30/);
 });
 
 test('a file of thousands of ignores warns for a bounded number of them and says how many more', () => {

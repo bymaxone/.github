@@ -20,17 +20,20 @@ const NAME = /^[a-z0-9][a-z0-9-]*$/;
 const SHA = /^[0-9a-f]{40}$/;
 const TARGET = /^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/;
 
-/** `{ repo, template }` per line: `owner/name template`, `#` comments and blank lines ignored. */
+/**
+ * `{ repo, template }` per line: `owner/name template`, `#` comments and blank lines ignored. A line may end in
+ * `private`, which adds `private: true`: the job's token cannot read that repository.
+ */
 export function readList(text) {
   const entries = [];
   for (const raw of text.split('\n')) {
     const line = raw.replace(/#.*$/, '').trim();
     if (!line) continue;
-    const [repo, template, extra] = line.split(/\s+/);
-    if (!REPO.test(repo ?? '') || !NAME.test(template ?? '') || extra !== undefined) {
+    const [repo, template, mark, extra] = line.split(/\s+/);
+    if (!REPO.test(repo ?? '') || !NAME.test(template ?? '') || (mark !== undefined && mark !== 'private') || extra !== undefined) {
       throw new Error('A line of the adopter list is not `owner/name template`.');
     }
-    entries.push({ repo, template });
+    entries.push(mark ? { repo, template, private: true } : { repo, template });
   }
   return entries;
 }
@@ -235,7 +238,7 @@ function unrunInLint(repo, sha, wanted, fetch) {
 
 /** One result per adopter: `{ repo, template, sha, problems }`; `fetch` is injectable for tests. */
 export function checkFamily(entries, templates, fetch = gh) {
-  return entries.map(({ repo, template }) => {
+  return entries.map(({ repo, template, private: hidden }) => {
     const files = templates.get(template);
     if (!files) return { repo, template, sha: '-', problems: [`${template}: no such template or unreadable manifest`] };
     let sha;
@@ -243,6 +246,8 @@ export function checkFamily(entries, templates, fetch = gh) {
       const branch = fetch(['api', `repos/${repo}`, '--jq', '.default_branch']).trim();
       sha = fetch(['api', `repos/${repo}/commits/${encodeURIComponent(branch)}`, '--jq', '.sha']).trim();
     } catch {
+      // A private repository answers this job's token as a missing one does; it is compared where it can be read.
+      if (hidden) return { repo, template, sha: '-', problems: [], note: 'not read here (private)' };
       return { repo, template, sha: '-', problems: ['unreadable'] };
     }
     if (!SHA.test(sha)) return { repo, template, sha: '-', problems: ['unreadable'] };
@@ -269,7 +274,7 @@ export function checkFamily(entries, templates, fetch = gh) {
 
 export function report(results) {
   return results
-    .map(({ repo, template, sha, problems }) => `- ${repo} (${template}) @ ${sha}: ${problems.length === 0 ? 'ok' : problems.join(', ')}`)
+    .map(({ repo, template, sha, problems, note }) => `- ${repo} (${template}) @ ${sha}: ${problems.length === 0 ? (note ?? 'ok') : problems.join(', ')}`)
     .join('\n');
 }
 

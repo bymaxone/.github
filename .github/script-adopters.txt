@@ -2,6 +2,8 @@
 # `template` is a directory of .github/script-templates. Each file the template's template.json lists must be
 # byte-identical in the repository at the commit its default branch points to (script-family-check.yml).
 # The per-repository data a template reads (its baseline) is not part of the template and is not compared.
+# A line ending in `private` names a repository the job's token cannot read: the job reports it as a note, not a
+# failure, and it is compared by a run with a token that can read it.
 bymaxone/nest-auth check-double-assertions
 bymaxone/nest-ai-tokens check-function-length
 bymaxone/nest-auth check-function-length
@@ -41,8 +43,8 @@ bymaxone/nest-auth commitlint-no-ai-attribution
 bymaxone/nest-cache no-ai-attribution-caller
 bymaxone/nest-notification no-ai-attribution-caller
 bymaxone/nest-telemetry no-ai-attribution-caller
-bymaxone/bymax-one no-ai-attribution-caller
-bymaxone/bymax-one commitlint-no-ai-attribution
+bymaxone/bymax-one no-ai-attribution-caller private
+bymaxone/bymax-one commitlint-no-ai-attribution private
 bymaxone/nest-ai-tokens check-dist-fresh
 bymaxone/nest-auth check-dist-fresh
 bymaxone/nest-cache check-dist-fresh
