@@ -13,6 +13,14 @@ A script or a spec that every library copies, kept here once so that a copy that
   in its ESLint ignores instead.
 - To change a template, change it here, then update each adopter's copy. The check is red for an adopter
   until it has.
+- A pull request that changes a template file's bytes carries an acceptance table, with one row per adopting
+  library. For each row, take a fresh clone of the library's main and copy the new bytes per `template.json`.
+  Then run `eslint --max-warnings 0` and `prettier --check` on exactly the copied files, with that library's own
+  config. The row gives the library, its main SHA, the file count and both exit codes. A nonzero code is
+  explained in the pull request. Two cases are expected: a warning that the library's config ignores a file, and
+  a warning the library's main already gives on its own copy. Prettier is also checked here
+  (`template-specs/template-format.test.mjs`), but nothing here checks ESLint, so the table is the only check
+  that a copy passes each library's lint.
 - Every spec a template carries judges no mutant, so an adopter whose unit suite runs it lists it in
   `scripts/mutation-inventory.exempt.json` (see the table at the end); the family check reports an unlisted
   spec with the repository's name. A spec that `testPathIgnorePatterns` of `jest.config.ts` keeps out of the unit
