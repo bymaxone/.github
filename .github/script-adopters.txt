@@ -98,3 +98,7 @@ bymaxone/nest-realtime check-mutation-directives
 bymaxone/nest-storage check-mutation-directives
 bymaxone/nest-subscription check-mutation-directives
 bymaxone/nest-telemetry check-mutation-directives
+bymaxone/nest-config git-env-isolation
+bymaxone/nest-realtime git-env-isolation
+bymaxone/nest-subscription git-env-isolation
+bymaxone/nest-telemetry git-env-isolation
