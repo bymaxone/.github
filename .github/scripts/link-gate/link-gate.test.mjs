@@ -104,6 +104,35 @@ test('the family walk reads the link module when a library keeps one, and report
   assert.equal(readScript('o/gone', fetch).error, 'unreadable');
 });
 
+test('the family walk follows the module the main script imports checkLinks from, and only inside scripts/', () => {
+  const sha = 'd'.repeat(40);
+  const calls = [];
+  // Shaped like a library whose main script keeps its link check in a sibling module, imported among others.
+  const main = (from) =>
+    `import { execFileSync } from 'node:child_process'\nimport {\n  readFileSync,\n} from 'node:fs'\n\nimport { checkLinks } from '${from}'\nimport { writeShownModules } from './readme-snippet-modules.mjs'\n\nawait checkLinks({ readme: '', root: '.', fail() {} })\n`;
+  const fetch = (args) => {
+    calls.push(args[1]);
+    const url = args[1];
+    if (/^repos\/o\/[a-z]+$/.test(url)) return 'main\n';
+    if (/^repos\/o\/[a-z]+\/commits\/main$/.test(url)) return `${sha}\n`;
+    if (url.startsWith('repos/o/split/contents/scripts/check-published-surface.mjs')) return main('./readme-links.mjs');
+    if (url.startsWith('repos/o/split/contents/scripts/readme-links.mjs')) return 'export async function checkLinks({ readme, root, fail }) { fail("links", "x") }\n';
+    if (url.startsWith('repos/o/escape/contents/scripts/check-published-surface.mjs')) return main('../src/links.mjs');
+    if (url.startsWith('repos/o/escape/contents/src/links.mjs')) return 'export async function checkLinks({ readme, root, fail }) {}\n';
+    if (url.startsWith('repos/o/nested/contents/scripts/check-published-surface.mjs')) return main('./lib/links.mjs');
+    if (url.startsWith('repos/o/nested/contents/scripts/lib/links.mjs')) return 'export async function checkLinks({ readme, root, fail }) {}\n';
+    if (url.startsWith('repos/o/missing/contents/scripts/check-published-surface.mjs')) return main('./gone-links.mjs');
+    throw new Error('404');
+  };
+  const [split, escape, nested, missing] = checkFamily(['o/split', 'o/escape', 'o/nested', 'o/missing'], fetch);
+  assert.equal(split.path, 'scripts/readme-links.mjs');
+  assert.ok(split.problems.length > 0 && !split.problems.includes('unrecognised'), 'the imported module is the one probed');
+  for (const r of [escape, nested, missing]) {
+    assert.deepEqual({ path: r.path, problems: r.problems }, { path: 'scripts/check-published-surface.mjs', problems: ['unrecognised'] }, r.repo);
+  }
+  assert.ok(!calls.some((c) => c.includes('src/links.mjs') || c.includes('lib/links.mjs')), 'an import that leaves scripts/ or fails the name check is not read');
+});
+
 // Linux only. On Linux a wrapper that cannot run is a failure of the test, not a reason to skip it: the job
 // relies on the isolation, and an isolation that silently stopped working must not read as green.
 test('isolated, the child cannot reach the network and cannot read the environment of the caller\'s processes', { skip: process.platform === 'linux' ? false : 'the isolation is Linux-only (unshare, setpriv, sudo)' }, async () => {
