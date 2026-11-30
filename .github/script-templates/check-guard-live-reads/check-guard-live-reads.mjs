@@ -48,18 +48,27 @@ const CONFIG = process.argv[2] ?? 'scripts/guard-live-reads.json'
  */
 function loadConfig() {
   const raw = JSON.parse(readFileSync(CONFIG, 'utf8'))
-  if (typeof raw.guard !== 'string') throw new Error(`${CONFIG}: "guard" must name the guard module.`)
+  if (typeof raw.guard !== 'string')
+    throw new Error(`${CONFIG}: "guard" must name the guard module.`)
   let names = raw.globals
   if (typeof names === 'string') {
-    if (!/^\w+$/.test(names)) throw new Error(`${CONFIG}: "globals" must be an identifier or an array of names.`)
+    if (!/^\w+$/.test(names))
+      throw new Error(`${CONFIG}: "globals" must be an identifier or an array of names.`)
     const guard = readFileSync(raw.guard, 'utf8')
     const list = new RegExp(`const ${names}\\b[^=]*=\\s*\\[([^\\]]*)\\]`).exec(guard)?.[1]
-    if (list === undefined) throw new Error(`${raw.guard}: no \`const ${names} = [...]\` to read the guarded globals from.`)
+    if (list === undefined)
+      throw new Error(
+        `${raw.guard}: no \`const ${names} = [...]\` to read the guarded globals from.`
+      )
     names = [...list.matchAll(/'(\w+)'|"(\w+)"/g)].map((m) => m[1] ?? m[2])
   }
-  if (!Array.isArray(names) || names.length === 0) throw new Error(`${CONFIG}: no guarded global to look for.`)
+  if (!Array.isArray(names) || names.length === 0)
+    throw new Error(`${CONFIG}: no guarded global to look for.`)
   const loadTime = Object.fromEntries(
-    Object.entries(raw.loadTime ?? {}).map(([file, patterns]) => [file, patterns.map((p) => new RegExp(p, 'gm'))])
+    Object.entries(raw.loadTime ?? {}).map(([file, patterns]) => [
+      file,
+      patterns.map((p) => new RegExp(p, 'gm'))
+    ])
   )
   return { guard: raw.guard, globals: new Set(names), roots: raw.roots ?? ['src'], loadTime }
 }
@@ -115,7 +124,9 @@ const GLOBAL_OBJECTS = new Set(['globalThis', 'global'])
  */
 function globalMember(node) {
   if (ts.isPropertyAccessExpression(node)) {
-    return ts.isIdentifier(node.expression) && GLOBAL_OBJECTS.has(node.expression.text) ? node.name.text : undefined
+    return ts.isIdentifier(node.expression) && GLOBAL_OBJECTS.has(node.expression.text)
+      ? node.name.text
+      : undefined
   }
   if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)) {
     return ts.isIdentifier(node.expression) && GLOBAL_OBJECTS.has(node.expression.text)
@@ -142,11 +153,19 @@ export function liveReads(path, source, globals) {
     if (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)) return
     if (ts.isHeritageClause(node) && node.token === ts.SyntaxKind.ImplementsKeyword) return
     if (ts.isIdentifier(node) && globals.has(node.text) && !namesSomething(node)) {
-      found.push({ path, line: file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1, name: node.text })
+      found.push({
+        path,
+        line: file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1,
+        name: node.text
+      })
     }
     const member = globalMember(node)
     if (member !== undefined && globals.has(member)) {
-      found.push({ path, line: file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1, name: member })
+      found.push({
+        path,
+        line: file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1,
+        name: member
+      })
     }
     ts.forEachChild(node, visit)
   }
@@ -184,17 +203,23 @@ function main() {
   const stale = []
   for (const path of files.sort()) {
     const key = relative('.', path)
-    const { text, unmatched } = blankLoadTime(readFileSync(path, 'utf8'), config.loadTime[key] ?? [])
+    const { text, unmatched } = blankLoadTime(
+      readFileSync(path, 'utf8'),
+      config.loadTime[key] ?? []
+    )
     stale.push(...unmatched.map((p) => `${key}: ${p}`))
     reads.push(...liveReads(key, text, config.globals))
   }
   for (const file of Object.keys(config.loadTime)) {
-    if (!files.some((path) => relative('.', path) === file)) stale.push(`${file}: the file is not scanned`)
+    if (!files.some((path) => relative('.', path) === file))
+      stale.push(`${file}: the file is not scanned`)
   }
 
   for (const { path, line, name } of reads) console.log(`${path}:${line} ${name}`)
   for (const entry of stale) console.log(`stale load-time exemption: ${entry}`)
-  console.log(`\n${reads.length} live read(s) of a guarded global outside ${config.guard}; ${stale.length} stale exemption(s).`)
+  console.log(
+    `\n${reads.length} live read(s) of a guarded global outside ${config.guard}; ${stale.length} stale exemption(s).`
+  )
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {

@@ -14,14 +14,25 @@ import { fileURLToPath } from 'node:url'
 import { blankLoadTime, liveReads } from './check-guard-live-reads.mjs'
 
 const SCRIPT = fileURLToPath(new URL('./check-guard-live-reads.mjs', import.meta.url))
-const GLOBALS = new Set(['Buffer', 'Error', 'Uint8Array', 'Number', 'String', 'Map', 'Set', 'URL', 'Object'])
+const GLOBALS = new Set([
+  'Buffer',
+  'Error',
+  'Uint8Array',
+  'Number',
+  'String',
+  'Map',
+  'Set',
+  'URL',
+  'Object'
+])
 const roots = []
 
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
 })
 
-const found = (text, path = 'a.ts') => liveReads(path, text, GLOBALS).map((r) => `${r.line} ${r.name}`)
+const found = (text, path = 'a.ts') =>
+  liveReads(path, text, GLOBALS).map((r) => `${r.line} ${r.name}`)
 
 /** A temporary directory holding the files, with the command run in it. */
 function run(files, ...args) {
@@ -49,7 +60,15 @@ describe('a live read', () => {
       'const f = String(z)',
       'const g = { Map }'
     ].join('\n')
-    assert.deepEqual(found(sample), ['1 Buffer', '2 Error', '3 Uint8Array', '4 Error', '5 Number', '6 String', '7 Map'])
+    assert.deepEqual(found(sample), [
+      '1 Buffer',
+      '2 Error',
+      '3 Uint8Array',
+      '4 Error',
+      '5 Number',
+      '6 String',
+      '7 Map'
+    ])
   })
 
   /** A type, an interface, a property name or a declaration's own name reads nothing at run time. */
@@ -95,7 +114,9 @@ describe('a load-time exemption', () => {
   /** The exempt site is blanked in place, so a later read keeps its own line. */
   it('blanks the matched site and keeps the lines of the rest', () => {
     const source = 'const keys = Object.keys.bind(Object)\nconst z = Object.keys(q)\n'
-    const { text, unmatched } = blankLoadTime(source, [/^const \w+ = Object\.\w+\.bind\(Object\)/gm])
+    const { text, unmatched } = blankLoadTime(source, [
+      /^const \w+ = Object\.\w+\.bind\(Object\)/gm
+    ])
     assert.equal(text.length, source.length)
     assert.deepEqual(unmatched, [])
     assert.deepEqual(found(text), ['2 Object'])
@@ -103,16 +124,22 @@ describe('a load-time exemption', () => {
 
   /** A pattern that no longer matches is returned, so an exemption cannot outlive its code. */
   it('returns a pattern that matches nothing', () => {
-    assert.deepEqual(blankLoadTime('const a = 1\n', [/Object\.keys/gm]).unmatched, ['Object\\.keys'])
+    assert.deepEqual(blankLoadTime('const a = 1\n', [/Object\.keys/gm]).unmatched, [
+      'Object\\.keys'
+    ])
   })
 })
 
 describe('the command', () => {
   const tree = {
-    'src/utils/guard.ts': "const GLOBALS = ['Object', 'Error', 'Buffer']\nexport const objectKeys = Object.keys.bind(Object)\n",
-    'src/health.ts': 'const keys = Object.keys.bind(Object)\nexport const late = (x: object) => Object.keys(x)\n',
-    'src/clean.ts': "import { objectKeys } from './utils/guard'\nlet e: Error | undefined\nexport const k = objectKeys({ Buffer: 1 })\n",
-    'src/live.ts': 'export class Failure extends Error {}\nexport const isBuf = (v: unknown) => v instanceof Buffer\n',
+    'src/utils/guard.ts':
+      "const GLOBALS = ['Object', 'Error', 'Buffer']\nexport const objectKeys = Object.keys.bind(Object)\n",
+    'src/health.ts':
+      'const keys = Object.keys.bind(Object)\nexport const late = (x: object) => Object.keys(x)\n',
+    'src/clean.ts':
+      "import { objectKeys } from './utils/guard'\nlet e: Error | undefined\nexport const k = objectKeys({ Buffer: 1 })\n",
+    'src/live.ts':
+      'export class Failure extends Error {}\nexport const isBuf = (v: unknown) => v instanceof Buffer\n',
     'src/live.spec.ts': "export const ignored = new Error('spec')\n",
     'src/types.d.ts': 'declare const x: Error\n'
   }
@@ -145,17 +172,26 @@ describe('the command', () => {
 
   /** The names can be given as an array instead of read from the guard. */
   it('takes the guarded names as an array', () => {
-    const result = run({ ...tree, 'cfg.json': JSON.stringify({ guard: 'src/utils/guard.ts', globals: ['Buffer'] }) }, 'cfg.json')
+    const result = run(
+      { ...tree, 'cfg.json': JSON.stringify({ guard: 'src/utils/guard.ts', globals: ['Buffer'] }) },
+      'cfg.json'
+    )
     assert.equal(result.status, 0, result.stderr)
     assert.match(result.stdout, /^src\/live\.ts:2 Buffer\n\n1 live read/)
   })
 
   /** A configuration it cannot read is an error, not an empty report. */
   it('exits 2 when the guarded names cannot be read', () => {
-    const missing = run({ ...tree, 'scripts/guard-live-reads.json': JSON.stringify({ ...config, globals: 'NOPE' }) })
+    const missing = run({
+      ...tree,
+      'scripts/guard-live-reads.json': JSON.stringify({ ...config, globals: 'NOPE' })
+    })
     assert.equal(missing.status, 2)
     assert.match(missing.stderr, /no `const NOPE = \[\.\.\.\]`/)
-    const empty = run({ ...tree, 'scripts/guard-live-reads.json': JSON.stringify({ ...config, globals: [] }) })
+    const empty = run({
+      ...tree,
+      'scripts/guard-live-reads.json': JSON.stringify({ ...config, globals: [] })
+    })
     assert.equal(empty.status, 2)
     assert.match(empty.stderr, /no guarded global/)
   })
