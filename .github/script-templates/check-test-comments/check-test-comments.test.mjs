@@ -673,7 +673,9 @@ describe('a long run', () => {
   /** A list longer than the pipe holds still reaches its end: exiting at once could cut it short. */
   it('prints the whole list before it exits', async () => {
     const count = 3000
-    const files = Object.fromEntries(Array.from({ length: count }, (_, i) => [`src/gone-${i}.spec.ts`, 1]))
+    const files = Object.fromEntries(
+      Array.from({ length: count }, (_, i) => [`src/gone-${i}.spec.ts`, 1])
+    )
     const { status, output } = await runReadLate(['--root', repo({}, { files })])
     assert.equal(status, 1)
     assert.equal(output.split('has no offender left').length - 1, count)
