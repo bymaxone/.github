@@ -20,6 +20,7 @@ import { isolation } from './probe.mjs';
 const SHA = /^[0-9a-f]{40}$/;
 // The module first: the main script of a library that keeps its link check apart has no link check in it.
 export const SCRIPT_PATHS = ['scripts/published-surface-links.mjs', 'scripts/check-published-surface.mjs'];
+const IMPORTED_MODULE = /^import\s*\{[^}]*\bcheckLinks\b[^}]*\}\s*from\s*['"]\.\/([A-Za-z0-9_-]+\.mjs)['"]/m;
 
 const gh = (args) => execFileSync('gh', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 8 * 1024 * 1024 });
 
@@ -33,12 +34,26 @@ export function readScript(repo, fetch = gh) {
     return { error: 'unreadable' };
   }
   if (!SHA.test(sha)) return { error: 'unreadable' };
+  const read = (path) => fetch(['api', `repos/${repo}/contents/${path}?ref=${sha}`, '-H', 'Accept: application/vnd.github.raw+json']);
   for (const path of SCRIPT_PATHS) {
+    let text;
     try {
-      return { sha, path, text: fetch(['api', `repos/${repo}/contents/${path}?ref=${sha}`, '-H', 'Accept: application/vnd.github.raw+json']) };
+      text = read(path);
     } catch {
-      // The next candidate.
+      continue; // The next candidate.
     }
+    // A main script that imports its link check from a sibling module under another name has no link check
+    // in it; the module it names is the one to probe. Only a plain file name is followed, so the read stays
+    // inside scripts/.
+    const module = IMPORTED_MODULE.exec(text)?.[1];
+    if (module) {
+      try {
+        return { sha, path: `scripts/${module}`, text: read(`scripts/${module}`) };
+      } catch {
+        // Unreadable module: the main script is probed, and comes out unrecognised.
+      }
+    }
+    return { sha, path, text };
   }
   return { sha, error: 'no-script' };
 }
