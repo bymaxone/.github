@@ -45,7 +45,8 @@ it('commits', () => {
 `
 
 // A stand-in for Jest. jest-stub.json says what each configuration lists ('' is a run without --config), which one a
-// run must name, and whether the run removes a staged file from the index git points at.
+// run must name, and whether the run removes a staged file from the index git points at. Any call without
+// --no-watchman exits 4.
 const JEST_STUB = `
 const { execFileSync } = require('node:child_process')
 const { resolve } = require('node:path')
@@ -53,6 +54,8 @@ const { lists, runs, leaks, broken } = require(resolve('jest-stub.json'))
 const args = process.argv.slice(2)
 const at = args.indexOf('--config')
 const config = at < 0 ? '' : args[at + 1]
+// Watchman leaves cookie files in the tree it crawls, so every call must turn it off.
+if (!args.includes('--no-watchman')) process.exit(4)
 if (args.includes('--listTests')) {
   if (config === broken) {
     console.error('cannot load ' + config)
