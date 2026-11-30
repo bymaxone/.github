@@ -394,7 +394,8 @@ test('lists the violations of one file from the top', () => {
 // Scenario: files are listed in path order, whatever order the directory hands them back in.
 test('lists the files in path order', () => {
   const root = tree(above(`// ${NO_REASON}`), { path: 'src/a/z.ts' })
-  for (const name of ['a.ts', 'a-b.ts']) writeFileSync(join(root, 'src', name), above(`// ${NO_REASON}`))
+  for (const name of ['a.ts', 'a-b.ts'])
+    writeFileSync(join(root, 'src', name), above(`// ${NO_REASON}`))
   const { status, output } = run(root)
   assert.equal(status, 1, output)
   const files = [...output.matchAll(/✖ (\S+):1 /g)].map((m) => m[1])
@@ -431,7 +432,10 @@ test('reports a missing reason alone, not also as a wrapped one', () => {
 test('reports every fault of one directive, each with its hint', () => {
   const { status, output } = run(tree(above('// Stryker disable next-line NoSuchMutator')))
   assert.equal(status, 1, output)
-  assert.match(output, /probe\.ts:1 — unknown mutator "NoSuchMutator"[^\n]*\n {2}the names Stryker accepts are listed once below\n/)
+  assert.match(
+    output,
+    /probe\.ts:1 — unknown mutator "NoSuchMutator"[^\n]*\n {2}the names Stryker accepts are listed once below\n/
+  )
   assert.match(output, /probe\.ts:1 — no reason[^\n]*\n {2}put the reason after a colon/)
   assert.match(output, /\n2 malformed Stryker directive/)
 })

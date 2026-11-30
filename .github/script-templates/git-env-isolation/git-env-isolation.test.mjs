@@ -77,7 +77,14 @@ const listed = new Map()
 function lists(config) {
   if (!listed.has(config)) {
     // --no-watchman: a crawl by watchman leaves .watchman-cookie-* files in the tree and wakes the daemon.
-    const args = ['--experimental-vm-modules', JEST, '--no-watchman', '--config', config, '--listTests']
+    const args = [
+      '--experimental-vm-modules',
+      JEST,
+      '--no-watchman',
+      '--config',
+      config,
+      '--listTests'
+    ]
     const run = spawnSync(process.execPath, args, {
       cwd: ROOT,
       env: ENV,
@@ -93,7 +100,13 @@ function lists(config) {
 /** The command that runs one test file with its own runner, and for a spec the configuration that lists it. */
 function command(path) {
   if (path.endsWith('.mjs')) return ['--test', path]
-  const run = ['--experimental-vm-modules', JEST, '--no-watchman', '--coverage=false', '--runInBand']
+  const run = [
+    '--experimental-vm-modules',
+    JEST,
+    '--no-watchman',
+    '--coverage=false',
+    '--runInBand'
+  ]
   if (CONFIGS.length > 0) {
     const config = CONFIGS.find((name) => lists(name).includes(join(ROOT, path)))
     assert.ok(config, `no Jest configuration at the root lists ${path}`)

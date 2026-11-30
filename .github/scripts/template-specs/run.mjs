@@ -143,7 +143,8 @@ function runTemplate(template, { templatesDir, fixturesDir, modulesDir }) {
     const reportFile = join(into, '.jest-report.json')
     const jest = spawnSync(
       process.execPath,
-      [join(into, 'node_modules/jest/bin/jest.js'), '--ci', '--runInBand', '--json', `--outputFile=${reportFile}`],
+      // --no-watchman: a crawl by watchman stalls on a loaded machine and leaves cookie files behind.
+      [join(into, 'node_modules/jest/bin/jest.js'), '--ci', '--runInBand', '--no-watchman', '--json', `--outputFile=${reportFile}`],
       { cwd: into, env: { ...process.env, ...other.env }, encoding: 'utf8', timeout: 240_000, maxBuffer: 32 * 1024 * 1024 }
     )
     process.stdout.write(jest.stderr ?? '')

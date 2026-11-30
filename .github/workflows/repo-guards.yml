@@ -378,6 +378,11 @@ jobs:
       - name: Run the inventory action under Jest
         run: node --test template-specs/inventory-node-options.test.mjs
 
+      # A library copies each template file byte for byte and checks its format with Prettier, so a file
+      # Prettier would rewrite fails there. This checks them with the libraries' config and Prettier version.
+      - name: Check the template files are formatted as the libraries format them
+        run: node --test template-specs/template-format.test.mjs
+
   fixture-suite:
     name: Root fixture suite passes
     runs-on: ubuntu-24.04

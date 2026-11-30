@@ -195,5 +195,7 @@ if (problems.length > 0) {
   // at once can cut the list short. Setting the code lets Node finish writing first.
   process.exitCode = 1
 } else {
-  console.log('No tracked source or test file holds an `as unknown as` that is not on the baseline.')
+  console.log(
+    'No tracked source or test file holds an `as unknown as` that is not on the baseline.'
+  )
 }

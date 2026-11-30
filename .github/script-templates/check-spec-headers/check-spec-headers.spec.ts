@@ -393,24 +393,31 @@ describe('check-spec-headers', () => {
  */
 async function runReadLate(args: string[]): Promise<Result> {
   const child = spawn(process.execPath, [SCRIPT, ...args], { env: ENV })
-  const closed = new Promise<number | null>((done) => child.on('close', (code) => done(code)))
+  const closed = new Promise<number | null>((done) => {
+    child.on('close', done)
+  })
   await new Promise<void>((done) => setTimeout(done, 1500))
   let output = ''
-  child.stdout.setEncoding('utf8').on('data', (chunk: string) => (output += chunk))
-  child.stderr.setEncoding('utf8').on('data', (chunk: string) => (output += chunk))
+  child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+    output += chunk
+  })
+  child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+    output += chunk
+  })
   return { status: await closed, output }
 }
 
 describe('a long run', () => {
   /** A list longer than the pipe holds still reaches its end: exiting at once could cut it short. */
+  // It waits 1.5 s on purpose before reading, so its budget is set apart from the 5 s default.
   it('prints the whole list before it exits', async () => {
     const count = 3000
     const root = scratch({ 'src/a.spec.ts': GOOD })
-    const files = Array.from({ length: count }, (_, i) => `src/gone-${i}.spec.ts`)
+    const files = Array.from({ length: count }, (_, i) => `src/gone-${String(i)}.spec.ts`)
     writeFileSync(join(root, 'baseline.json'), JSON.stringify({ files }))
     const result = await runReadLate(['--root', root, '--baseline', join(root, 'baseline.json')])
     expect(result.status).toBe(1)
     expect(result.output.split('is no longer tracked. Remove its entry.').length - 1).toBe(count)
-    expect(result.output).toContain(`\n${count} spec header problem(s).`)
-  })
+    expect(result.output).toContain(`\n${String(count)} spec header problem(s).`)
+  }, 15_000)
 })
