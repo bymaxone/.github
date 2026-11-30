@@ -66,12 +66,10 @@ needs `typescript`, and its spec a jest that matches `src/**/*.spec.ts`. Wire it
 
 ## check-guard-live-reads
 
-Reports, and never fails on, every place in `src/` outside a library's guard module that reads a guarded global by
-name at run time: a call, `new`, `instanceof`, `extends`, a property read off it, a shorthand property or the bare
-value, and a read through the global object (`globalThis.X`, `global.X`, `globalThis['X']`). The guard compares
-those globals with its baseline only when it checks, so a source that reads one at each use takes what the global
-holds after the check. Types, interfaces, `implements`, property and declaration names, import and export specifiers,
-specs, tests and `.d.ts` files read nothing at run time and are skipped. The configuration is
+Reports, and never fails on, every place in the library's sources outside its guard module that reads a guarded
+global at run time, by name or through the global object. The guard compares those globals with its baseline only
+when it checks, so a source that reads one at each use takes what the global holds after the check. Which positions
+count as a read, and which are skipped, is in the script's header and its test. The configuration is
 `scripts/guard-live-reads.json` (or the path given as the first argument): `guard`, the module allowed to read the
 globals; `globals`, the name of a `const NAME = ['A', ...]` in the guard or the names as an array; `roots`, default
 `["src"]`; and `loadTime`, regular expressions per file for sites that read a global once while the module loads.
@@ -79,7 +77,8 @@ An exempt site is blanked in place, so the other reads keep their lines, and a p
 a file that is not scanned, is reported as stale. A read through an alias of the global object or a computed key is
 not seen; a local that shadows a guarded name is reported, the safe side for a report. It needs `typescript`; run it
 as `node scripts/check-guard-live-reads.mjs` and its test with `node --test scripts/check-guard-live-reads.test.mjs`.
-The exit status is 0 whatever it finds, and 2 when the configuration or the guard's list cannot be read.
+The exit status is 0 whatever it finds, and 2 when the scan cannot run, as when the configuration or the guard's
+list cannot be read.
 
 ## check-double-assertions
 
