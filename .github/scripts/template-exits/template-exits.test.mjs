@@ -41,11 +41,6 @@ const ALLOWED = [
     'script-templates/check-dist-fresh/check-dist-fresh.mjs',
     ';(status === 0 ? console.log : console.error)(status === 0 ? message : `✖ ${message}`)',
     'the gate prints exactly one message line, whatever its status'
-  ],
-  [
-    'actions/mutation-inventory/check-mutation-inventory.mjs',
-    'console.error(`check-mutation-inventory: ${message}`);',
-    'fail() prints one line with the reason'
   ]
 ];
 

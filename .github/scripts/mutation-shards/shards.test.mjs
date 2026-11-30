@@ -430,6 +430,28 @@ test('the inventory reads spec paths against the checkout, not a stale report pr
   }
 });
 
+// A failing check exits 1 with its whole listing: the heading, the bounded lines and the count left out.
+test('the inventory fails with the whole listing when unit tests did not run', () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'inventory-')));
+  try {
+    const names = Array.from({ length: 25 }, (_, i) => `test ${String(i).padStart(2, '0')}`);
+    const report = { projectRoot: dir, testFiles: { 'src/a.spec.ts': { tests: [{ id: '0', name: 'a test 00' }] } } };
+    const jest = {
+      testResults: [{ name: join(dir, 'src/a.spec.ts'), assertionResults: names.map((title) => ({ ancestorTitles: ['a'], title, status: 'passed' })) }],
+    };
+    writeFileSync(join(dir, 'report.json'), JSON.stringify(report));
+    writeFileSync(join(dir, 'jest.json'), JSON.stringify(jest));
+    const script = join(import.meta.dirname, '../../actions/mutation-inventory/check-mutation-inventory.mjs');
+    const run = spawnSync(process.execPath, [script, join(dir, 'report.json'), join(dir, 'jest.json')], { cwd: dir, encoding: 'utf8' });
+    assert.equal(run.status, 1, run.stderr);
+    assert.match(run.stderr, /^check-mutation-inventory: 24 of 25 unit tests did not run in the mutation run:\n/);
+    assert.equal(run.stderr.split('\n').filter((line) => line.startsWith('  src/a.spec.ts › ')).length, 20);
+    assert.match(run.stderr, /\n {2}and 4 more\n$/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // A report whose projectRoot is a package inside the checkout keeps its spec paths relative to
 // that package, and the checkout also holds those specs, so "holds the specs" cannot decide.
 test('the inventory keeps a projectRoot that is a package inside the checkout', () => {
