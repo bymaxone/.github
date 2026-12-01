@@ -378,7 +378,7 @@ out-of-memory restart of a worker as the target. With a checker configured, Stry
 | `inventory-jest-config` | `jest.config.ts`      | the unit Jest config whose tests the mutation run must have run |
 | `inventory-node-options` | `""`                 | Node flags the unit suite needs, such as `--experimental-vm-modules` |
 | `node-version`    | `24`                       | the Node the run uses; pass the version the library's CI runs. A change to this value in the caller's workflow file is not a change the run can see, so use `node-version-file` to have a version change counted |
-| `node-version-file` | `""`                   | a file in the repository naming the version; when set it wins over `node-version`, the file, and the target it points to when it is a symlink, count as a change that can move the score whatever `score-paths` says (a link in the middle of a chain of links is not followed), and a path that leaves the workspace, through `..` or a symlink, or that is not a regular file fails the run, which the schedule never skips past |
+| `node-version-file` | `""`                   | a file in the repository naming the version; when set it wins over `node-version`, the file, and the target it points to when it is a symlink, count as a change that can move the score whatever `score-paths` says (a link in the middle of a chain of links is not followed), and a path with a `..` component, one that resolves outside the workspace, or one that is not a regular file fails the run, which the schedule never skips past |
 
 Dispatch it on the default branch: on any other ref every job would be skipped, so a `guard` job fails the run
 with a message instead. Use scoped Stryker on the changed files for a pre-merge check.
