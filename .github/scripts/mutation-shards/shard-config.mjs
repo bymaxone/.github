@@ -5,7 +5,7 @@
 //
 // Stryker's CLI takes no nested option (`--thresholds.break` is rejected), so every per-shard
 // override goes through a generated config instead. What a shard changes, and why:
-//   mutate          its own slice
+//   mutate          its own slice, a `[` written as `[[]` so Stryker matches it literally
 //   incremental +   a cold run that still writes its incremental file, which is what gets merged
 //   force
 //   incrementalFile one file per shard, so shards never share state
@@ -15,11 +15,11 @@
 //                   enforced once, on the merged score
 import { writeFileSync, existsSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { loadStrykerConfig, parseArgs, readJson } from './lib.mjs';
+import { encodeMutateEntry, loadStrykerConfig, parseArgs, readJson } from './lib.mjs';
 
 export function buildShardConfig(base, slice, index, concurrency) {
   const config = { ...base };
-  config.mutate = slice.files;
+  config.mutate = slice.files.map(encodeMutateEntry);
   config.incremental = true;
   config.force = true;
   config.incrementalFile = `reports/stryker-shard-${index}.json`;

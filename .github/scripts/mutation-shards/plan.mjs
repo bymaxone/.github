@@ -14,7 +14,7 @@ import { appendFileSync, mkdirSync, statSync, writeFileSync, existsSync, realpat
 import { execFileSync } from 'node:child_process';
 import { join, resolve, sep } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
-import { TESTED, loadStrykerConfig, parseArgs, readJson, resolveFromCaller } from './lib.mjs';
+import { TESTED, holdsUnsafeGlob, loadStrykerConfig, parseArgs, readJson, resolveFromCaller } from './lib.mjs';
 
 async function loadMinimatch() {
   const mod = await import(pathToFileURL(resolveFromCaller('minimatch')).href);
@@ -165,9 +165,9 @@ async function main() {
     .split('\n')
     .filter(Boolean);
   const files = expandMutate(patterns, tracked, await loadMinimatch());
-  const unsafe = files.filter((f) => /[,*?[\]{}()!]/.test(f));
+  const unsafe = files.filter(holdsUnsafeGlob);
   if (unsafe.length > 0) {
-    throw new Error(`These files hold a glob or list character and cannot be passed as a pattern: ${unsafe.join(', ')}`);
+    throw new Error(`These files hold a glob, list or extglob character (',', '*', '?', '{', '}', '!', '@(' and '+(') and cannot be passed as a pattern: ${unsafe.join(', ')}`);
   }
 
   let weights = null;
