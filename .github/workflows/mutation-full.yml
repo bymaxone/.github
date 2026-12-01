@@ -186,6 +186,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SCORE_PATHS: ${{ inputs.score-paths }}
+          NODE_VERSION_FILE: ${{ inputs.node-version-file }}
           # The CALLER's workflow file, derived rather than hardcoded. `github.workflow_ref`
           # reads `owner/repo/.github/workflows/<file>@refs/heads/<branch>`, and `gh run list
           # --workflow` matches the file in the caller's repository. Hardcoding a name here
@@ -242,6 +243,9 @@ jobs:
               *[*?[]*) score_paths+=("${path%/}/*") ;;
             esac
           done
+          # The Node version can move the score, so the file that names it counts whatever the
+          # caller's score-paths say; a literal pathspec, so no character in it is a glob.
+          [ -z "$NODE_VERSION_FILE" ] || score_paths+=(":(literal)${NODE_VERSION_FILE}")
           if git diff --quiet "$last" HEAD -- "${score_paths[@]}"; then
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "Nothing that can move the score changed since $last — skipping."
@@ -342,6 +346,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SCORE_PATHS: ${{ inputs.score-paths }}
+          NODE_VERSION_FILE: ${{ inputs.node-version-file }}
           # The CALLER's workflow file, derived rather than hardcoded. `github.workflow_ref`
           # reads `owner/repo/.github/workflows/<file>@refs/heads/<branch>`, and `gh run list
           # --workflow` matches the file in the caller's repository. Hardcoding a name here
@@ -398,6 +403,9 @@ jobs:
               *[*?[]*) score_paths+=("${path%/}/*") ;;
             esac
           done
+          # The Node version can move the score, so the file that names it counts whatever the
+          # caller's score-paths say; a literal pathspec, so no character in it is a glob.
+          [ -z "$NODE_VERSION_FILE" ] || score_paths+=(":(literal)${NODE_VERSION_FILE}")
           if git diff --quiet "$last" HEAD -- "${score_paths[@]}"; then
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "Nothing that can move the score changed since $last — skipping."

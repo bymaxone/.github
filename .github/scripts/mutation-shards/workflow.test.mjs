@@ -253,7 +253,7 @@ test('the decide step hands git each score path as one pathspec', () => {
     const decide = (paths) => {
       const out = join(dir, '.git/out');
       writeFileSync(out, '');
-      const log = execFileSync('bash', ['-c', script], { cwd: dir, encoding: 'utf8', env: { ...process.env, SCORE_PATHS: paths, last, GITHUB_OUTPUT: out } });
+      const log = execFileSync('bash', ['-c', script], { cwd: dir, encoding: 'utf8', env: { ...process.env, SCORE_PATHS: paths, NODE_VERSION_FILE: '', last, GITHUB_OUTPUT: out } });
       return { out: readFileSync(out, 'utf8').trim(), log };
     };
     assert.equal(decide('src/ test/').out, 'run=false');
@@ -268,6 +268,45 @@ test('the decide step hands git each score path as one pathspec', () => {
     // An exclusion is left as written, and a glob over an untouched directory still selects nothing.
     assert.equal(decide('pkg/ :!pkg/*/src/*').out, 'run=false');
     assert.equal(decide('tes?').out, 'run=false');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Scenario: a caller selects its Node version with node-version-file and the only change since the
+// last run is that file (a runtime upgrade). Rule: the file counts as a change whatever the caller's
+// score-paths say, in the single job and in the plan job, and it is a literal pathspec so a glob
+// character in its name is not a pattern.
+test('the decide step counts the Node version file as able to move the score', () => {
+  const copies = stepsNamed('Decide whether anything can have moved the score');
+  assert.equal(copies.length, 2);
+  for (const step of copies) assert.match(step, /NODE_VERSION_FILE: \$\{\{ inputs\.node-version-file \}\}/);
+  const lines = copies[0].split('\n').map((line) => line.slice(10));
+  const from = lines.findIndex((line) => line.startsWith('read -r -a score_paths'));
+  const script = `set -euo pipefail\n${lines.slice(from, lines.indexOf('fi', from) + 1).join('\n')}`;
+  const dir = mkdtempSync(join(tmpdir(), 'node-version-file-'));
+  try {
+    const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8' }).trim();
+    git('init', '-q');
+    for (const file of ['src/a.js', '.nvmrc', '[x].nvmrc', 'x.nvmrc']) {
+      mkdirSync(dirname(join(dir, file)), { recursive: true });
+      writeFileSync(join(dir, file), '24');
+    }
+    git('add', '-A');
+    git('commit', '-qm', 'base');
+    const last = git('rev-parse', 'HEAD');
+    writeFileSync(join(dir, '.nvmrc'), '26');
+    writeFileSync(join(dir, 'x.nvmrc'), '26');
+    git('commit', '-qam', 'upgrade node');
+    const decide = (versionFile) => {
+      const out = join(dir, '.git/out');
+      writeFileSync(out, '');
+      execFileSync('bash', ['-c', script], { cwd: dir, encoding: 'utf8', env: { ...process.env, SCORE_PATHS: 'src/', NODE_VERSION_FILE: versionFile, last, GITHUB_OUTPUT: out } });
+      return readFileSync(out, 'utf8').trim();
+    };
+    assert.equal(decide(''), 'run=false', 'without a file, a Node change alone is not counted');
+    assert.equal(decide('.nvmrc'), 'run=true');
+    assert.equal(decide('[x].nvmrc'), 'run=false', 'the name is literal, so [x] does not match x.nvmrc');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
