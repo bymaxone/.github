@@ -77,7 +77,9 @@ a file that is not scanned, is reported as stale. A read through an alias of the
 not seen; a local that shadows a guarded name is reported, the safe side for a report. It needs `typescript`; run it
 as `node scripts/check-guard-live-reads.mjs` and its test with `node --test scripts/check-guard-live-reads.test.mjs`.
 The exit status is 0 whatever it finds, and 2 when the scan cannot run, as when the configuration or the guard's
-list cannot be read.
+list cannot be read. Unlike check-guard-shape it does not skip the mutant side of Stryker's `stryMutAct_*()`
+conditionals, so a spec built on it must strip them first, or stay out of the Stryker run through
+`testPathIgnorePatterns`.
 
 ## check-guard-shape
 
@@ -95,7 +97,11 @@ reported as stale. The script reports and exits 0, or 2 when the scan cannot run
 the gate, failing while the report lists anything. It needs `typescript` and a jest that matches `src/**/*.spec.ts`.
 Run the test with `node --test scripts/check-guard-shape.test.mjs`. Add the spec to `testPathIgnorePatterns` in the
 Jest configuration Stryker runs, since it judges no mutant, and list it in `scripts/mutation-inventory.exempt.json`
-(see [Exempt entries](#exempt-entries)).
+(see [Exempt entries](#exempt-entries)). Do both in the same pull request that introduces the spec, and do the same
+for any spec that reads the text of `src/**/*.ts` and counts what it finds: Stryker's sandbox holds instrumented
+copies of the sources, so such a count is taken over the instrumented text and fails the dry run before a mutant is
+judged. This script reads such a copy as the original, because it skips the mutant side of each `stryMutAct_*()`
+conditional.
 
 ## check-double-assertions
 
