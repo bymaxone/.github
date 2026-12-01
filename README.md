@@ -379,6 +379,14 @@ out-of-memory restart of a worker as the target. With a checker configured, Stry
 | `inventory-node-options` | `""`                 | Node flags the unit suite needs, such as `--experimental-vm-modules` |
 | `node-version`    | `24`                       | the Node the run uses; pass the version the library's CI runs. A change to this value in the caller's workflow file is not a change the run can see, so use `node-version-file` to have a version change counted |
 | `node-version-file` | `""`                   | a file in the repository naming the version; when set it wins over `node-version`, the file, and the target it points to when it is a symlink, count as a change that can move the score whatever `score-paths` says (a link in the middle of a chain of links is not followed), and a path with a `..` component, one that resolves outside the workspace, or one that is not a regular file fails the run, which the schedule never skips past |
+| `working-directory` | `.`                      | the package to mutate, a directory inside the checkout; `full-command`, Stryker, the inventory and every path in `score-paths`, `stryker-config`, `inventory-exempt` and `inventory-jest-config` are read from it, and in `score-paths` `:/` names a path from the repository root. Dependencies are installed from the repository root, so the supported layout is a pnpm workspace with the root lockfile; a standalone package with a lockfile of its own is not supported. Relative, no `..`, no pattern characters, and it must resolve inside the checkout, or the run fails before it starts. The check uses `realpath -e`, so this input needs a Linux runner. With `shards` above 1, a `full-command` other than the default together with a non-default `working-directory` fails the run, since a sharded run does not run that command |
+| `incremental-file` | `reports/stryker-incremental.json` | where the cold run leaves Stryker's incremental file, relative to `working-directory`; it must be the `incrementalFile` of the caller's Stryker configuration. The cache and artifact paths are `<working-directory>/<incremental-file>`, and the cache key prefix is unchanged. A per-push restore of that cache from a working directory other than the root has not been verified: check that the restore path of that job names the same file |
+
+
+A file whose path holds `[` (a Next.js `app/[id]/page.js`) is run: the plan writes it into Stryker's
+`mutate` as `[[]`, because with Stryker 9.6.1 (measured) a plain `[id]` matches nothing and a backslash escape
+is refused; `(` and `)` match themselves and need nothing. A path with `,`, `*`, `?`, `{`, `}`, `!` or `(`
+after `@`, `+` fails the plan, since no encoding makes those literal.
 
 Dispatch it on the default branch: on any other ref every job would be skipped, so a `guard` job fails the run
 with a message instead. Use scoped Stryker on the changed files for a pre-merge check.
