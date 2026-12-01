@@ -1,9 +1,9 @@
 // Finds the report that weights the next split. Layer: CI tooling for mutation-full.yml.
 //
-//   node weights-run.mjs --workflow <file> --branch <name> --out <dir> [--limit 10]
+//   node weights-run.mjs --workflow <file> --branch <name> --out <dir> [--limit 10] [--artifact mutation-full]
 //
 // Looks at the newest completed runs of the workflow on the default branch, whatever their
-// conclusion, takes the newest that left a `mutation-full` artifact and downloads it into <dir>.
+// conclusion, takes the newest that left the report artifact (`mutation-full`, or `--artifact` for a call with a scope) and downloads it into <dir>.
 // A run that failed after the merge (the inventory, the break threshold) still left a complete
 // report, and its timings are as good as a green run's; a run that failed before it left none and
 // is skipped. Best effort and never fatal: with no report the plan falls back to file size, so this
@@ -38,10 +38,10 @@ function listRuns(repository, workflow, branch, limit) {
   return JSON.parse(out).map((r) => ({ id: r.databaseId, conclusion: r.conclusion || 'unknown' }));
 }
 
-function hasArtifact(repository, run) {
+function hasArtifact(repository, run, artifact) {
   const out = gh([
     'api', `repos/${repository}/actions/runs/${run.id}/artifacts`,
-    '--jq', `[.artifacts[] | select(.name == "${ARTIFACT}" and (.expired | not))] | length`,
+    '--jq', `[.artifacts[] | select(.name == "${artifact}" and (.expired | not))] | length`,
   ]);
   return Number(out.trim()) > 0;
 }
@@ -50,6 +50,7 @@ function hasArtifact(repository, run) {
 export function main(argv, env = process.env) {
   const args = parseArgs(argv);
   const limit = Number(args.limit ?? 10);
+  const artifact = args.artifact ?? ARTIFACT;
   const say = (line) => {
     console.log(line);
     if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, `${line}\n`);
@@ -59,13 +60,13 @@ export function main(argv, env = process.env) {
     const runs = listRuns(env.GITHUB_REPOSITORY, args.workflow, args.branch, limit);
     run = chooseRun(runs, (candidate) => {
       try {
-        return hasArtifact(env.GITHUB_REPOSITORY, candidate);
+        return hasArtifact(env.GITHUB_REPOSITORY, candidate, artifact);
       } catch {
         return false;
       }
     }, limit);
     if (run) {
-      gh(['run', 'download', String(run.id), '--repo', env.GITHUB_REPOSITORY, '--name', ARTIFACT, '--dir', args.out]);
+      gh(['run', 'download', String(run.id), '--repo', env.GITHUB_REPOSITORY, '--name', artifact, '--dir', args.out]);
       if (!existsSync(join(args.out, 'mutation.json'))) run = null;
     }
   } catch {

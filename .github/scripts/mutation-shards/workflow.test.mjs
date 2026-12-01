@@ -362,7 +362,7 @@ test('the full run saves its baseline under a key the per-push job never takes',
   assert.equal(saves.length, 2, 'the single job and the aggregate job each save');
   for (const step of saves) {
     const [, key] = step.match(/\n +key: (.+)/);
-    assert.equal(key, `${perPushKey}-full-\${{ github.run_id }}-\${{ github.run_attempt }}`);
+    assert.equal(key, `${perPushKey}-full\${{ steps.paths.outputs.suffix }}-\${{ github.run_id }}-\${{ github.run_attempt }}`);
     assert.ok(key.startsWith(restorePrefix), 'the per-push restore prefix matches it');
   }
 });
@@ -436,7 +436,7 @@ test('the check accepts a directory inside the checkout and says where the files
     const run = (dirInput, fileInput = 'reports/stryker-incremental.json') => {
       const out = join(root, 'out');
       writeFileSync(out, '');
-      const r = spawnSync('bash', ['-c', script], { encoding: 'utf8', env: { PATH: `${bin}:${process.env.PATH}`, GITHUB_WORKSPACE: workspace, GITHUB_OUTPUT: out, WORKING_DIRECTORY: dirInput, INCREMENTAL_FILE: fileInput } });
+      const r = spawnSync('bash', ['-c', script], { encoding: 'utf8', env: { PATH: `${bin}:${process.env.PATH}`, GITHUB_WORKSPACE: workspace, GITHUB_OUTPUT: out, SCOPE: '', WORKING_DIRECTORY: dirInput, INCREMENTAL_FILE: fileInput } });
       return { ...r, outputs: readFileSync(out, 'utf8').trim().split('\n').filter(Boolean) };
     };
     const ok = [
@@ -452,7 +452,7 @@ test('the check accepts a directory inside the checkout and says where the files
     for (const [dir, file, outputs] of ok) {
       const r = run(dir, file);
       assert.equal(r.status, 0, `${dir} ${file}: ${r.stdout}${r.stderr}`);
-      assert.deepEqual(r.outputs, outputs, `${dir} ${file}`);
+      assert.deepEqual(r.outputs, [...outputs, 'suffix='], `${dir} ${file}`);
     }
     const badDirectories = ['', '/etc', join(workspace, 'pkg'), '../outside', 'pkg/../pkg', '..', 'missing', 'pkg/file', 'link-out', 'pk*', 'a[b', 'pkg!', 'p{k}g', 'pkg/@(x)', 'pkg/+(x)'];
     for (const dir of badDirectories) {

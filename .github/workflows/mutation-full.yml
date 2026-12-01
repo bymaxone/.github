@@ -133,6 +133,18 @@ on:
           resolves inside the checkout. `.` is the repository root.
         type: string
         default: .
+      scope:
+        description: >-
+          Names this call among several in one workflow run, as a suffix on every artifact it
+          uploads and on the cache key it saves: `mutation-full-<scope>`, `mutation-plan-<scope>`,
+          `mutation-shard-<n>-<scope>` and `mutation-shard-<n>-retry-<scope>`. Two calls in one run
+          need two scopes, because a run cannot hold two artifacts of one name. Empty keeps the
+          names and the key as they are. Lowercase letters, digits and `-` only, at most 40
+          characters, and not `retry` or starting with `retry-`, which would read as another call's
+          retry upload. The weights of the split come from the newest earlier run that left the
+          same scope's report, so give a call the same scope every run.
+        type: string
+        default: ''
       incremental-file:
         description: >-
           Where the cold run leaves Stryker's incremental file, relative to `working-directory`.
@@ -213,12 +225,16 @@ jobs:
         env:
           WORKING_DIRECTORY: ${{ inputs.working-directory }}
           INCREMENTAL_FILE: ${{ inputs.incremental-file }}
+          SCOPE: ${{ inputs.scope }}
         # Both are caller input and both end up in a cache path, an artifact path and a command's
         # working directory, so neither may reach outside the checkout or be read as a pattern.
         run: |
           set -euo pipefail
           clean() { printf '%s' "$1" | tr -d '\000-\037\177' | cut -c1-200; }
           fail() { echo "::error title=mutation-full::$1"; exit 1; }
+          case "$WORKING_DIRECTORY$INCREMENTAL_FILE" in
+            *[[:cntrl:]]*) fail "working-directory or incremental-file holds a control character." ;;
+          esac
           case "$WORKING_DIRECTORY" in
             '') fail "working-directory is empty; use . for the repository root." ;;
             /*) fail "working-directory '$(clean "$WORKING_DIRECTORY")' is absolute; it is a path inside the checkout." ;;
@@ -248,8 +264,19 @@ jobs:
           case "/$file/" in
             */../* | *//* | */./*) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' has an empty, '.' or '..' component." ;;
           esac
+          # The suffix of every artifact name and of the cache key; empty for an unscoped call.
+          suffix=
+          if [ -n "$SCOPE" ]; then
+            case "$SCOPE" in
+              *[!a-z0-9-]*) fail "scope '$(clean "$SCOPE")' holds a character other than a lowercase letter, a digit or '-'." ;;
+              retry | retry-*) fail "scope '$(clean "$SCOPE")' reads as the retry upload of another call's shard; pick another." ;;
+            esac
+            [ "${#SCOPE}" -le 40 ] || fail "scope '$(clean "$SCOPE")' is longer than 40 characters."
+            suffix="-$SCOPE"
+          fi
           echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
           echo "incremental=$prefix$file" >> "$GITHUB_OUTPUT"
+          echo "suffix=$suffix" >> "$GITHUB_OUTPUT"
 
       - name: Decide whether anything can have moved the score
         id: changed
@@ -391,7 +418,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.paths.outputs.incremental }}
-          key: stryker-incremental-${{ github.sha }}-full-${{ github.run_id }}-${{ github.run_attempt }}
+          key: stryker-incremental-${{ github.sha }}-full${{ steps.paths.outputs.suffix }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Upload the mutation report
         # `always()` so a failed run still uploads its partial report, but only when the suite
@@ -399,7 +426,7 @@ jobs:
         if: always() && steps.changed.outputs.run == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: mutation-full
+          name: mutation-full${{ steps.paths.outputs.suffix }}
           path: ${{ steps.paths.outputs.prefix }}reports/mutation/
 
   # --- Sharded path (`shards` > 1) -------------------------------------------------------------
@@ -467,12 +494,16 @@ jobs:
         env:
           WORKING_DIRECTORY: ${{ inputs.working-directory }}
           INCREMENTAL_FILE: ${{ inputs.incremental-file }}
+          SCOPE: ${{ inputs.scope }}
         # Both are caller input and both end up in a cache path, an artifact path and a command's
         # working directory, so neither may reach outside the checkout or be read as a pattern.
         run: |
           set -euo pipefail
           clean() { printf '%s' "$1" | tr -d '\000-\037\177' | cut -c1-200; }
           fail() { echo "::error title=mutation-full::$1"; exit 1; }
+          case "$WORKING_DIRECTORY$INCREMENTAL_FILE" in
+            *[[:cntrl:]]*) fail "working-directory or incremental-file holds a control character." ;;
+          esac
           case "$WORKING_DIRECTORY" in
             '') fail "working-directory is empty; use . for the repository root." ;;
             /*) fail "working-directory '$(clean "$WORKING_DIRECTORY")' is absolute; it is a path inside the checkout." ;;
@@ -502,8 +533,19 @@ jobs:
           case "/$file/" in
             */../* | *//* | */./*) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' has an empty, '.' or '..' component." ;;
           esac
+          # The suffix of every artifact name and of the cache key; empty for an unscoped call.
+          suffix=
+          if [ -n "$SCOPE" ]; then
+            case "$SCOPE" in
+              *[!a-z0-9-]*) fail "scope '$(clean "$SCOPE")' holds a character other than a lowercase letter, a digit or '-'." ;;
+              retry | retry-*) fail "scope '$(clean "$SCOPE")' reads as the retry upload of another call's shard; pick another." ;;
+            esac
+            [ "${#SCOPE}" -le 40 ] || fail "scope '$(clean "$SCOPE")' is longer than 40 characters."
+            suffix="-$SCOPE"
+          fi
           echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
           echo "incremental=$prefix$file" >> "$GITHUB_OUTPUT"
+          echo "suffix=$suffix" >> "$GITHUB_OUTPUT"
 
       - name: Decide whether anything can have moved the score
         id: changed
@@ -667,6 +709,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           WORKFLOW_REF: ${{ github.workflow_ref }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          SCOPE_SUFFIX: ${{ steps.paths.outputs.suffix }}
         # Best effort and never fatal: with no report the plan falls back to file size. The report is
         # the newest one a COMPLETED run left, whatever that run's conclusion: a run that failed after
         # the merge (the inventory, the break threshold) left a complete one, and a "last successful
@@ -676,7 +719,8 @@ jobs:
           workflow_file="${WORKFLOW_REF%@*}"
           workflow_file="${workflow_file##*/}"
           node "$MUTATION_TOOLS/weights-run.mjs" --workflow "$workflow_file" \
-            --branch "$DEFAULT_BRANCH" --out "$RUNNER_TEMP/mutation-weights"
+            --branch "$DEFAULT_BRANCH" --out "$RUNNER_TEMP/mutation-weights" \
+            --artifact "mutation-full$SCOPE_SUFFIX"
 
       - name: Split the files into shards
         id: plan
@@ -699,7 +743,7 @@ jobs:
         if: steps.changed.outputs.run == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: mutation-plan
+          name: mutation-plan${{ steps.paths.outputs.suffix }}
           path: ${{ runner.temp }}/mutation-plan/plan.json
           if-no-files-found: error
 
@@ -731,12 +775,16 @@ jobs:
         env:
           WORKING_DIRECTORY: ${{ inputs.working-directory }}
           INCREMENTAL_FILE: ${{ inputs.incremental-file }}
+          SCOPE: ${{ inputs.scope }}
         # Both are caller input and both end up in a cache path, an artifact path and a command's
         # working directory, so neither may reach outside the checkout or be read as a pattern.
         run: |
           set -euo pipefail
           clean() { printf '%s' "$1" | tr -d '\000-\037\177' | cut -c1-200; }
           fail() { echo "::error title=mutation-full::$1"; exit 1; }
+          case "$WORKING_DIRECTORY$INCREMENTAL_FILE" in
+            *[[:cntrl:]]*) fail "working-directory or incremental-file holds a control character." ;;
+          esac
           case "$WORKING_DIRECTORY" in
             '') fail "working-directory is empty; use . for the repository root." ;;
             /*) fail "working-directory '$(clean "$WORKING_DIRECTORY")' is absolute; it is a path inside the checkout." ;;
@@ -766,8 +814,19 @@ jobs:
           case "/$file/" in
             */../* | *//* | */./*) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' has an empty, '.' or '..' component." ;;
           esac
+          # The suffix of every artifact name and of the cache key; empty for an unscoped call.
+          suffix=
+          if [ -n "$SCOPE" ]; then
+            case "$SCOPE" in
+              *[!a-z0-9-]*) fail "scope '$(clean "$SCOPE")' holds a character other than a lowercase letter, a digit or '-'." ;;
+              retry | retry-*) fail "scope '$(clean "$SCOPE")' reads as the retry upload of another call's shard; pick another." ;;
+            esac
+            [ "${#SCOPE}" -le 40 ] || fail "scope '$(clean "$SCOPE")' is longer than 40 characters."
+            suffix="-$SCOPE"
+          fi
           echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
           echo "incremental=$prefix$file" >> "$GITHUB_OUTPUT"
+          echo "suffix=$suffix" >> "$GITHUB_OUTPUT"
 
       - name: Require this workflow's own commit
         # `job.workflow_*` names the reusable workflow's repository and commit. If it were ever
@@ -821,7 +880,7 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: mutation-plan
+          name: mutation-plan${{ steps.paths.outputs.suffix }}
           path: ${{ runner.temp }}/mutation-plan
 
       - name: Run this shard cold
@@ -903,7 +962,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: mutation-shard-${{ matrix.shard }}
+          name: mutation-shard-${{ matrix.shard }}${{ steps.paths.outputs.suffix }}
           path: |
             ${{ steps.paths.outputs.prefix }}reports/stryker-shard-${{ matrix.shard }}.json
             ${{ steps.paths.outputs.prefix }}reports/shard-${{ matrix.shard }}.meta
@@ -920,7 +979,7 @@ jobs:
         if: always() && steps.upload.outcome == 'failure'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: mutation-shard-${{ matrix.shard }}-retry
+          name: mutation-shard-${{ matrix.shard }}-retry${{ steps.paths.outputs.suffix }}
           path: |
             ${{ steps.paths.outputs.prefix }}reports/stryker-shard-${{ matrix.shard }}.json
             ${{ steps.paths.outputs.prefix }}reports/shard-${{ matrix.shard }}.meta
@@ -952,12 +1011,16 @@ jobs:
         env:
           WORKING_DIRECTORY: ${{ inputs.working-directory }}
           INCREMENTAL_FILE: ${{ inputs.incremental-file }}
+          SCOPE: ${{ inputs.scope }}
         # Both are caller input and both end up in a cache path, an artifact path and a command's
         # working directory, so neither may reach outside the checkout or be read as a pattern.
         run: |
           set -euo pipefail
           clean() { printf '%s' "$1" | tr -d '\000-\037\177' | cut -c1-200; }
           fail() { echo "::error title=mutation-full::$1"; exit 1; }
+          case "$WORKING_DIRECTORY$INCREMENTAL_FILE" in
+            *[[:cntrl:]]*) fail "working-directory or incremental-file holds a control character." ;;
+          esac
           case "$WORKING_DIRECTORY" in
             '') fail "working-directory is empty; use . for the repository root." ;;
             /*) fail "working-directory '$(clean "$WORKING_DIRECTORY")' is absolute; it is a path inside the checkout." ;;
@@ -987,8 +1050,19 @@ jobs:
           case "/$file/" in
             */../* | *//* | */./*) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' has an empty, '.' or '..' component." ;;
           esac
+          # The suffix of every artifact name and of the cache key; empty for an unscoped call.
+          suffix=
+          if [ -n "$SCOPE" ]; then
+            case "$SCOPE" in
+              *[!a-z0-9-]*) fail "scope '$(clean "$SCOPE")' holds a character other than a lowercase letter, a digit or '-'." ;;
+              retry | retry-*) fail "scope '$(clean "$SCOPE")' reads as the retry upload of another call's shard; pick another." ;;
+            esac
+            [ "${#SCOPE}" -le 40 ] || fail "scope '$(clean "$SCOPE")' is longer than 40 characters."
+            suffix="-$SCOPE"
+          fi
           echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
           echo "incremental=$prefix$file" >> "$GITHUB_OUTPUT"
+          echo "suffix=$suffix" >> "$GITHUB_OUTPUT"
 
       - name: Require this workflow's own commit
         # `job.workflow_*` names the reusable workflow's repository and commit. If it were ever
@@ -1042,12 +1116,12 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: mutation-plan
+          name: mutation-plan${{ steps.paths.outputs.suffix }}
           path: ${{ runner.temp }}/mutation-plan
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: mutation-shard-*
+          pattern: mutation-shard-*${{ steps.paths.outputs.suffix }}
           path: ${{ runner.temp }}/mutation-shards
 
       - name: Merge the shard reports
@@ -1059,13 +1133,16 @@ jobs:
         env:
           STRYKER_CONFIG: ${{ inputs.stryker-config }}
           INCREMENTAL_FILE: ${{ inputs.incremental-file }}
+          SCOPE_SUFFIX: ${{ steps.paths.outputs.suffix }}
         run: |
           set -euo pipefail
           tools="$MUTATION_TOOLS"
           # Captured first: a failure inside a process substitution would not stop the script.
-          listed=$(node "$tools/collect.mjs" --plan "$RUNNER_TEMP/mutation-plan/plan.json" --dir "$RUNNER_TEMP/mutation-shards")
+          listed=$(node "$tools/collect.mjs" --plan "$RUNNER_TEMP/mutation-plan/plan.json" --dir "$RUNNER_TEMP/mutation-shards" --suffix "$SCOPE_SUFFIX")
           mapfile -t files <<< "$listed"
           mkdir -p reports/mutation
+          # The merge writes the file where the caller keeps it, which may be another directory.
+          mkdir -p -- "$(dirname -- "$INCREMENTAL_FILE")"
           node "$tools/merge.mjs" --plan "$RUNNER_TEMP/mutation-plan/plan.json" --config "$STRYKER_CONFIG" \
             --out "$INCREMENTAL_FILE" --shards "${files[@]}"
           # The same file under the name the next run's plan reads its weights from.
@@ -1121,11 +1198,11 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.paths.outputs.incremental }}
-          key: stryker-incremental-${{ github.sha }}-full-${{ github.run_id }}-${{ github.run_attempt }}
+          key: stryker-incremental-${{ github.sha }}-full${{ steps.paths.outputs.suffix }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Upload the merged mutation report
         if: always() && steps.merge.conclusion == 'success'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: mutation-full
+          name: mutation-full${{ steps.paths.outputs.suffix }}
           path: ${{ steps.paths.outputs.prefix }}reports/mutation/
