@@ -427,6 +427,7 @@ test('the check accepts a directory inside the checkout and says where the files
     const bin = realpathDir(root);
     const workspace = join(root, 'ws');
     mkdirSync(join(workspace, 'pkg', 'sub'), { recursive: true });
+    for (const d of ['@(x)', '+(x)', '(g)']) mkdirSync(join(workspace, 'pkg', d));
     mkdirSync(join(root, 'outside'));
     writeFileSync(join(workspace, 'pkg', 'file'), '');
     symlinkSync(join(workspace, 'pkg'), join(workspace, 'link-in'));
@@ -443,6 +444,8 @@ test('the check accepts a directory inside the checkout and says where the files
       ['pkg', './reports/x.json', ['prefix=pkg/', 'incremental=pkg/reports/x.json']],
       ['./pkg/', '././reports/x.json', ['prefix=pkg/', 'incremental=pkg/reports/x.json']],
       ['pkg/sub', 'x.json', ['prefix=pkg/sub/', 'incremental=pkg/sub/x.json']],
+      // A parenthesis alone is literal in a cache or artifact glob; only an opener with a sign is not.
+      ['pkg/(g)', 'x.json', ['prefix=pkg/(g)/', 'incremental=pkg/(g)/x.json']],
       // A symlink that stays inside is followed, so the cache and artifact paths name the real place.
       ['link-in', 'x.json', ['prefix=pkg/', 'incremental=pkg/x.json']],
     ];
@@ -451,14 +454,14 @@ test('the check accepts a directory inside the checkout and says where the files
       assert.equal(r.status, 0, `${dir} ${file}: ${r.stdout}${r.stderr}`);
       assert.deepEqual(r.outputs, outputs, `${dir} ${file}`);
     }
-    const badDirectories = ['', '/etc', join(workspace, 'pkg'), '../outside', 'pkg/../pkg', '..', 'missing', 'pkg/file', 'link-out', 'pk*', 'a[b', 'pkg!', 'p{k}g'];
+    const badDirectories = ['', '/etc', join(workspace, 'pkg'), '../outside', 'pkg/../pkg', '..', 'missing', 'pkg/file', 'link-out', 'pk*', 'a[b', 'pkg!', 'p{k}g', 'pkg/@(x)', 'pkg/+(x)'];
     for (const dir of badDirectories) {
       const r = run(dir);
       assert.equal(r.status, 1, `working-directory ${JSON.stringify(dir)}: ${r.stdout}`);
       assert.match(r.stdout, /^::error title=mutation-full::working-directory /, dir);
       assert.deepEqual(r.outputs, [], 'nothing is exported for a directory that is refused');
     }
-    const badFiles = ['', 'reports/', '/tmp/x.json', '../x.json', 'a/../b.json', 'a//b.json', 'a/./b.json', 'a*.json', 'x{y}.json', 'x?.json'];
+    const badFiles = ['', 'reports/', '/tmp/x.json', '../x.json', 'a/../b.json', 'a//b.json', 'a/./b.json', 'a*.json', 'x{y}.json', 'x?.json', 'a@(b).json', 'a+(b).json'];
     for (const file of badFiles) {
       const r = run('pkg', file);
       assert.equal(r.status, 1, `incremental-file ${JSON.stringify(file)}: ${r.stdout}`);
@@ -625,4 +628,21 @@ test('the default score-paths decides the same from the root with and without th
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+// The self-test is also run on a pull request, to exercise the inputs by local path. The reusable
+// workflow refuses any ref but the default branch, so a job that calls it, or that needs one that
+// does, would turn the whole run red on every pull request.
+test('the self-test jobs that need the default branch do not run on a pull request', () => {
+  const selftest = readFileSync(new URL('../../workflows/mutation-full-selftest.yml', import.meta.url), 'utf8');
+  const jobs = selftest.slice(selftest.indexOf('\njobs:\n'));
+  const jobText = (id) => {
+    const rest = jobs.slice(jobs.indexOf(`\n  ${id}:\n`) + 1);
+    const next = rest.slice(1).search(/\n {2}[a-z][\w-]*:\n/);
+    return next === -1 ? rest : rest.slice(0, next + 1);
+  };
+  for (const id of ['control', 'sharded', 'compare']) {
+    assert.match(jobText(id), /\n {4}if: github\.event_name != 'pull_request'/, `${id} is skipped on a pull request`);
+  }
+  assert.ok(!/\n {4}if: /.test(jobText('special-paths')), 'the job that runs on a pull request has no condition');
 });

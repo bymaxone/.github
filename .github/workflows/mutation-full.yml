@@ -136,9 +136,10 @@ on:
       incremental-file:
         description: >-
           Where the cold run leaves Stryker's incremental file, relative to `working-directory`.
-          It is the file the run saves to the cache for the week's pushes and the one the
-          inventory compares with, so it must be the `incrementalFile` of the caller's Stryker
-          configuration.
+          It is the file the run saves to the cache and the one the inventory compares with, so it
+          must be the `incrementalFile` of the caller's Stryker configuration. The per-push jobs
+          restore only the default path, so a caller that changes it or the working directory
+          does not get the saved baseline back on its pushes.
         type: string
         default: reports/stryker-incremental.json
 
@@ -221,7 +222,7 @@ jobs:
           case "$WORKING_DIRECTORY" in
             '') fail "working-directory is empty; use . for the repository root." ;;
             /*) fail "working-directory '$(clean "$WORKING_DIRECTORY")' is absolute; it is a path inside the checkout." ;;
-            *[]*?[{}!]*) fail "working-directory '$(clean "$WORKING_DIRECTORY")' holds a character that is a pattern in a cache or artifact path." ;;
+            *[]*?[{}!]*|*@\(*|*+\(*) fail "working-directory '$(clean "$WORKING_DIRECTORY")' holds a character that is a pattern in a cache or artifact path." ;;
           esac
           case "/$WORKING_DIRECTORY/" in
             */../*) fail "working-directory '$(clean "$WORKING_DIRECTORY")' has a '..' component." ;;
@@ -242,7 +243,7 @@ jobs:
           case "$file" in
             '' | */) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' does not name a file." ;;
             /*) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' is absolute; it is a path inside the working directory." ;;
-            *[]*?[{}!]*) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' holds a character that is a pattern in a cache or artifact path." ;;
+            *[]*?[{}!]*|*@\(*|*+\(*) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' holds a character that is a pattern in a cache or artifact path." ;;
           esac
           case "/$file/" in
             */../* | *//* | */./*) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' has an empty, '.' or '..' component." ;;
@@ -475,7 +476,7 @@ jobs:
           case "$WORKING_DIRECTORY" in
             '') fail "working-directory is empty; use . for the repository root." ;;
             /*) fail "working-directory '$(clean "$WORKING_DIRECTORY")' is absolute; it is a path inside the checkout." ;;
-            *[]*?[{}!]*) fail "working-directory '$(clean "$WORKING_DIRECTORY")' holds a character that is a pattern in a cache or artifact path." ;;
+            *[]*?[{}!]*|*@\(*|*+\(*) fail "working-directory '$(clean "$WORKING_DIRECTORY")' holds a character that is a pattern in a cache or artifact path." ;;
           esac
           case "/$WORKING_DIRECTORY/" in
             */../*) fail "working-directory '$(clean "$WORKING_DIRECTORY")' has a '..' component." ;;
@@ -496,7 +497,7 @@ jobs:
           case "$file" in
             '' | */) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' does not name a file." ;;
             /*) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' is absolute; it is a path inside the working directory." ;;
-            *[]*?[{}!]*) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' holds a character that is a pattern in a cache or artifact path." ;;
+            *[]*?[{}!]*|*@\(*|*+\(*) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' holds a character that is a pattern in a cache or artifact path." ;;
           esac
           case "/$file/" in
             */../* | *//* | */./*) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' has an empty, '.' or '..' component." ;;
@@ -739,7 +740,7 @@ jobs:
           case "$WORKING_DIRECTORY" in
             '') fail "working-directory is empty; use . for the repository root." ;;
             /*) fail "working-directory '$(clean "$WORKING_DIRECTORY")' is absolute; it is a path inside the checkout." ;;
-            *[]*?[{}!]*) fail "working-directory '$(clean "$WORKING_DIRECTORY")' holds a character that is a pattern in a cache or artifact path." ;;
+            *[]*?[{}!]*|*@\(*|*+\(*) fail "working-directory '$(clean "$WORKING_DIRECTORY")' holds a character that is a pattern in a cache or artifact path." ;;
           esac
           case "/$WORKING_DIRECTORY/" in
             */../*) fail "working-directory '$(clean "$WORKING_DIRECTORY")' has a '..' component." ;;
@@ -760,7 +761,7 @@ jobs:
           case "$file" in
             '' | */) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' does not name a file." ;;
             /*) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' is absolute; it is a path inside the working directory." ;;
-            *[]*?[{}!]*) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' holds a character that is a pattern in a cache or artifact path." ;;
+            *[]*?[{}!]*|*@\(*|*+\(*) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' holds a character that is a pattern in a cache or artifact path." ;;
           esac
           case "/$file/" in
             */../* | *//* | */./*) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' has an empty, '.' or '..' component." ;;
@@ -960,7 +961,7 @@ jobs:
           case "$WORKING_DIRECTORY" in
             '') fail "working-directory is empty; use . for the repository root." ;;
             /*) fail "working-directory '$(clean "$WORKING_DIRECTORY")' is absolute; it is a path inside the checkout." ;;
-            *[]*?[{}!]*) fail "working-directory '$(clean "$WORKING_DIRECTORY")' holds a character that is a pattern in a cache or artifact path." ;;
+            *[]*?[{}!]*|*@\(*|*+\(*) fail "working-directory '$(clean "$WORKING_DIRECTORY")' holds a character that is a pattern in a cache or artifact path." ;;
           esac
           case "/$WORKING_DIRECTORY/" in
             */../*) fail "working-directory '$(clean "$WORKING_DIRECTORY")' has a '..' component." ;;
@@ -981,7 +982,7 @@ jobs:
           case "$file" in
             '' | */) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' does not name a file." ;;
             /*) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' is absolute; it is a path inside the working directory." ;;
-            *[]*?[{}!]*) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' holds a character that is a pattern in a cache or artifact path." ;;
+            *[]*?[{}!]*|*@\(*|*+\(*) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' holds a character that is a pattern in a cache or artifact path." ;;
           esac
           case "/$file/" in
             */../* | *//* | */./*) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' has an empty, '.' or '..' component." ;;

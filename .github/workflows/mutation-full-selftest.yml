@@ -61,8 +61,11 @@ env:
   GH_TELEMETRY: 'false'
 
 jobs:
+  # control, sharded and compare run on the default branch only: the reusable workflow refuses any
+  # other ref, so on a pull request only special-paths runs.
   control:
     name: Single cold run (control)
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -91,6 +94,7 @@ jobs:
 
   sharded:
     name: Sharded cold run
+    if: github.event_name != 'pull_request'
     permissions:
       contents: read
       # The plan job lists the last successful run to weight the split.
@@ -111,6 +115,7 @@ jobs:
 
   compare:
     name: Sharded run equals the single run
+    if: github.event_name != 'pull_request'
     needs: [control, sharded]
     runs-on: ubuntu-latest
     timeout-minutes: 15
