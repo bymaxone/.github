@@ -107,6 +107,20 @@ on:
           Empty takes `thresholds.break` from the Stryker configuration.
         type: string
         default: ''
+      node-version:
+        description: >-
+          Node.js version every job of the run installs. Not used when `node-version-file` is set.
+        type: string
+        default: '24'
+      node-version-file:
+        description: >-
+          File, relative to the repository root, that names the Node.js version (`.nvmrc`,
+          `.node-version`, `.tool-versions` or `package.json`), so the run uses the version the
+          library declares. When set it decides the version and `node-version` is not used. It must
+          resolve inside the checkout, following symlinks, or the job fails. Empty to use
+          `node-version`.
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -239,6 +253,9 @@ jobs:
 
       - uses: bymaxone/.github/.github/actions/setup-node-pnpm@v1
         if: steps.changed.outputs.run == 'true'
+        with:
+          node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
 
       - name: Run the full mutation suite
         if: steps.changed.outputs.run == 'true'
@@ -440,6 +457,9 @@ jobs:
 
       - uses: bymaxone/.github/.github/actions/setup-node-pnpm@v1
         if: steps.changed.outputs.run == 'true'
+        with:
+          node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
 
       - name: Fetch the last run's report, to weight the split
         if: steps.changed.outputs.run == 'true'
@@ -547,6 +567,9 @@ jobs:
           echo "MUTATION_TOOLS=$tooling/.github/scripts/mutation-shards" >> "$GITHUB_ENV"
 
       - uses: bymaxone/.github/.github/actions/setup-node-pnpm@v1
+        with:
+          node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -717,6 +740,9 @@ jobs:
           echo "MUTATION_TOOLS=$tooling/.github/scripts/mutation-shards" >> "$GITHUB_ENV"
 
       - uses: bymaxone/.github/.github/actions/setup-node-pnpm@v1
+        with:
+          node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

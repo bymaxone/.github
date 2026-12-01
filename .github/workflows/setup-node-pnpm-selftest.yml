@@ -1,0 +1,82 @@
+# Proves, on a real runner, the `node-version-file` input of the setup-node-pnpm action, by local
+# path, so the commit under test is what runs: the version named in the file is the Node the job
+# gets, and a file that leaves the workspace, through `..` or a symlink, fails the action before
+# setup-node reads it. The fixtures are written at run time.
+name: setup-node-pnpm-selftest
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/actions/setup-node-pnpm/**
+      - .github/workflows/setup-node-pnpm-selftest.yml
+
+permissions:
+  contents: read
+
+# gh 2.91.0 and later sends sampled telemetry to cafe.github.com; this is its documented opt-out.
+env:
+  GH_TELEMETRY: 'false'
+
+jobs:
+  version-file:
+    name: Node version from a file
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # 22, not the action's default of 24, so the assertion below can tell the file was used.
+      - name: Write the fixtures
+        run: |
+          set -euo pipefail
+          mkdir -p .selftest
+          echo 22 > .selftest/.nvmrc
+          echo 22 > "$RUNNER_TEMP/outside.nvmrc"
+          ln -s "$RUNNER_TEMP/outside.nvmrc" .selftest/escape
+
+      - name: Set up from the file
+        uses: ./.github/actions/setup-node-pnpm
+        with:
+          node-version-file: .selftest/.nvmrc
+          install: 'false'
+
+      - name: The file decided the version
+        run: |
+          set -euo pipefail
+          version=$(node --version)
+          echo "node $version"
+          case "$version" in
+            v22.*) ;;
+            *) echo "::error::expected Node 22 from .selftest/.nvmrc, got $version"; exit 1 ;;
+          esac
+
+      - name: A path through '..' is refused
+        id: dotdot
+        continue-on-error: true
+        uses: ./.github/actions/setup-node-pnpm
+        with:
+          node-version-file: .selftest/../.selftest/.nvmrc
+          install: 'false'
+
+      - name: A symlink out of the workspace is refused
+        id: symlink
+        continue-on-error: true
+        uses: ./.github/actions/setup-node-pnpm
+        with:
+          node-version-file: .selftest/escape
+          install: 'false'
+
+      - name: Both were refused
+        env:
+          DOTDOT: ${{ steps.dotdot.outcome }}
+          SYMLINK: ${{ steps.symlink.outcome }}
+        run: |
+          set -euo pipefail
+          echo "'..': $DOTDOT, symlink: $SYMLINK"
+          test "$DOTDOT" = failure
+          test "$SYMLINK" = failure

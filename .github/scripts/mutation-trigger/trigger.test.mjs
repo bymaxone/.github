@@ -278,8 +278,9 @@ test('a run of a ref other than the default branch stays a cold run here', () =>
   assert.equal(env.DEFAULT_REF, 'refs/heads/${{ github.event.repository.default_branch }}');
 });
 
-// mutation-full takes none of the setup inputs: it measures under the setup action's own defaults, so a
-// caller that sets up anything else is measured here.
+// The per-PR job cannot know which Node version the library's mutation-full caller passes, and
+// mutation-full takes no library or post-install setup at all, so a caller that sets up anything
+// other than the defaults is measured here.
 test('a caller with a setup of its own stays a cold run here', () => {
   assert.deepEqual(baselineStep([configChange], { dispatch: 'true', ownSetup: 'true' }), { baseline: 'dropped', output: 'dispatch=false' });
   assert.deepEqual(baselineStep([configChange], { dispatch: 'true', ownSetup: '' }), { baseline: 'dropped', output: 'dispatch=false' });
@@ -293,7 +294,16 @@ test('a caller with a setup of its own stays a cold run here', () => {
     .flatMap((job) => job.steps ?? [])
     .filter((s) => String(s.uses ?? '').includes('/setup-node-pnpm@'));
   assert.ok(setups.length > 0);
-  assert.deepEqual(setups.filter((s) => s.with !== undefined), [], 'mutation-full sets up with the defaults');
+  for (const setup of setups) {
+    assert.deepEqual(
+      setup.with,
+      { 'node-version': '${{ inputs.node-version }}', 'node-version-file': '${{ inputs.node-version-file }}' },
+      'mutation-full passes only the Node version through',
+    );
+  }
+  const inputs = call(load('mutation-full.yml')).inputs;
+  assert.equal(inputs['node-version'].default, node, 'mutation-full defaults to the setup action default');
+  assert.equal(inputs['node-version-file'].default, '');
 });
 
 test('a library that opted in dispatches the full run instead of a cold run here', () => {
