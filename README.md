@@ -223,7 +223,9 @@ the caller starts the full run through
 [`mutation-dispatch.yml`](.github/workflows/mutation-dispatch.yml), whose header shows that job. The
 full run is at the head of the default branch, checks the inventory itself and saves the baseline the
 next push restores. The run stays cold here on any other ref, and for a caller that passes
-`library-repo`, `post-install` or another `node-version`, since the full run takes none of those.
+`library-repo`, `post-install` or another `node-version`: the full run takes no library or
+post-install setup, and the per-push job cannot know which Node version the library's full-run
+caller passes.
 
 Known limit: the dispatch job is green once the full run is started, not once it passes. A full run
 that fails shows only in that run, which the dispatch job names; nothing in the pushing commit's checks
@@ -375,6 +377,8 @@ out-of-memory restart of a worker as the target. With a checker configured, Stry
 | `inventory-exempt` | `scripts/mutation-inventory.exempt.json` | spec files the run may leave out, as `[{ "file", "reason" }]` |
 | `inventory-jest-config` | `jest.config.ts`      | the unit Jest config whose tests the mutation run must have run |
 | `inventory-node-options` | `""`                 | Node flags the unit suite needs, such as `--experimental-vm-modules` |
+| `node-version`    | `24`                       | the Node the run uses; pass the version the library's CI runs. A change to this value in the caller's workflow file is not a change the run can see, so use `node-version-file` to have a version change counted |
+| `node-version-file` | `""`                   | a file in the repository naming the version; when set it wins over `node-version`, the file, and the target it points to when it is a symlink, count as a change that can move the score whatever `score-paths` says (a link in the middle of a chain of links is not followed), and a path with a `..` component, one that resolves outside the workspace, or one that is not a regular file fails the run, which the schedule never skips past |
 
 Dispatch it on the default branch: on any other ref every job would be skipped, so a `guard` job fails the run
 with a message instead. Use scoped Stryker on the changed files for a pre-merge check.
@@ -395,6 +399,12 @@ report, and uploads a second time under `mutation-shard-N-retry` if the first up
 aggregate takes exactly one of the two per shard and names any that is missing. Known limit: a
 file is never split, so a file that costs more than a share of the run (a quarter, with four
 shards) sets the wall time of the slowest shard whatever else is done.
+
+The `node-version-file` input belongs to the setup action the run uses,
+[`setup-node-pnpm`](.github/actions/setup-node-pnpm), which
+[`setup-node-pnpm-selftest.yml`](.github/workflows/setup-node-pnpm-selftest.yml) runs by local
+path on every pull request that changes it: the version in the file is the Node the job gets, and a
+path through `..` or a symlink out of the workspace fails the action.
 
 This repository carries a small root package (`package.json`, `fixture/`, `stryker.config.json`)
 that exists only to be mutated by [`mutation-full-selftest.yml`](.github/workflows/mutation-full-selftest.yml),

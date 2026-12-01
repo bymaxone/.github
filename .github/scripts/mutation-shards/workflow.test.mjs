@@ -7,8 +7,8 @@
 // so the two texts must be identical. When they are, this passes; when someone edits one, this is
 // the red check that says to edit the other.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -233,7 +233,7 @@ test('the decide step hands git each score path as one pathspec', () => {
   const lines = step.split('\n').map((line) => line.slice(10));
   const from = lines.findIndex((line) => line.startsWith('read -r -a score_paths'));
   assert.ok(from > 0, 'the split line was found');
-  const script = `set -euo pipefail\n${lines.slice(from, lines.indexOf('fi', from) + 1).join('\n')}`;
+  const script = `set -euo pipefail\n${lines.slice(from, lines.lastIndexOf('fi') + 1).join('\n')}`;
   const dir = mkdtempSync(join(tmpdir(), 'score-paths-'));
   try {
     const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8' }).trim();
@@ -253,7 +253,7 @@ test('the decide step hands git each score path as one pathspec', () => {
     const decide = (paths) => {
       const out = join(dir, '.git/out');
       writeFileSync(out, '');
-      const log = execFileSync('bash', ['-c', script], { cwd: dir, encoding: 'utf8', env: { ...process.env, SCORE_PATHS: paths, last, GITHUB_OUTPUT: out } });
+      const log = execFileSync('bash', ['-c', script], { cwd: dir, encoding: 'utf8', env: { ...process.env, SCORE_PATHS: paths, NODE_VERSION_FILE: '', last, GITHUB_OUTPUT: out } });
       return { out: readFileSync(out, 'utf8').trim(), log };
     };
     assert.equal(decide('src/ test/').out, 'run=false');
@@ -270,6 +270,71 @@ test('the decide step hands git each score path as one pathspec', () => {
     assert.equal(decide('tes?').out, 'run=false');
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Scenario: a caller selects its Node version with node-version-file. Rules: the file counts as a
+// change whatever the caller's score-paths say, in the single job and in the plan job, as a literal
+// pathspec (a glob character in its name is not a pattern); and a file the setup action would refuse
+// is never skipped past, or a typo in the input would skip every run without a word.
+test('the decide step counts the Node version file as able to move the score', () => {
+  const copies = stepsNamed('Decide whether anything can have moved the score');
+  assert.equal(copies.length, 2);
+  for (const step of copies) assert.match(step, /NODE_VERSION_FILE: \$\{\{ inputs\.node-version-file \}\}/);
+  const lines = copies[0].split('\n').map((line) => line.slice(10));
+  const from = lines.findIndex((line) => line.startsWith('read -r -a score_paths'));
+  // The runner's default shell is `bash -eo pipefail`, without -u, so the empty score-paths case runs as it does there.
+  const script = `set -eo pipefail\n${lines.slice(from, lines.lastIndexOf('fi') + 1).join('\n')}`;
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'node-version-file-')));
+  const dir = join(root, 'repo');
+  mkdirSync(dir);
+  // The runner's realpath is GNU's, which has `-e`; where the local one lacks it, a stand-in with the
+  // same contract (the canonical path, or a failure when it is missing) is put first on the PATH.
+  const bin = join(root, 'bin');
+  mkdirSync(bin);
+  if (spawnSync('realpath', ['-e', '--', '/']).status !== 0) {
+    writeFileSync(join(bin, 'realpath'), `#!/bin/sh\nexec node -e 'try { console.log(require("fs").realpathSync(process.argv[1])) } catch { process.exit(1) }' "$3"\n`);
+    chmodSync(join(bin, 'realpath'), 0o755);
+  }
+  try {
+    const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8' }).trim();
+    git('init', '-q');
+    for (const file of ['src/a.js', '.nvmrc', '[x].nvmrc', 'x.nvmrc', 'stable.nvmrc', 'adir/f', 'cfg/node-version']) {
+      mkdirSync(dirname(join(dir, file)), { recursive: true });
+      writeFileSync(join(dir, file), '24');
+    }
+    writeFileSync(join(root, 'outside.nvmrc'), '22');
+    symlinkSync(join(root, 'outside.nvmrc'), join(dir, 'link-out'));
+    symlinkSync(join(dir, 'stable.nvmrc'), join(dir, 'link-in'));
+    symlinkSync(join(dir, 'cfg/node-version'), join(dir, 'link-cfg'));
+    git('add', '-A');
+    git('commit', '-qm', 'base');
+    const last = git('rev-parse', 'HEAD');
+    writeFileSync(join(dir, '.nvmrc'), '26');
+    writeFileSync(join(dir, 'x.nvmrc'), '26');
+    writeFileSync(join(dir, 'cfg/node-version'), '26');
+    git('commit', '-qam', 'upgrade node');
+    const decide = (versionFile, paths = 'src/') => {
+      const out = join(dir, '.git/out');
+      writeFileSync(out, '');
+      execFileSync('bash', ['-c', script], { cwd: dir, encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, SCORE_PATHS: paths, NODE_VERSION_FILE: versionFile, GITHUB_WORKSPACE: dir, last, GITHUB_OUTPUT: out } });
+      return readFileSync(out, 'utf8').trim();
+    };
+    assert.equal(decide(''), 'run=false', 'without a file, a Node change alone is not counted');
+    assert.equal(decide('.nvmrc'), 'run=true');
+    assert.equal(decide('[x].nvmrc'), 'run=false', 'the name is literal, so [x] does not match x.nvmrc');
+    assert.equal(decide('stable.nvmrc'), 'run=false', 'a valid file that did not change does not run it');
+    assert.equal(decide('link-in'), 'run=false', 'a symlink that stays inside the workspace is valid');
+    // The version moves when the target of a symlink changes, though the link entry itself does not.
+    assert.equal(decide('link-cfg'), 'run=true', 'only the target of the link changed');
+    // Every file the setup action refuses reaches it, changed or not: it is the one that says why.
+    for (const bad of ['missing.nvmrc', 'adir', 'link-out', join(dir, 'stable.nvmrc'), '../outside.nvmrc', 'adir/../stable.nvmrc', 'adir/..']) {
+      assert.equal(decide(bad), 'run=true', bad);
+    }
+    // An empty score-paths already means the whole tree, which the file is part of, so it is not narrowed.
+    assert.equal(decide('stable.nvmrc', ''), 'run=true', 'the whole tree changed since the last run');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });
 

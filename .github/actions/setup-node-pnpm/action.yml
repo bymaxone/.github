@@ -10,6 +10,14 @@ inputs:
     description: Node.js version to install.
     required: false
     default: "24"
+  node-version-file:
+    description: >-
+      File, relative to the workspace, that names the Node.js version (`.nvmrc`, `.node-version`,
+      `.tool-versions` or `package.json`). When set it decides the version and `node-version` is
+      not used. It must resolve inside the workspace, following symlinks. Empty to use
+      `node-version`.
+    required: false
+    default: ""
   library-repo:
     description: >-
       owner/name of a sibling library to check out beside the workspace and
@@ -42,10 +50,42 @@ runs:
     - name: Set up pnpm
       uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
 
+    # setup-node reads the file relative to the workspace. A path that leaves it, directly or
+    # through a symlink, would let the version come from a file the repository does not hold.
+    - name: Validate the Node version file
+      if: inputs.node-version-file != ''
+      shell: bash
+      env:
+        NODE_VERSION_FILE: ${{ inputs.node-version-file }}
+      run: |
+        set -euo pipefail
+        fail() {
+          echo "::error title=node-version-file::$1"
+          exit 1
+        }
+        case "$NODE_VERSION_FILE" in
+          /*) fail "'$NODE_VERSION_FILE' is absolute; give a path relative to the workspace." ;;
+        esac
+        IFS=/ read -ra parts <<<"$NODE_VERSION_FILE"
+        for part in "${parts[@]}"; do
+          [ "$part" != ".." ] || fail "'$NODE_VERSION_FILE' contains '..'; it must stay inside the workspace."
+        done
+        workspace=$(realpath -e -- "$GITHUB_WORKSPACE")
+        resolved=$(realpath -e -- "$GITHUB_WORKSPACE/$NODE_VERSION_FILE") \
+          || fail "'$NODE_VERSION_FILE' does not exist in the workspace."
+        case "$resolved" in
+          "$workspace"/*) ;;
+          *) fail "'$NODE_VERSION_FILE' resolves to '$resolved', outside the workspace." ;;
+        esac
+        [ -f "$resolved" ] || fail "'$NODE_VERSION_FILE' is not a regular file."
+
+    # setup-node prefers `node-version` when both are given, so the version is left empty
+    # whenever the file is set.
     - name: Set up Node
       uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
       with:
-        node-version: ${{ inputs.node-version }}
+        node-version: ${{ inputs.node-version-file == '' && inputs.node-version || '' }}
+        node-version-file: ${{ inputs.node-version-file }}
         cache: pnpm
 
     # A published `@bymax-one/*` library consumed via `file:../../../<name>` is a
