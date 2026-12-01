@@ -462,6 +462,8 @@ export function guardShape(path, source, options = {}) {
       report(node, 'iteration', 'object spread')
     } else if (ts.isArrayBindingPattern(node)) {
       report(node, 'iteration', 'array destructuring')
+    } else if (ts.isBindingElement(node) && node.dotDotDotToken && ts.isObjectBindingPattern(node.parent)) {
+      report(node, 'iteration', 'object rest')
     } else if (
       ts.isBinaryExpression(node) &&
       node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
@@ -542,12 +544,43 @@ export function guardShape(path, source, options = {}) {
     return false
   }
 
+  // `Owner.method` for a binding element or an assignment target that takes `method` out of the identifier
+  // `Owner`: `const { method } = Owner`, `const { method: m } = Owner`, `({ method } = Owner)`, `function f({ method } = Owner)`.
+  const destructured = (node) => {
+    let key
+    let source
+    if (
+      ts.isBindingElement(node) &&
+      !node.dotDotDotToken &&
+      ts.isObjectBindingPattern(node.parent) &&
+      (ts.isVariableDeclaration(node.parent.parent) || ts.isParameter(node.parent.parent))
+    ) {
+      key = node.propertyName ?? node.name
+      source = node.parent.parent.initializer
+    } else if (
+      (ts.isShorthandPropertyAssignment(node) || ts.isPropertyAssignment(node)) &&
+      ts.isObjectLiteralExpression(node.parent) &&
+      ts.isBinaryExpression(node.parent.parent) &&
+      node.parent.parent.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      original(node.parent.parent.left) === node.parent
+    ) {
+      key = node.name
+      source = node.parent.parent.right
+    }
+    if (key === undefined || source === undefined || !ts.isIdentifier(key)) return undefined
+    const owner = original(source)
+    return ts.isIdentifier(owner) ? `${owner.text}.${key.text}` : undefined
+  }
+
   // The key count and the exempt jest key, over the whole module.
   const named = new Set()
   const facts = { strings: false, symbols: false, jestKey: false, enumerable: false }
   walk(file, (node) => {
     if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression))
       named.add(`${node.expression.text}.${node.name.text}`)
+    // A method taken out of its owner by destructuring, renamed or not, is a read of `Owner.method`.
+    const taken = destructured(node)
+    if (taken !== undefined) named.add(taken)
     if (ts.isPropertyAccessExpression(node) && node.name.text === 'enumerable')
       facts.enumerable = true
     if (!ts.isStringLiteralLike(node)) return
