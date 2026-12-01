@@ -21,8 +21,9 @@
 #      and it runs in every shard's dry run and in the aggregate's inventory.
 #
 # The control is a plain job running the same command the single job of the reusable runs
-# (`pnpm mutation:full`), not a second call to the reusable: both calls would upload an artifact
-# named `mutation-full`, and a run cannot hold two.
+# (`pnpm mutation:full`), not a second unscoped call to the reusable: both calls would upload an
+# artifact named `mutation-full`, and a run cannot hold two. The `scoped-*` jobs below are the
+# calls that can share a run, by `scope`.
 name: mutation-full-selftest
 
 on:
@@ -107,6 +108,44 @@ jobs:
       inventory: enforce
       inventory-jest-config: jest.config.js
       # Wider than the default, which names `src/` and `test/`: this fixture lives elsewhere.
+      score-paths: >-
+        fixture/ package.json pnpm-lock.yaml stryker.config.json jest.config.js
+        jest.stryker.config.js .github/scripts .github/workflows/mutation-full.yml
+        .github/workflows/mutation-full-selftest.yml
+        .github/actions/mutation-inventory
+
+  # Two calls to the reusable in one run, which a run could not hold before `scope`: both would have
+  # uploaded `mutation-full`, `mutation-plan` and the baseline cache key. One is sharded and one is
+  # the single job, each under its own scope; the run fails if either upload collides or the plan
+  # reads the other call's report.
+  scoped-sharded:
+    name: Scoped call, sharded
+    if: github.event_name != 'pull_request'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/mutation-full.yml
+    with:
+      scope: sharded
+      shards: 2
+      concurrency: 2
+      timeout-minutes: 20
+      score-paths: >-
+        fixture/ package.json pnpm-lock.yaml stryker.config.json jest.config.js
+        jest.stryker.config.js .github/scripts .github/workflows/mutation-full.yml
+        .github/workflows/mutation-full-selftest.yml
+        .github/actions/mutation-inventory
+
+  scoped-single:
+    name: Scoped call, single job
+    if: github.event_name != 'pull_request'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/mutation-full.yml
+    with:
+      scope: single
+      timeout-minutes: 20
       score-paths: >-
         fixture/ package.json pnpm-lock.yaml stryker.config.json jest.config.js
         jest.stryker.config.js .github/scripts .github/workflows/mutation-full.yml

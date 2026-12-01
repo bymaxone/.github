@@ -547,7 +547,7 @@ test('chooseRun takes the newest of the first ten runs that has a report, whatev
 });
 
 /** Runs weights-run.mjs with a `gh` that answers from `runs` (id, conclusion, artifact: bool). */
-function runWeightsRun(runs, { downloadWritesReport = true, ghFails = false } = {}) {
+function runWeightsRun(runs, { downloadWritesReport = true, ghFails = false, extraArgs = [] } = {}) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'weights-run-')));
   const bin = join(dir, 'bin');
   mkdirSync(bin);
@@ -569,7 +569,7 @@ ${runs.map((r) => `    */runs/${r.id}/artifacts) echo ${r.artifact ? 1 : 0} ;;`)
 esac
 `);
   chmodSync(join(bin, 'gh'), 0o755);
-  const result = spawnSync('node', [new URL('./weights-run.mjs', import.meta.url).pathname, '--workflow', 'mutation-full.yml', '--branch', 'main', '--out', out], {
+  const result = spawnSync('node', [new URL('./weights-run.mjs', import.meta.url).pathname, '--workflow', 'mutation-full.yml', '--branch', 'main', '--out', out, ...extraArgs], {
     env: { PATH: `${bin}:${process.env.PATH}`, GITHUB_REPOSITORY: 'bymaxone/demo', GITHUB_STEP_SUMMARY: join(dir, 'summary') },
     encoding: 'utf8',
   });
@@ -627,4 +627,34 @@ test('only the characters that cannot be made literal are refused', () => {
   for (const bad of ['a,b.ts', 'a*b.ts', 'a?b.ts', 'a{b}.ts', '!a.ts', 'a/@(b).ts', 'a/+(b).ts']) {
     assert.equal(holdsUnsafeGlob(bad), true, bad);
   }
+});
+
+// A call with a `scope` uploads every artifact under a name with `-<scope>` appended, so the two
+// scripts that read artifacts by name take that suffix; without it they read the names they always did.
+test('collect reads the scope\'s own artifacts and no other call\'s', () => {
+  const dir = artifacts(['mutation-shard-1-a', 'mutation-shard-2-retry-a', 'mutation-shard-1-b', 'mutation-shard-2-b', 'mutation-shard-1', 'mutation-shard-2']);
+  const a = collect(2, dir, '-a');
+  const b = collect(2, dir, '-b');
+  const none = collect(2, dir);
+  rmSync(dir, { recursive: true });
+  assert.deepEqual(a.problems, []);
+  assert.deepEqual(a.paths.map((p) => p.split('/').slice(-2).join('/')), ['mutation-shard-1-a/stryker-shard-1.json', 'mutation-shard-2-retry-a/stryker-shard-2.json']);
+  assert.deepEqual(b.paths.map((p) => p.split('/').slice(-2)[0]), ['mutation-shard-1-b', 'mutation-shard-2-b']);
+  assert.deepEqual(none.paths.map((p) => p.split('/').slice(-2)[0]), ['mutation-shard-1', 'mutation-shard-2'], 'no suffix reads the names it always read');
+  const missing = artifacts(['mutation-shard-1-a']);
+  const m = collect(2, missing, '-a');
+  rmSync(missing, { recursive: true });
+  assert.match(m.problems[0], /shard 2: .*mutation-shard-2-a or mutation-shard-2-retry-a/);
+});
+
+test('weights-run looks for the scope\'s report, and for mutation-full when no scope is named', () => {
+  const runs = [{ id: 20, conclusion: 'success', artifact: true }];
+  const scoped = runWeightsRun(runs, { extraArgs: ['--artifact', 'mutation-full-web'] });
+  assert.equal(scoped.status, 0);
+  assert.match(scoped.calls, /select\(\.name == "mutation-full-web" and/);
+  assert.match(scoped.calls, /run download 20 --repo bymaxone\/demo --name mutation-full-web --dir /);
+  assert.doesNotMatch(scoped.calls, /--name mutation-full --dir/);
+  const plain = runWeightsRun(runs);
+  assert.match(plain.calls, /select\(\.name == "mutation-full" and/);
+  assert.match(plain.calls, /--name mutation-full --dir /);
 });
