@@ -6,6 +6,7 @@ import test from 'node:test';
 import { assertPlan, expandMutate, partition, planSummary, weightFunction, weightsFromReport } from './plan.mjs';
 import { chooseRun } from './weights-run.mjs';
 import { buildShardConfig } from './shard-config.mjs';
+import { encodeMutateEntry, holdsUnsafeGlob } from './lib.mjs';
 import { mergeReports } from './merge.mjs';
 import { diff, index, unmatchedTestRefs } from './compare.mjs';
 import { collect } from './collect.mjs';
@@ -604,4 +605,26 @@ test('weights-run falls back to file sizes, and exits 0, when nothing usable exi
   const broken = runWeightsRun([{ id: 30, conclusion: 'success', artifact: true }], { ghFails: true });
   assert.equal(broken.status, 0, 'gh failing is not fatal');
   assert.match(broken.stdout, /file sizes/);
+});
+
+// Measured on Stryker 9.6.1 (and pinned live by mutation-full-selftest): `(` and `]` match
+// themselves, a backslash escape matches nothing, and `[` matches itself only as the class `[[]`.
+test('a Next.js route path is written into mutate so that its brackets match themselves', () => {
+  assert.equal(encodeMutateEntry('app/[id]/page.ts'), 'app/[[]id]/page.ts');
+  assert.equal(encodeMutateEntry('app/[[...slug]]/page.ts'), 'app/[[][[]...slug]]/page.ts');
+  assert.equal(encodeMutateEntry('app/(group)/x.ts'), 'app/(group)/x.ts');
+  const config = buildShardConfig({}, { files: ['app/[id]/page.ts', 'app/(group)/x.ts'] }, 1, 0);
+  assert.deepEqual(config.mutate, ['app/[[]id]/page.ts', 'app/(group)/x.ts']);
+  for (const [file, entry] of [['app/[id]/page.ts', 'app/[[]id]/page.ts']]) {
+    assert.ok(matchesGlob(file, entry), `${entry} matches ${file}`);
+  }
+});
+
+test('only the characters that cannot be made literal are refused', () => {
+  for (const ok of ['app/[id]/page.ts', 'app/(group)/x.ts', 'src/a (copy).ts', 'src/a@b.ts', 'src/a+b.ts']) {
+    assert.equal(holdsUnsafeGlob(ok), false, ok);
+  }
+  for (const bad of ['a,b.ts', 'a*b.ts', 'a?b.ts', 'a{b}.ts', '!a.ts', 'a/@(b).ts', 'a/+(b).ts']) {
+    assert.equal(holdsUnsafeGlob(bad), true, bad);
+  }
 });

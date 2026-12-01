@@ -71,3 +71,11 @@ export const SHARD_OVERRIDES = [
   'thresholds',
   'concurrency',
 ];
+
+// A tracked file becomes one `mutate` entry, and Stryker reads each entry as a glob. Measured on
+// Stryker 9.6.1: a backslash escape matches nothing, a `(` matches itself, a `]` outside a class
+// matches itself, and a `[` matches itself only as the class `[[]`. So `[` is the one character
+// rewritten, and only in the entry; the planned path stays literal because the report keys do.
+// What cannot be made literal is refused: a list or glob character, and an extglob opener.
+export const encodeMutateEntry = (file) => file.replaceAll('[', '[[]');
+export const holdsUnsafeGlob = (file) => /[,*?{}!]|[@+]\(/.test(file);

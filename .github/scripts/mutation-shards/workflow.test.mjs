@@ -380,3 +380,269 @@ test('the single job warns when concurrency is set, and only the shard job reads
   const reads = [...workflow.matchAll(/\$\{\{ inputs\.concurrency \}\}/g)].length;
   assert.equal(reads, 2, 'the warning and the shard job');
 });
+
+// --- working-directory and incremental-file ---------------------------------------------------
+//
+// A caller may keep the package to mutate in a subdirectory of its checkout. The run steps then run
+// there (a job-level default), while the install, the checkout and the cache and artifact paths
+// (which are read from the workspace root) must be told where it is.
+
+/** The shell script of a step, indented as it is in the file. */
+function scriptOf(step) {
+  const lines = step.split('\n');
+  const at = lines.findIndex((l) => l === '        run: |');
+  assert.notEqual(at, -1, 'the step has a script');
+  return lines.slice(at + 1).map((l) => l.slice(10)).join('\n');
+}
+
+/** A directory for a `realpath` with the contract of GNU's `-e` where the local one lacks it (macOS). */
+function realpathDir(root) {
+  const bin = join(root, 'bin');
+  mkdirSync(bin);
+  if (spawnSync('realpath', ['-e', '--', '/']).status !== 0) {
+    writeFileSync(join(bin, 'realpath'), `#!/bin/sh\nexec node -e 'try { console.log(require("fs").realpathSync(process.argv[1])) } catch { process.exit(1) }' "$3"\n`);
+    chmodSync(join(bin, 'realpath'), 0o755);
+  }
+  return bin;
+}
+
+const PATHS_STEP = 'Check the working directory and the incremental file';
+
+test('every job that reads the working directory checks it first, with the same text', () => {
+  const copies = stepsNamed(PATHS_STEP);
+  assert.equal(copies.length, 4, 'one copy in each of full, plan, shard and aggregate');
+  for (const copy of copies) assert.equal(copy, copies[0]);
+  for (const id of ['full', 'plan', 'shard', 'aggregate']) {
+    const job = jobText(id);
+    const steps = [...job.matchAll(/^ {6}- (?:name: (.+)|uses: (\S+))$/gm)].map((m) => m[1] ?? m[2]);
+    const checkout = steps.findIndex((s) => s.startsWith('actions/checkout@'));
+    const at = steps.indexOf(PATHS_STEP);
+    assert.ok(at > checkout, `${id}: the check follows the checkout`);
+  }
+});
+
+test('the check accepts a directory inside the checkout and says where the files are', () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'paths-step-')));
+  try {
+    const bin = realpathDir(root);
+    const workspace = join(root, 'ws');
+    mkdirSync(join(workspace, 'pkg', 'sub'), { recursive: true });
+    for (const d of ['@(x)', '+(x)', '(g)']) mkdirSync(join(workspace, 'pkg', d));
+    mkdirSync(join(root, 'outside'));
+    writeFileSync(join(workspace, 'pkg', 'file'), '');
+    symlinkSync(join(workspace, 'pkg'), join(workspace, 'link-in'));
+    symlinkSync(join(root, 'outside'), join(workspace, 'link-out'));
+    const script = scriptOf(stepsNamed(PATHS_STEP)[0]);
+    const run = (dirInput, fileInput = 'reports/stryker-incremental.json') => {
+      const out = join(root, 'out');
+      writeFileSync(out, '');
+      const r = spawnSync('bash', ['-c', script], { encoding: 'utf8', env: { PATH: `${bin}:${process.env.PATH}`, GITHUB_WORKSPACE: workspace, GITHUB_OUTPUT: out, WORKING_DIRECTORY: dirInput, INCREMENTAL_FILE: fileInput } });
+      return { ...r, outputs: readFileSync(out, 'utf8').trim().split('\n').filter(Boolean) };
+    };
+    const ok = [
+      ['.', 'reports/stryker-incremental.json', ['prefix=', 'incremental=reports/stryker-incremental.json']],
+      ['pkg', './reports/x.json', ['prefix=pkg/', 'incremental=pkg/reports/x.json']],
+      ['./pkg/', '././reports/x.json', ['prefix=pkg/', 'incremental=pkg/reports/x.json']],
+      ['pkg/sub', 'x.json', ['prefix=pkg/sub/', 'incremental=pkg/sub/x.json']],
+      // A parenthesis alone is literal in a cache or artifact glob; only an opener with a sign is not.
+      ['pkg/(g)', 'x.json', ['prefix=pkg/(g)/', 'incremental=pkg/(g)/x.json']],
+      // A symlink that stays inside is followed, so the cache and artifact paths name the real place.
+      ['link-in', 'x.json', ['prefix=pkg/', 'incremental=pkg/x.json']],
+    ];
+    for (const [dir, file, outputs] of ok) {
+      const r = run(dir, file);
+      assert.equal(r.status, 0, `${dir} ${file}: ${r.stdout}${r.stderr}`);
+      assert.deepEqual(r.outputs, outputs, `${dir} ${file}`);
+    }
+    const badDirectories = ['', '/etc', join(workspace, 'pkg'), '../outside', 'pkg/../pkg', '..', 'missing', 'pkg/file', 'link-out', 'pk*', 'a[b', 'pkg!', 'p{k}g', 'pkg/@(x)', 'pkg/+(x)'];
+    for (const dir of badDirectories) {
+      const r = run(dir);
+      assert.equal(r.status, 1, `working-directory ${JSON.stringify(dir)}: ${r.stdout}`);
+      assert.match(r.stdout, /^::error title=mutation-full::working-directory /, dir);
+      assert.deepEqual(r.outputs, [], 'nothing is exported for a directory that is refused');
+    }
+    const badFiles = ['', 'reports/', '/tmp/x.json', '../x.json', 'a/../b.json', 'a//b.json', 'a/./b.json', 'a*.json', 'x{y}.json', 'x?.json', 'a@(b).json', 'a+(b).json'];
+    for (const file of badFiles) {
+      const r = run('pkg', file);
+      assert.equal(r.status, 1, `incremental-file ${JSON.stringify(file)}: ${r.stdout}`);
+      assert.match(r.stdout, /^::error title=mutation-full::incremental-file /, file);
+    }
+    // The text of a refused value is cleaned before it reaches a workflow command.
+    assert.equal(run('a\n::error::injected').stdout.trim().split('\n').length, 1, 'a newline cannot start a second command');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('every job runs its steps in the working directory, and the ones before the checkout do not', () => {
+  for (const id of ['full', 'plan', 'shard', 'aggregate']) {
+    const job = jobText(id);
+    assert.match(job, /\n {4}defaults:\n {6}run:\n {8}working-directory: \$\{\{ inputs\.working-directory \}\}\n/, `${id} defaults to the working directory`);
+    const checkoutAt = job.indexOf('actions/checkout@');
+    const before = job.slice(0, checkoutAt).split(/\n(?= {6}- )/).filter((s) => /\n {8}run:/.test(s));
+    for (const step of before) assert.match(step, /\n {8}working-directory: \$\{\{ github\.workspace \}\}\n/, `${id}: a step before the checkout, where the directory may not exist yet`);
+  }
+  assert.doesNotMatch(jobText('guard'), /working-directory/, 'the guard job reads nothing from the checkout');
+});
+
+test('the cache and the artifacts are read from the workspace root, so their paths carry the working directory', () => {
+  for (const step of stepsNamed("Save the incremental baseline for the week's pushes")) {
+    assert.match(step, /\n {10}path: \$\{\{ steps\.paths\.outputs\.incremental \}\}\n/);
+  }
+  const uploads = [...workflow.matchAll(/uses: actions\/upload-artifact@[^\n]*\n {8}with:\n((?: {10}[^\n]*\n| {12}[^\n]*\n)+)/g)].map((m) => m[1]);
+  assert.equal(uploads.length, 5, 'the report, the plan, the shard report and its retry, and the merged report');
+  for (const body of uploads.filter((u) => !u.includes('runner.temp'))) {
+    const paths = body.split('\n').filter((l) => /^ {12}\S|^ {10}path: \S/.test(l)).map((l) => l.replace(/^ {10}path: /, '').trim()).filter((l) => l !== '|');
+    assert.ok(paths.length > 0);
+    for (const p of paths) assert.ok(p.startsWith('${{ steps.paths.outputs.prefix }}reports/'), `an upload path starts at the working directory: ${p}`);
+  }
+  assert.doesNotMatch(workflow, /path: reports\//);
+  assert.doesNotMatch(workflow, /^ {10}path: reports\/stryker-incremental\.json$/m);
+});
+
+test('the inventory is told the working directory and the incremental file, in both jobs that run it', () => {
+  const calls = [...workflow.matchAll(/uses: bymaxone\/\.github\/\.github\/actions\/mutation-inventory@v1\n {8}with:\n((?: {10}[^\n]*\n)+)/g)].map((m) => m[1]);
+  assert.equal(calls.length, 2);
+  for (const body of calls) {
+    assert.match(body, /^ {10}report: \$\{\{ inputs\.incremental-file \}\}$/m);
+    assert.match(body, /^ {10}working-directory: \$\{\{ inputs\.working-directory \}\}$/m);
+  }
+  const action = readFileSync(new URL('../../actions/mutation-inventory/action.yml', import.meta.url), 'utf8');
+  assert.match(action, /\n {2}working-directory:\n(?: {4}[^\n]*\n)*? {4}default: \.\n/);
+  assert.match(action, /shell: bash\n {6}working-directory: \$\{\{ inputs\.working-directory \}\}\n/);
+});
+
+test('a sharded run refuses a full-command it would ignore, when it also has a working directory', () => {
+  const [step] = stepsNamed('Refuse a full-command that a sharded run would ignore');
+  assert.ok(step, 'the step exists, in the plan job');
+  assert.ok(jobText('plan').includes(step));
+  assert.ok(!jobText('full').includes('Refuse a full-command'), 'the single job runs full-command');
+  const script = scriptOf(step);
+  const run = (command, directory) => spawnSync('bash', ['-c', script], { encoding: 'utf8', env: { PATH: process.env.PATH, FULL_COMMAND: command, WORKING_DIRECTORY: directory } });
+  assert.equal(run('pnpm mutation:full', 'pkg').status, 0, 'the default command is ignored harmlessly');
+  assert.equal(run('make mutate', '.').status, 0, 'no working directory, nothing new to refuse');
+  const refused = run('make mutate', 'pkg');
+  assert.equal(refused.status, 1);
+  assert.match(refused.stdout, /^::error title=mutation-full::full-command is not run when shards is above 1/);
+});
+
+// Scenario: the run is in a subdirectory of the checkout. Rules: a score path is read from there and
+// `:/` reaches the repository root; the Node version file is read from the root, where the setup
+// action reads it, so a change to it is counted from any directory.
+test('the decide step reads score-paths from the working directory, and the version file from the root', () => {
+  const [step] = stepsNamed('Decide whether anything can have moved the score');
+  const lines = step.split('\n').map((line) => line.slice(10));
+  const from = lines.findIndex((line) => line.startsWith('read -r -a score_paths'));
+  const script = `set -eo pipefail\n${lines.slice(from, lines.lastIndexOf('fi') + 1).join('\n')}`;
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'decide-subdir-')));
+  const dir = join(root, 'repo');
+  mkdirSync(dir);
+  const bin = realpathDir(root);
+  try {
+    const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8' }).trim();
+    const write = (file, text) => {
+      mkdirSync(dirname(join(dir, file)), { recursive: true });
+      writeFileSync(join(dir, file), text);
+    };
+    git('init', '-q');
+    for (const file of ['pkg/src/a.js', 'pkg/test/t.js', 'other/b.js', '.nvmrc', 'pnpm-lock.yaml', 'pkg/package.json']) write(file, '1');
+    symlinkSync(join(dir, '.nvmrc'), join(dir, 'pkg/nvm-link'));
+    git('add', '-A');
+    git('commit', '-qm', 'base');
+    const base = git('rev-parse', 'HEAD');
+    // One commit per kind of change, each on top of the base, so a range holds exactly one.
+    const change = (file) => {
+      git('checkout', '-q', base);
+      write(file, '2');
+      git('commit', '-qam', `change ${file}`);
+      return git('rev-parse', 'HEAD');
+    };
+    const heads = { other: change('other/b.js'), nvmrc: change('.nvmrc'), lock: change('pnpm-lock.yaml'), source: change('pkg/src/a.js') };
+    const decide = (head, paths, versionFile = '', cwd = join(dir, 'pkg')) => {
+      git('checkout', '-q', head);
+      const out = join(root, 'out');
+      writeFileSync(out, '');
+      execFileSync('bash', ['-c', script], { cwd, encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, SCORE_PATHS: paths, NODE_VERSION_FILE: versionFile, GITHUB_WORKSPACE: dir, last: base, GITHUB_OUTPUT: out } });
+      return readFileSync(out, 'utf8').trim();
+    };
+    assert.equal(decide(heads.source, 'src/ test/'), 'run=true', 'a path is read from the working directory');
+    assert.equal(decide(heads.other, 'src/ test/'), 'run=false', 'a change outside it is not a change of its score');
+    assert.equal(decide(heads.lock, 'src/ package.json pnpm-lock.yaml'), 'run=false', 'the lockfile name alone is read from the working directory too');
+    assert.equal(decide(heads.lock, 'src/ package.json pnpm-lock.yaml :/pnpm-lock.yaml'), 'run=true', ':/ names the root lockfile');
+    assert.equal(decide(heads.other, 'src/ :/other'), 'run=true', ':/ reaches any path from the root');
+    assert.equal(decide(heads.nvmrc, 'src/', '.nvmrc'), 'run=true', 'the version file is read from the root, not from the working directory');
+    assert.equal(decide(heads.nvmrc, 'src/', 'pkg/nvm-link'), 'run=true', 'so is the target of a symlink that points at the root');
+    assert.equal(decide(heads.other, 'src/', '.nvmrc'), 'run=false', 'an unchanged version file runs nothing');
+    // From the root the same inputs read as before.
+    assert.equal(decide(heads.nvmrc, 'pkg/src/', '.nvmrc', dir), 'run=true');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// A caller at the repository root passes no working-directory, and `pnpm-lock.yaml` is already in
+// the default. Adding `:/pnpm-lock.yaml` to the default must not give any such caller a run it did
+// not have: from the root both name the same file, so every change decides the same either way.
+test('the default score-paths decides the same from the root with and without the root lockfile entry', () => {
+  const [step] = stepsNamed('Decide whether anything can have moved the score');
+  const lines = step.split('\n').map((line) => line.slice(10));
+  const from = lines.findIndex((line) => line.startsWith('read -r -a score_paths'));
+  const script = `set -eo pipefail\n${lines.slice(from, lines.lastIndexOf('fi') + 1).join('\n')}`;
+  const declared = /score-paths:\n(?: {8}[^\n]*\n)*? {8}default: >-\n((?: {10}[^\n]*\n)+)/.exec(workflow);
+  assert.ok(declared, 'the default is found');
+  const withEntry = declared[1].split(/\s+/).filter(Boolean).join(' ');
+  assert.ok(withEntry.split(' ').includes(':/pnpm-lock.yaml'));
+  const without = withEntry.split(' ').filter((p) => p !== ':/pnpm-lock.yaml').join(' ');
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'decide-default-')));
+  const bin = realpathDir(root);
+  const dir = join(root, 'repo');
+  mkdirSync(dir);
+  try {
+    const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8' }).trim();
+    const write = (file) => {
+      mkdirSync(dirname(join(dir, file)), { recursive: true });
+      writeFileSync(join(dir, file), '1');
+    };
+    git('init', '-q');
+    const files = ['src/a.ts', 'test/a.spec.ts', 'package.json', 'pnpm-lock.yaml', 'stryker.config.json', 'jest.config.ts', 'tsconfig.json', 'docs/readme.md', 'other/x.ts', '.nvmrc'];
+    for (const file of files) write(file);
+    git('add', '-A');
+    git('commit', '-qm', 'base');
+    const base = git('rev-parse', 'HEAD');
+    const decide = (file, paths, versionFile) => {
+      git('checkout', '-q', base);
+      writeFileSync(join(dir, file), '2');
+      git('commit', '-qam', `change ${file}`);
+      const out = join(root, 'out');
+      writeFileSync(out, '');
+      execFileSync('bash', ['-c', script], { cwd: dir, encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, SCORE_PATHS: paths, NODE_VERSION_FILE: versionFile, GITHUB_WORKSPACE: dir, last: base, GITHUB_OUTPUT: out } });
+      return readFileSync(out, 'utf8').trim();
+    };
+    for (const versionFile of ['', '.nvmrc']) {
+      for (const file of files) {
+        assert.equal(decide(file, withEntry, versionFile), decide(file, without, versionFile), `${file} (version file '${versionFile}')`);
+      }
+    }
+    assert.equal(decide('pnpm-lock.yaml', withEntry, ''), 'run=true');
+    assert.equal(decide('docs/readme.md', withEntry, ''), 'run=false');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// The self-test is also run on a pull request, to exercise the inputs by local path. The reusable
+// workflow refuses any ref but the default branch, so a job that calls it, or that needs one that
+// does, would turn the whole run red on every pull request.
+test('the self-test jobs that need the default branch do not run on a pull request', () => {
+  const selftest = readFileSync(new URL('../../workflows/mutation-full-selftest.yml', import.meta.url), 'utf8');
+  const jobs = selftest.slice(selftest.indexOf('\njobs:\n'));
+  const jobText = (id) => {
+    const rest = jobs.slice(jobs.indexOf(`\n  ${id}:\n`) + 1);
+    const next = rest.slice(1).search(/\n {2}[a-z][\w-]*:\n/);
+    return next === -1 ? rest : rest.slice(0, next + 1);
+  };
+  for (const id of ['control', 'sharded', 'compare']) {
+    assert.match(jobText(id), /\n {4}if: github\.event_name != 'pull_request'/, `${id} is skipped on a pull request`);
+  }
+  assert.ok(!/\n {4}if: /.test(jobText('special-paths')), 'the job that runs on a pull request has no condition');
+});

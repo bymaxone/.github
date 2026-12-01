@@ -40,7 +40,9 @@ function expressionsInRunBodies(file) {
   const found = [];
   for (let i = 0; i < lines.length; i += 1) {
     const m = /^(\s*)(- )?run:\s*(.*)$/.exec(lines[i]);
-    if (!m) continue;
+    // A `run:` with nothing after it is the `defaults.run` mapping of a job, which holds settings and
+    // runs no script; a step's script always has text or a block marker on that line.
+    if (!m || m[3] === '') continue;
     const indent = m[1].length + (m[2] ? 2 : 0);
     const body = [[i + 1, m[3]]];
     let j = i + 1;

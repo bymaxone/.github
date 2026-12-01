@@ -45,10 +45,11 @@ on:
           a dependency changes underneath the suite. Gating on `src/` alone would skip exactly
           the week where someone spent their time writing tests — the week most likely to change
           the number. A pathspec that does not exist in the caller matches nothing and is
-          harmless, so the default is a superset.
+          harmless, so the default is a superset. Relative to `working-directory`; `:/` names a path
+          from the repository root, which is where a workspace keeps its lockfile.
         type: string
         default: >-
-          src/ test/ package.json pnpm-lock.yaml stryker.config.json jest.config.ts
+          src/ test/ package.json pnpm-lock.yaml :/pnpm-lock.yaml stryker.config.json jest.config.ts
           jest.stryker.config.ts jest.coverage.config.ts tsconfig.json tsconfig.jest.json
       inventory:
         description: >-
@@ -121,6 +122,26 @@ on:
           `node-version`.
         type: string
         default: ''
+      working-directory:
+        description: >-
+          Directory, inside the checkout, that holds the package to mutate: `full-command`, the
+          Stryker run, the unit-suite inventory and every path in `score-paths`,
+          `stryker-config`, `inventory-exempt`, `inventory-jest-config` and `incremental-file` are
+          read from it. Dependencies are still installed from the repository root, so the layout this
+          supports is a pnpm workspace with the root lockfile; a standalone package with a lockfile of
+          its own is not supported. A relative path with no `..`, no pattern characters, and that
+          resolves inside the checkout. `.` is the repository root.
+        type: string
+        default: .
+      incremental-file:
+        description: >-
+          Where the cold run leaves Stryker's incremental file, relative to `working-directory`.
+          It is the file the run saves to the cache and the one the inventory compares with, so it
+          must be the `incrementalFile` of the caller's Stryker configuration. The per-push jobs
+          restore only the default path, so a caller that changes it or the working directory
+          does not get the saved baseline back on its pushes.
+        type: string
+        default: reports/stryker-incremental.json
 
 permissions:
   contents: read
@@ -165,10 +186,14 @@ jobs:
       contents: read
       # `gh run list`, in the step that decides whether anything can have moved the score.
       actions: read
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
     steps:
       - name: Warn that concurrency is not read with one shard
         # `full-command` is the caller's own command, so there is no flag this job could add to it.
         if: inputs.concurrency != 0
+        working-directory: ${{ github.workspace }}
         env:
           CONCURRENCY: ${{ inputs.concurrency }}
         run: |
@@ -180,6 +205,51 @@ jobs:
           # Full history: the step below diffs against the commit the last successful run
           # measured, which is arbitrarily far back.
           fetch-depth: 0
+
+      - name: Check the working directory and the incremental file
+        id: paths
+        # Not in the working directory: it is what this step checks, and it may not exist.
+        working-directory: ${{ github.workspace }}
+        env:
+          WORKING_DIRECTORY: ${{ inputs.working-directory }}
+          INCREMENTAL_FILE: ${{ inputs.incremental-file }}
+        # Both are caller input and both end up in a cache path, an artifact path and a command's
+        # working directory, so neither may reach outside the checkout or be read as a pattern.
+        run: |
+          set -euo pipefail
+          clean() { printf '%s' "$1" | tr -d '\000-\037\177' | cut -c1-200; }
+          fail() { echo "::error title=mutation-full::$1"; exit 1; }
+          case "$WORKING_DIRECTORY" in
+            '') fail "working-directory is empty; use . for the repository root." ;;
+            /*) fail "working-directory '$(clean "$WORKING_DIRECTORY")' is absolute; it is a path inside the checkout." ;;
+            *[]*?[{}!]*|*@\(*|*+\(*) fail "working-directory '$(clean "$WORKING_DIRECTORY")' holds a character that is a pattern in a cache or artifact path." ;;
+          esac
+          case "/$WORKING_DIRECTORY/" in
+            */../*) fail "working-directory '$(clean "$WORKING_DIRECTORY")' has a '..' component." ;;
+          esac
+          workspace=$(realpath -e -- "$GITHUB_WORKSPACE")
+          resolved=$(realpath -e -- "$GITHUB_WORKSPACE/$WORKING_DIRECTORY" 2>/dev/null) ||
+            fail "working-directory '$(clean "$WORKING_DIRECTORY")' does not exist in the checkout."
+          [ -d "$resolved" ] || fail "working-directory '$(clean "$WORKING_DIRECTORY")' is not a directory."
+          case "$resolved/" in
+            "$workspace"/*) ;;
+            *) fail "working-directory '$(clean "$WORKING_DIRECTORY")' resolves outside the checkout." ;;
+          esac
+          prefix=
+          [ "$resolved" = "$workspace" ] || prefix="${resolved#"$workspace"/}/"
+
+          file="$INCREMENTAL_FILE"
+          while [ "${file#./}" != "$file" ]; do file="${file#./}"; done
+          case "$file" in
+            '' | */) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' does not name a file." ;;
+            /*) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' is absolute; it is a path inside the working directory." ;;
+            *[]*?[{}!]*|*@\(*|*+\(*) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' holds a character that is a pattern in a cache or artifact path." ;;
+          esac
+          case "/$file/" in
+            */../* | *//* | */./*) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' has an empty, '.' or '..' component." ;;
+          esac
+          echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+          echo "incremental=$prefix$file" >> "$GITHUB_OUTPUT"
 
       - name: Decide whether anything can have moved the score
         id: changed
@@ -233,7 +303,9 @@ jobs:
             exit 0
           fi
 
-          # SCORE_PATHS is a whitespace-separated pathspec list: split it into one argument each.
+          # This step runs in the working directory, so a pathspec is read from there; `:/` names one
+          # from the repository root. SCORE_PATHS is a whitespace-separated pathspec list: split it into
+          # one argument each.
           # git matches each pathspec itself. A wildcard one has to match a whole file path, so a
           # glob that names a directory also needs everything under it; `:` entries stay as written.
           read -r -a score_paths <<< "${SCORE_PATHS//$'\n'/ }"
@@ -262,14 +334,15 @@ jobs:
             fi
           fi
           # The Node version can move the score, so the file that names it counts whatever the
-          # caller's score-paths say; a literal pathspec, so no character in it is a glob. An empty
-          # list already means the whole tree, which the file is part of.
+          # caller's score-paths say. It is named from the repository root, where the setup action
+          # reads it, though this step runs in the working directory, and literally, so no character
+          # in it is a glob. An empty list already means the whole tree, which the file is part of.
           if [ -n "$NODE_VERSION_FILE" ] && [ "${#score_paths[@]}" -gt 0 ]; then
-            score_paths+=(":(literal)${NODE_VERSION_FILE}")
+            score_paths+=(":(top,literal)${NODE_VERSION_FILE}")
             # A symlink moves the version when its target changes, so the target counts as well.
             # Only the final target: a link in the middle of a chain is not followed.
             target=${resolved#"$workspace"/}
-            [ "$target" = "$NODE_VERSION_FILE" ] || score_paths+=(":(literal)${target}")
+            [ "$target" = "$NODE_VERSION_FILE" ] || score_paths+=(":(top,literal)${target}")
           fi
           if git diff --quiet "$last" HEAD -- "${score_paths[@]}"; then
             echo "run=false" >> "$GITHUB_OUTPUT"
@@ -300,6 +373,8 @@ jobs:
           exempt: ${{ inputs.inventory-exempt }}
           jest-config: ${{ inputs.inventory-jest-config }}
           node-options: ${{ inputs.inventory-node-options }}
+          report: ${{ inputs.incremental-file }}
+          working-directory: ${{ inputs.working-directory }}
 
       - name: Save the incremental baseline for the week's pushes
         # Only on success, and for the same reason the job is pinned to the default branch:
@@ -315,7 +390,7 @@ jobs:
         if: steps.changed.outputs.run == 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: reports/stryker-incremental.json
+          path: ${{ steps.paths.outputs.incremental }}
           key: stryker-incremental-${{ github.sha }}-full-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Upload the mutation report
@@ -325,7 +400,7 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: mutation-full
-          path: reports/mutation/
+          path: ${{ steps.paths.outputs.prefix }}reports/mutation/
 
   # --- Sharded path (`shards` > 1) -------------------------------------------------------------
   #
@@ -352,19 +427,83 @@ jobs:
       contents: read
       # `gh run list` / `gh run download`: the last run's report weights the split.
       actions: read
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
     outputs:
       run: ${{ steps.changed.outputs.run }}
       matrix: ${{ steps.plan.outputs.matrix }}
       started: ${{ steps.start.outputs.epoch }}
     steps:
+      - name: Refuse a full-command that a sharded run would ignore
+        working-directory: ${{ github.workspace }}
+        env:
+          FULL_COMMAND: ${{ inputs.full-command }}
+          WORKING_DIRECTORY: ${{ inputs.working-directory }}
+        # With more than one shard `full-command` is not run: each shard runs Stryker on its own
+        # config. A caller that moved the run into a working directory and also wrote its own command
+        # expects that command to run there, and would get neither the command nor a message.
+        run: |
+          set -euo pipefail
+          if [ "$FULL_COMMAND" != "pnpm mutation:full" ] && [ "$WORKING_DIRECTORY" != "." ]; then
+            echo "::error title=mutation-full::full-command is not run when shards is above 1, and working-directory is set: the shards run Stryker from the shard config instead. Remove full-command, or set shards to 1."
+            exit 1
+          fi
+
       - name: Note when the sharded run started
         id: start
+        working-directory: ${{ github.workspace }}
         run: echo "epoch=$(date +%s)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
+
+      - name: Check the working directory and the incremental file
+        id: paths
+        # Not in the working directory: it is what this step checks, and it may not exist.
+        working-directory: ${{ github.workspace }}
+        env:
+          WORKING_DIRECTORY: ${{ inputs.working-directory }}
+          INCREMENTAL_FILE: ${{ inputs.incremental-file }}
+        # Both are caller input and both end up in a cache path, an artifact path and a command's
+        # working directory, so neither may reach outside the checkout or be read as a pattern.
+        run: |
+          set -euo pipefail
+          clean() { printf '%s' "$1" | tr -d '\000-\037\177' | cut -c1-200; }
+          fail() { echo "::error title=mutation-full::$1"; exit 1; }
+          case "$WORKING_DIRECTORY" in
+            '') fail "working-directory is empty; use . for the repository root." ;;
+            /*) fail "working-directory '$(clean "$WORKING_DIRECTORY")' is absolute; it is a path inside the checkout." ;;
+            *[]*?[{}!]*|*@\(*|*+\(*) fail "working-directory '$(clean "$WORKING_DIRECTORY")' holds a character that is a pattern in a cache or artifact path." ;;
+          esac
+          case "/$WORKING_DIRECTORY/" in
+            */../*) fail "working-directory '$(clean "$WORKING_DIRECTORY")' has a '..' component." ;;
+          esac
+          workspace=$(realpath -e -- "$GITHUB_WORKSPACE")
+          resolved=$(realpath -e -- "$GITHUB_WORKSPACE/$WORKING_DIRECTORY" 2>/dev/null) ||
+            fail "working-directory '$(clean "$WORKING_DIRECTORY")' does not exist in the checkout."
+          [ -d "$resolved" ] || fail "working-directory '$(clean "$WORKING_DIRECTORY")' is not a directory."
+          case "$resolved/" in
+            "$workspace"/*) ;;
+            *) fail "working-directory '$(clean "$WORKING_DIRECTORY")' resolves outside the checkout." ;;
+          esac
+          prefix=
+          [ "$resolved" = "$workspace" ] || prefix="${resolved#"$workspace"/}/"
+
+          file="$INCREMENTAL_FILE"
+          while [ "${file#./}" != "$file" ]; do file="${file#./}"; done
+          case "$file" in
+            '' | */) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' does not name a file." ;;
+            /*) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' is absolute; it is a path inside the working directory." ;;
+            *[]*?[{}!]*|*@\(*|*+\(*) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' holds a character that is a pattern in a cache or artifact path." ;;
+          esac
+          case "/$file/" in
+            */../* | *//* | */./*) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' has an empty, '.' or '..' component." ;;
+          esac
+          echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+          echo "incremental=$prefix$file" >> "$GITHUB_OUTPUT"
 
       - name: Decide whether anything can have moved the score
         id: changed
@@ -418,7 +557,9 @@ jobs:
             exit 0
           fi
 
-          # SCORE_PATHS is a whitespace-separated pathspec list: split it into one argument each.
+          # This step runs in the working directory, so a pathspec is read from there; `:/` names one
+          # from the repository root. SCORE_PATHS is a whitespace-separated pathspec list: split it into
+          # one argument each.
           # git matches each pathspec itself. A wildcard one has to match a whole file path, so a
           # glob that names a directory also needs everything under it; `:` entries stay as written.
           read -r -a score_paths <<< "${SCORE_PATHS//$'\n'/ }"
@@ -447,14 +588,15 @@ jobs:
             fi
           fi
           # The Node version can move the score, so the file that names it counts whatever the
-          # caller's score-paths say; a literal pathspec, so no character in it is a glob. An empty
-          # list already means the whole tree, which the file is part of.
+          # caller's score-paths say. It is named from the repository root, where the setup action
+          # reads it, though this step runs in the working directory, and literally, so no character
+          # in it is a glob. An empty list already means the whole tree, which the file is part of.
           if [ -n "$NODE_VERSION_FILE" ] && [ "${#score_paths[@]}" -gt 0 ]; then
-            score_paths+=(":(literal)${NODE_VERSION_FILE}")
+            score_paths+=(":(top,literal)${NODE_VERSION_FILE}")
             # A symlink moves the version when its target changes, so the target counts as well.
             # Only the final target: a link in the middle of a chain is not followed.
             target=${resolved#"$workspace"/}
-            [ "$target" = "$NODE_VERSION_FILE" ] || score_paths+=(":(literal)${target}")
+            [ "$target" = "$NODE_VERSION_FILE" ] || score_paths+=(":(top,literal)${target}")
           fi
           if git diff --quiet "$last" HEAD -- "${score_paths[@]}"; then
             echo "run=false" >> "$GITHUB_OUTPUT"
@@ -569,6 +711,9 @@ jobs:
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       contents: read
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
     strategy:
       # One lost shard must not cancel the others: it is rerun alone, and the others' work stands.
       fail-fast: false
@@ -578,6 +723,51 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Check the working directory and the incremental file
+        id: paths
+        # Not in the working directory: it is what this step checks, and it may not exist.
+        working-directory: ${{ github.workspace }}
+        env:
+          WORKING_DIRECTORY: ${{ inputs.working-directory }}
+          INCREMENTAL_FILE: ${{ inputs.incremental-file }}
+        # Both are caller input and both end up in a cache path, an artifact path and a command's
+        # working directory, so neither may reach outside the checkout or be read as a pattern.
+        run: |
+          set -euo pipefail
+          clean() { printf '%s' "$1" | tr -d '\000-\037\177' | cut -c1-200; }
+          fail() { echo "::error title=mutation-full::$1"; exit 1; }
+          case "$WORKING_DIRECTORY" in
+            '') fail "working-directory is empty; use . for the repository root." ;;
+            /*) fail "working-directory '$(clean "$WORKING_DIRECTORY")' is absolute; it is a path inside the checkout." ;;
+            *[]*?[{}!]*|*@\(*|*+\(*) fail "working-directory '$(clean "$WORKING_DIRECTORY")' holds a character that is a pattern in a cache or artifact path." ;;
+          esac
+          case "/$WORKING_DIRECTORY/" in
+            */../*) fail "working-directory '$(clean "$WORKING_DIRECTORY")' has a '..' component." ;;
+          esac
+          workspace=$(realpath -e -- "$GITHUB_WORKSPACE")
+          resolved=$(realpath -e -- "$GITHUB_WORKSPACE/$WORKING_DIRECTORY" 2>/dev/null) ||
+            fail "working-directory '$(clean "$WORKING_DIRECTORY")' does not exist in the checkout."
+          [ -d "$resolved" ] || fail "working-directory '$(clean "$WORKING_DIRECTORY")' is not a directory."
+          case "$resolved/" in
+            "$workspace"/*) ;;
+            *) fail "working-directory '$(clean "$WORKING_DIRECTORY")' resolves outside the checkout." ;;
+          esac
+          prefix=
+          [ "$resolved" = "$workspace" ] || prefix="${resolved#"$workspace"/}/"
+
+          file="$INCREMENTAL_FILE"
+          while [ "${file#./}" != "$file" ]; do file="${file#./}"; done
+          case "$file" in
+            '' | */) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' does not name a file." ;;
+            /*) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' is absolute; it is a path inside the working directory." ;;
+            *[]*?[{}!]*|*@\(*|*+\(*) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' holds a character that is a pattern in a cache or artifact path." ;;
+          esac
+          case "/$file/" in
+            */../* | *//* | */./*) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' has an empty, '.' or '..' component." ;;
+          esac
+          echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+          echo "incremental=$prefix$file" >> "$GITHUB_OUTPUT"
 
       - name: Require this workflow's own commit
         # `job.workflow_*` names the reusable workflow's repository and commit. If it were ever
@@ -715,10 +905,10 @@ jobs:
         with:
           name: mutation-shard-${{ matrix.shard }}
           path: |
-            reports/stryker-shard-${{ matrix.shard }}.json
-            reports/shard-${{ matrix.shard }}.meta
-            reports/shard-${{ matrix.shard }}.resources
-            reports/shard-${{ matrix.shard }}.log
+            ${{ steps.paths.outputs.prefix }}reports/stryker-shard-${{ matrix.shard }}.json
+            ${{ steps.paths.outputs.prefix }}reports/shard-${{ matrix.shard }}.meta
+            ${{ steps.paths.outputs.prefix }}reports/shard-${{ matrix.shard }}.resources
+            ${{ steps.paths.outputs.prefix }}reports/shard-${{ matrix.shard }}.log
 
       - name: Wait before retrying the upload
         if: always() && steps.upload.outcome == 'failure'
@@ -732,10 +922,10 @@ jobs:
         with:
           name: mutation-shard-${{ matrix.shard }}-retry
           path: |
-            reports/stryker-shard-${{ matrix.shard }}.json
-            reports/shard-${{ matrix.shard }}.meta
-            reports/shard-${{ matrix.shard }}.resources
-            reports/shard-${{ matrix.shard }}.log
+            ${{ steps.paths.outputs.prefix }}reports/stryker-shard-${{ matrix.shard }}.json
+            ${{ steps.paths.outputs.prefix }}reports/shard-${{ matrix.shard }}.meta
+            ${{ steps.paths.outputs.prefix }}reports/shard-${{ matrix.shard }}.resources
+            ${{ steps.paths.outputs.prefix }}reports/shard-${{ matrix.shard }}.log
 
   aggregate:
     name: Aggregate mutation shards
@@ -747,10 +937,58 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Check the working directory and the incremental file
+        id: paths
+        # Not in the working directory: it is what this step checks, and it may not exist.
+        working-directory: ${{ github.workspace }}
+        env:
+          WORKING_DIRECTORY: ${{ inputs.working-directory }}
+          INCREMENTAL_FILE: ${{ inputs.incremental-file }}
+        # Both are caller input and both end up in a cache path, an artifact path and a command's
+        # working directory, so neither may reach outside the checkout or be read as a pattern.
+        run: |
+          set -euo pipefail
+          clean() { printf '%s' "$1" | tr -d '\000-\037\177' | cut -c1-200; }
+          fail() { echo "::error title=mutation-full::$1"; exit 1; }
+          case "$WORKING_DIRECTORY" in
+            '') fail "working-directory is empty; use . for the repository root." ;;
+            /*) fail "working-directory '$(clean "$WORKING_DIRECTORY")' is absolute; it is a path inside the checkout." ;;
+            *[]*?[{}!]*|*@\(*|*+\(*) fail "working-directory '$(clean "$WORKING_DIRECTORY")' holds a character that is a pattern in a cache or artifact path." ;;
+          esac
+          case "/$WORKING_DIRECTORY/" in
+            */../*) fail "working-directory '$(clean "$WORKING_DIRECTORY")' has a '..' component." ;;
+          esac
+          workspace=$(realpath -e -- "$GITHUB_WORKSPACE")
+          resolved=$(realpath -e -- "$GITHUB_WORKSPACE/$WORKING_DIRECTORY" 2>/dev/null) ||
+            fail "working-directory '$(clean "$WORKING_DIRECTORY")' does not exist in the checkout."
+          [ -d "$resolved" ] || fail "working-directory '$(clean "$WORKING_DIRECTORY")' is not a directory."
+          case "$resolved/" in
+            "$workspace"/*) ;;
+            *) fail "working-directory '$(clean "$WORKING_DIRECTORY")' resolves outside the checkout." ;;
+          esac
+          prefix=
+          [ "$resolved" = "$workspace" ] || prefix="${resolved#"$workspace"/}/"
+
+          file="$INCREMENTAL_FILE"
+          while [ "${file#./}" != "$file" ]; do file="${file#./}"; done
+          case "$file" in
+            '' | */) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' does not name a file." ;;
+            /*) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' is absolute; it is a path inside the working directory." ;;
+            *[]*?[{}!]*|*@\(*|*+\(*) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' holds a character that is a pattern in a cache or artifact path." ;;
+          esac
+          case "/$file/" in
+            */../* | *//* | */./*) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' has an empty, '.' or '..' component." ;;
+          esac
+          echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+          echo "incremental=$prefix$file" >> "$GITHUB_OUTPUT"
 
       - name: Require this workflow's own commit
         # `job.workflow_*` names the reusable workflow's repository and commit. If it were ever
@@ -820,6 +1058,7 @@ jobs:
         # there; it is a directory the caller's own Stryker config already writes to and ignores.
         env:
           STRYKER_CONFIG: ${{ inputs.stryker-config }}
+          INCREMENTAL_FILE: ${{ inputs.incremental-file }}
         run: |
           set -euo pipefail
           tools="$MUTATION_TOOLS"
@@ -828,19 +1067,20 @@ jobs:
           mapfile -t files <<< "$listed"
           mkdir -p reports/mutation
           node "$tools/merge.mjs" --plan "$RUNNER_TEMP/mutation-plan/plan.json" --config "$STRYKER_CONFIG" \
-            --out reports/stryker-incremental.json --shards "${files[@]}"
+            --out "$INCREMENTAL_FILE" --shards "${files[@]}"
           # The same file under the name the next run's plan reads its weights from.
-          cp reports/stryker-incremental.json reports/mutation/mutation.json
+          cp "$INCREMENTAL_FILE" reports/mutation/mutation.json
 
       - name: Score the merged report and enforce the break threshold
         env:
           STRYKER_CONFIG: ${{ inputs.stryker-config }}
           BREAK_THRESHOLD: ${{ inputs.break-threshold }}
+          INCREMENTAL_FILE: ${{ inputs.incremental-file }}
         run: |
           set -euo pipefail
           echo "### Mutation score" >> "$GITHUB_STEP_SUMMARY"
           node "$MUTATION_TOOLS/score.mjs" \
-            --report reports/stryker-incremental.json --config "$STRYKER_CONFIG" --break "$BREAK_THRESHOLD"
+            --report "$INCREMENTAL_FILE" --config "$STRYKER_CONFIG" --break "$BREAK_THRESHOLD"
 
       - name: Check the mutation run ran every unit test
         # On the MERGED report, and before the baseline is saved, for the reason the single job
@@ -852,6 +1092,8 @@ jobs:
           exempt: ${{ inputs.inventory-exempt }}
           jest-config: ${{ inputs.inventory-jest-config }}
           node-options: ${{ inputs.inventory-node-options }}
+          report: ${{ inputs.incremental-file }}
+          working-directory: ${{ inputs.working-directory }}
 
       - name: Report time and CPU
         if: always()
@@ -878,7 +1120,7 @@ jobs:
         # The key is this run's own, as in the single job.
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: reports/stryker-incremental.json
+          path: ${{ steps.paths.outputs.incremental }}
           key: stryker-incremental-${{ github.sha }}-full-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Upload the merged mutation report
@@ -886,4 +1128,4 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: mutation-full
-          path: reports/mutation/
+          path: ${{ steps.paths.outputs.prefix }}reports/mutation/

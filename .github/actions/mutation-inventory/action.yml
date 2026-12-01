@@ -2,8 +2,8 @@ name: Mutation inventory
 description: >-
   Fail (or warn) when the mutation run did not run every unit test. Runs the library's unit suite
   with `jest --json` and compares the tests it executed with the tests the Stryker run recorded in
-  its own incremental report. Must run after `stryker run`, from the workspace root, with
-  dependencies installed.
+  its own incremental report. Must run after `stryker run`, with dependencies installed, in the
+  repository root or in the `working-directory` the run was made in.
 
 inputs:
   mode:
@@ -35,12 +35,21 @@ inputs:
       `NODE_OPTIONS` for the Jest call only. Empty leaves `NODE_OPTIONS` as the job has it.
     required: false
     default: ''
+  working-directory:
+    description: >-
+      Directory, relative to the repository root, the package was mutated in. The Jest config, the
+      exempt file and the report are read from it, and Jest runs there. Dependencies are the
+      repository's own, installed at its root. A path inside the checkout without `..`: the
+      mutation-full workflow checks it, and a caller of this action on its own checks it too.
+    required: false
+    default: .
 
 runs:
   using: composite
   steps:
     - name: Compare the unit suite with the mutation run
       shell: bash
+      working-directory: ${{ inputs.working-directory }}
       env:
         MODE: ${{ inputs.mode }}
         JEST_CONFIG: ${{ inputs.jest-config }}

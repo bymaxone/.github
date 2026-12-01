@@ -336,8 +336,13 @@ test('the baseline mutation-full saves is one the per-push restore finds', () =>
     .flatMap((job) => job.steps ?? [])
     .filter((s) => String(s.uses).startsWith('actions/cache/save@'));
   assert.ok(saves.length > 0);
+  // The saved path is the incremental file under the working directory, which the checking step
+  // computes; with the defaults both name the file the per-push restore reads.
+  const inputs = call(load('mutation-full.yml')).inputs;
+  assert.equal(inputs['working-directory'].default, '.');
+  assert.equal(inputs['incremental-file'].default, restore.path);
   for (const save of saves) {
-    assert.equal(save.with.path, restore.path);
+    assert.equal(save.with.path, '${{ steps.paths.outputs.incremental }}');
     assert.ok(save.with.key.startsWith(restore['restore-keys'].trim()), save.with.key);
   }
 });

@@ -33,6 +33,19 @@ on:
       - .github/workflows/mutation-full.yml
       - .github/workflows/mutation-full-selftest.yml
       - .github/scripts/mutation-shards/**
+      - .github/actions/mutation-inventory/**
+      - fixture/**
+      - package.json
+      - pnpm-lock.yaml
+      - stryker.config.json
+      - jest.config.js
+      - jest.stryker.config.js
+  pull_request:
+    paths:
+      - .github/workflows/mutation-full.yml
+      - .github/workflows/mutation-full-selftest.yml
+      - .github/scripts/mutation-shards/**
+      - .github/actions/mutation-inventory/**
       - fixture/**
       - package.json
       - pnpm-lock.yaml
@@ -48,8 +61,11 @@ env:
   GH_TELEMETRY: 'false'
 
 jobs:
+  # control, sharded and compare run on the default branch only: the reusable workflow refuses any
+  # other ref, so on a pull request only special-paths runs.
   control:
     name: Single cold run (control)
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -78,6 +94,7 @@ jobs:
 
   sharded:
     name: Sharded cold run
+    if: github.event_name != 'pull_request'
     permissions:
       contents: read
       # The plan job lists the last successful run to weight the split.
@@ -94,9 +111,11 @@ jobs:
         fixture/ package.json pnpm-lock.yaml stryker.config.json jest.config.js
         jest.stryker.config.js .github/scripts .github/workflows/mutation-full.yml
         .github/workflows/mutation-full-selftest.yml
+        .github/actions/mutation-inventory
 
   compare:
     name: Sharded run equals the single run
+    if: github.event_name != 'pull_request'
     needs: [control, sharded]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -171,3 +190,80 @@ jobs:
           extra=$(node .github/scripts/mutation-shards/compare.mjs --unmatched "$RUNNER_TEMP/control/stryker-incremental.json")
           echo "Results only the merged file can reuse (single run's file records an unmatched test id): $extra"
           test "$(reused "$sreuse")" -eq "$(( $(reused "$creuse") + extra ))"
+
+  # Two things the fixture above cannot show: a path with a bracket, as a Next.js app has, reaches
+  # Stryker as a pattern that matches it, and the inventory action reads a package that is in a
+  # subdirectory. The package is written at run time, in a repository of its own inside the
+  # workspace, so nothing about it is tracked here and the fixture's workspace spec never sees it.
+  special-paths:
+    name: Bracket paths and a working directory
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: bymaxone/.github/.github/actions/setup-node-pnpm@v1
+
+      - name: Plan and run a package with app/[id] and app/(group) in a subdirectory
+        run: |
+          set -euo pipefail
+          tools="$GITHUB_WORKSPACE/.github/scripts/mutation-shards"
+          root="$GITHUB_WORKSPACE/selftest-wd"
+          pkg="$root/pkg"
+          mkdir -p "$pkg/app/[id]" "$pkg/app/(group)"
+          git -C "$root" init -q
+          cat > "$pkg/app/[id]/page.js" <<'JS'
+          exports.title = (id) => (id > 0 ? 'item' : 'none');
+          JS
+          cat > "$pkg/app/(group)/page.js" <<'JS'
+          exports.label = (n) => (n === 1 ? 'one' : 'many');
+          JS
+          cat > "$pkg/app.spec.js" <<'JS'
+          const a = require('./app/[id]/page.js');
+          const b = require('./app/(group)/page.js');
+          test('title', () => { expect(a.title(1)).toBe('item'); expect(a.title(0)).toBe('none'); });
+          test('label', () => { expect(b.label(1)).toBe('one'); expect(b.label(2)).toBe('many'); });
+          JS
+          cat > "$pkg/jest.config.js" <<'JS'
+          module.exports = { testEnvironment: 'node' };
+          JS
+          cat > "$pkg/stryker.config.json" <<'JSON'
+          {
+            "plugins": ["@stryker-mutator/jest-runner"],
+            "testRunner": "jest",
+            "jest": { "projectType": "custom", "configFile": "jest.config.js" },
+            "mutate": ["app/**/*.js"],
+            "reporters": ["json"],
+            "incrementalFile": "reports/stryker-incremental.json"
+          }
+          JSON
+          git -C "$root" add -A
+          git -C "$root" -c user.name=selftest -c user.email=selftest@example.invalid -c commit.gpgsign=false commit -qm fixture
+          cd "$pkg"
+          node "$tools/plan.mjs" --config stryker.config.json --shards 1 --out "$RUNNER_TEMP/bracket-plan"
+          node "$tools/shard-config.mjs" --config stryker.config.json --plan "$RUNNER_TEMP/bracket-plan/plan.json" --index 1 --out "$RUNNER_TEMP/bracket-shard.json"
+          # The planned path stays literal; only the pattern handed to Stryker encodes the bracket.
+          grep -F 'app/[id]/page.js' "$RUNNER_TEMP/bracket-plan/plan.json"
+          grep -F 'app/[[]id]/page.js' "$RUNNER_TEMP/bracket-shard.json"
+          pnpm exec stryker run "$RUNNER_TEMP/bracket-shard.json"
+          node -e '
+            const r = require(process.cwd() + "/reports/mutation/shard-1.json");
+            const n = Object.fromEntries(Object.entries(r.files).map(([f, v]) => [f, v.mutants.length]));
+            console.log(JSON.stringify(n));
+            for (const f of ["app/[id]/page.js", "app/(group)/page.js"]) {
+              if (!(n[f] > 0)) { console.error("no mutants for " + f); process.exit(1); }
+            }
+          '
+
+      # By local path, so it is this commit's action that runs, not the one the `v1` tag points at.
+      - name: Check the inventory of that package from its directory
+        uses: ./.github/actions/mutation-inventory
+        with:
+          mode: enforce
+          jest-config: jest.config.js
+          report: reports/stryker-shard-1.json
+          working-directory: selftest-wd/pkg
