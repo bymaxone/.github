@@ -65,10 +65,18 @@ export function copiesFor(entries, repo, templates, dir) {
 
 const run = (bin, args, cwd) => spawnSync(bin, args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 
+/** `items` counted: a Map from each item to how many times it occurs. */
+const tally = (items) => {
+  const counts = new Map();
+  for (const item of items) counts.set(item, (counts.get(item) ?? 0) + 1);
+  return counts;
+};
+
 /**
- * ESLint on `files` from `lib`: `{ code, problems }`, each problem `file\trule\tseverity\tmessage` without a line,
- * so a problem the copy already had matches after the bytes move. `problems` is null when ESLint did not report
- * (a crash or a broken config); `code` is null when the library has no ESLint.
+ * ESLint on `files` from `lib`: `{ code, problems }`, `problems` counting each `file\trule\tseverity\tmessage`.
+ * The key has no line, so a problem the copy already had matches after the bytes move; the count keeps a second,
+ * identical problem from hiding behind the first. `problems` is null when ESLint did not report (a crash or a
+ * broken config); `code` is null when the library has no ESLint.
  */
 export function eslint(lib, files, exec = run) {
   const bin = join(lib, 'node_modules', '.bin', 'eslint');
@@ -80,21 +88,25 @@ export function eslint(lib, files, exec = run) {
   } catch {
     return { code: r.status ?? 2, problems: null, detail: (r.stderr || r.stdout || '').trim() };
   }
-  const problems = new Set();
+  const keys = [];
   for (const { filePath, messages } of parsed) {
     const file = relative(lib, filePath).split(sep).join('/');
-    for (const m of messages) problems.add(`${file}\t${m.ruleId ?? 'fatal'}\t${m.severity}\t${m.message}`);
+    for (const m of messages) keys.push(`${file}\t${m.ruleId ?? 'fatal'}\t${m.severity}\t${m.message}`);
   }
-  return { code: r.status, problems };
+  return { code: r.status, problems: tally(keys) };
 }
 
-/** Prettier on `files` from `lib`: `{ code, problems }`, each problem a file it would change; null as for ESLint. */
+/**
+ * Prettier on `files` from `lib`: `{ code, problems }`, each problem a file it would change; null as for ESLint.
+ * Prettier names a file, not what in it is unformatted, so a file the library's own copy already leaves unformatted
+ * is `known` whatever else the template bytes change in it.
+ */
 export function prettier(lib, files, exec = run) {
   const bin = join(lib, 'node_modules', '.bin', 'prettier');
   if (!existsSync(bin)) return { code: null, problems: null };
   const r = exec(bin, ['--list-different', ...files], lib);
   if (r.status !== 0 && r.status !== 1) return { code: r.status ?? 2, problems: null, detail: (r.stderr || '').trim() };
-  return { code: r.status, problems: new Set(r.stdout.split('\n').map((l) => l.trim()).filter(Boolean)) };
+  return { code: r.status, problems: tally(r.stdout.split('\n').map((l) => l.trim()).filter(Boolean)) };
 }
 
 /**
@@ -109,8 +121,8 @@ export function verdict(before, after) {
     const same = before && before.problems === null && before.code === after.code;
     return { status: same ? 'known' : 'fail', added: [after.detail || `exit code ${after.code}`] };
   }
-  const had = before?.problems ?? new Set();
-  const added = [...after.problems].filter((p) => !had.has(p));
+  const had = before?.problems ?? new Map();
+  const added = [...after.problems].filter(([p, n]) => n > (had.get(p) ?? 0)).map(([p]) => p);
   return { status: added.length ? 'fail' : 'known', added };
 }
 
@@ -134,7 +146,8 @@ export function checkLibrary(lib, files, tools = { eslint, prettier }) {
 
 // Text from a library's tools reaches a workflow command: no control characters, bounded, and no `::` or `%`,
 // so it cannot end the annotation early or start another one.
-const clean = (s) => String(s).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/::/g, ': :').replace(/%/g, '%25').slice(0, 300);
+const clean = (s) =>
+  String(s).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/:(?=:)/g, ': ').replace(/%/g, '%25').slice(0, 300);
 
 /** The summary row and the annotations for one library; `failed` is true when either tool failed. */
 export function report(repo, sha, count, result) {

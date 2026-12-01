@@ -13,7 +13,12 @@ const ENTRIES = [
   { repo: 'o/a', template: 'two' },
   { repo: 'o/p', template: 'one', private: true },
 ];
-const set = (...items) => new Set(items);
+/** The problem counts the tool wrappers return: each item once per occurrence. */
+const set = (...items) => {
+  const counts = new Map();
+  for (const item of items) counts.set(item, (counts.get(item) ?? 0) + 1);
+  return counts;
+};
 
 // Scenario: only a path inside a template's own directory names it; the README beside the templates names none.
 test('a changed path names the template whose directory holds it', () => {
@@ -166,4 +171,31 @@ test('the report fails on a failed tool and keeps tool text inside its annotatio
   assert.ok(out.lines[1].startsWith('::notice title=script-template-lint::o/a prettier:'));
   const clean = report('o/a', 'f'.repeat(40), 1, { eslint: { status: 'pass', added: [] }, prettier: { status: 'n/a', added: [] } });
   assert.deepEqual([clean.failed, clean.lines], [false, []]);
+});
+
+// Scenario: the library's copy already has one `no-explicit-any`, and the template bytes add a second, identical one
+// in the same file. The second is a problem the bytes add, so it fails.
+test('a second identical problem the template bytes add fails', () => {
+  const lib = library('eslint');
+  const message = { ruleId: '@typescript-eslint/no-explicit-any', severity: 2, message: 'Unexpected any.' };
+  const output = (count) => () => ({
+    status: 1,
+    stdout: JSON.stringify([{ filePath: join(lib, 'scripts', 'a.ts'), messages: Array(count).fill(message) }]),
+    stderr: '',
+  });
+  const before = eslint(lib, ['scripts/a.ts'], output(1));
+  const after = eslint(lib, ['scripts/a.ts'], output(2));
+  assert.equal(verdict(before, after).status, 'fail');
+  assert.equal(verdict(before, eslint(lib, ['scripts/a.ts'], output(1))).status, 'known');
+});
+
+// Scenario: a run of three or more colons in tool text still leaves no `::` after the annotation's own prefix.
+test('no run of colons in tool text survives as a command separator', () => {
+  const out = report('o/a', 'f'.repeat(40), 1, {
+    eslint: { status: 'fail', added: ['a ::: b :::: c'] },
+    prettier: { status: 'pass', added: [] },
+  });
+  const prefix = '::error title=script-template-lint::';
+  assert.ok(out.lines[0].startsWith(prefix));
+  assert.ok(!out.lines[0].slice(prefix.length).includes('::'), out.lines[0]);
 });
