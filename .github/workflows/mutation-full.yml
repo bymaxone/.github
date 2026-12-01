@@ -243,9 +243,29 @@ jobs:
               *[*?[]*) score_paths+=("${path%/}/*") ;;
             esac
           done
+          # A version file the setup action would refuse must reach it, or a typo skips the run
+          # silently: anything that is not a regular file inside the workspace, without '..', runs.
+          if [ -n "$NODE_VERSION_FILE" ]; then
+            resolved=$(realpath -e -- "$GITHUB_WORKSPACE/$NODE_VERSION_FILE" 2>/dev/null || true)
+            case "/$NODE_VERSION_FILE/" in
+              //* | */../*) resolved= ;;
+            esac
+            case "$resolved" in
+              "$(realpath -e -- "$GITHUB_WORKSPACE")"/*) [ -f "$resolved" ] || resolved= ;;
+              *) resolved= ;;
+            esac
+            if [ -z "$resolved" ]; then
+              echo "run=true" >> "$GITHUB_OUTPUT"
+              echo "node-version-file '$NODE_VERSION_FILE' is not a regular file inside the workspace — running, so the setup reports it."
+              exit 0
+            fi
+          fi
           # The Node version can move the score, so the file that names it counts whatever the
-          # caller's score-paths say; a literal pathspec, so no character in it is a glob.
-          [ -z "$NODE_VERSION_FILE" ] || score_paths+=(":(literal)${NODE_VERSION_FILE}")
+          # caller's score-paths say; a literal pathspec, so no character in it is a glob. An empty
+          # list already means the whole tree, which the file is part of.
+          if [ -n "$NODE_VERSION_FILE" ] && [ "${#score_paths[@]}" -gt 0 ]; then
+            score_paths+=(":(literal)${NODE_VERSION_FILE}")
+          fi
           if git diff --quiet "$last" HEAD -- "${score_paths[@]}"; then
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "Nothing that can move the score changed since $last — skipping."
@@ -403,9 +423,29 @@ jobs:
               *[*?[]*) score_paths+=("${path%/}/*") ;;
             esac
           done
+          # A version file the setup action would refuse must reach it, or a typo skips the run
+          # silently: anything that is not a regular file inside the workspace, without '..', runs.
+          if [ -n "$NODE_VERSION_FILE" ]; then
+            resolved=$(realpath -e -- "$GITHUB_WORKSPACE/$NODE_VERSION_FILE" 2>/dev/null || true)
+            case "/$NODE_VERSION_FILE/" in
+              //* | */../*) resolved= ;;
+            esac
+            case "$resolved" in
+              "$(realpath -e -- "$GITHUB_WORKSPACE")"/*) [ -f "$resolved" ] || resolved= ;;
+              *) resolved= ;;
+            esac
+            if [ -z "$resolved" ]; then
+              echo "run=true" >> "$GITHUB_OUTPUT"
+              echo "node-version-file '$NODE_VERSION_FILE' is not a regular file inside the workspace — running, so the setup reports it."
+              exit 0
+            fi
+          fi
           # The Node version can move the score, so the file that names it counts whatever the
-          # caller's score-paths say; a literal pathspec, so no character in it is a glob.
-          [ -z "$NODE_VERSION_FILE" ] || score_paths+=(":(literal)${NODE_VERSION_FILE}")
+          # caller's score-paths say; a literal pathspec, so no character in it is a glob. An empty
+          # list already means the whole tree, which the file is part of.
+          if [ -n "$NODE_VERSION_FILE" ] && [ "${#score_paths[@]}" -gt 0 ]; then
+            score_paths+=(":(literal)${NODE_VERSION_FILE}")
+          fi
           if git diff --quiet "$last" HEAD -- "${score_paths[@]}"; then
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "Nothing that can move the score changed since $last — skipping."
