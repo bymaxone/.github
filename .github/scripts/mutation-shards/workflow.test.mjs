@@ -299,18 +299,20 @@ test('the decide step counts the Node version file as able to move the score', (
   try {
     const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8' }).trim();
     git('init', '-q');
-    for (const file of ['src/a.js', '.nvmrc', '[x].nvmrc', 'x.nvmrc', 'stable.nvmrc', 'adir/f']) {
+    for (const file of ['src/a.js', '.nvmrc', '[x].nvmrc', 'x.nvmrc', 'stable.nvmrc', 'adir/f', 'cfg/node-version']) {
       mkdirSync(dirname(join(dir, file)), { recursive: true });
       writeFileSync(join(dir, file), '24');
     }
     writeFileSync(join(root, 'outside.nvmrc'), '22');
     symlinkSync(join(root, 'outside.nvmrc'), join(dir, 'link-out'));
     symlinkSync(join(dir, 'stable.nvmrc'), join(dir, 'link-in'));
+    symlinkSync(join(dir, 'cfg/node-version'), join(dir, 'link-cfg'));
     git('add', '-A');
     git('commit', '-qm', 'base');
     const last = git('rev-parse', 'HEAD');
     writeFileSync(join(dir, '.nvmrc'), '26');
     writeFileSync(join(dir, 'x.nvmrc'), '26');
+    writeFileSync(join(dir, 'cfg/node-version'), '26');
     git('commit', '-qam', 'upgrade node');
     const decide = (versionFile, paths = 'src/') => {
       const out = join(dir, '.git/out');
@@ -323,6 +325,8 @@ test('the decide step counts the Node version file as able to move the score', (
     assert.equal(decide('[x].nvmrc'), 'run=false', 'the name is literal, so [x] does not match x.nvmrc');
     assert.equal(decide('stable.nvmrc'), 'run=false', 'a valid file that did not change does not run it');
     assert.equal(decide('link-in'), 'run=false', 'a symlink that stays inside the workspace is valid');
+    // The version moves when the target of a symlink changes, though the link entry itself does not.
+    assert.equal(decide('link-cfg'), 'run=true', 'only the target of the link changed');
     // Every file the setup action refuses reaches it, changed or not: it is the one that says why.
     for (const bad of ['missing.nvmrc', 'adir', 'link-out', join(dir, 'stable.nvmrc'), '../outside.nvmrc', 'adir/../stable.nvmrc', 'adir/..']) {
       assert.equal(decide(bad), 'run=true', bad);

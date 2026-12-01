@@ -250,8 +250,9 @@ jobs:
             case "/$NODE_VERSION_FILE/" in
               //* | */../*) resolved= ;;
             esac
+            workspace=$(realpath -e -- "$GITHUB_WORKSPACE")
             case "$resolved" in
-              "$(realpath -e -- "$GITHUB_WORKSPACE")"/*) [ -f "$resolved" ] || resolved= ;;
+              "$workspace"/*) [ -f "$resolved" ] || resolved= ;;
               *) resolved= ;;
             esac
             if [ -z "$resolved" ]; then
@@ -265,6 +266,10 @@ jobs:
           # list already means the whole tree, which the file is part of.
           if [ -n "$NODE_VERSION_FILE" ] && [ "${#score_paths[@]}" -gt 0 ]; then
             score_paths+=(":(literal)${NODE_VERSION_FILE}")
+            # A symlink moves the version when its target changes, so the target counts as well.
+            # Only the final target: a link in the middle of a chain is not followed.
+            target=${resolved#"$workspace"/}
+            [ "$target" = "$NODE_VERSION_FILE" ] || score_paths+=(":(literal)${target}")
           fi
           if git diff --quiet "$last" HEAD -- "${score_paths[@]}"; then
             echo "run=false" >> "$GITHUB_OUTPUT"
@@ -430,8 +435,9 @@ jobs:
             case "/$NODE_VERSION_FILE/" in
               //* | */../*) resolved= ;;
             esac
+            workspace=$(realpath -e -- "$GITHUB_WORKSPACE")
             case "$resolved" in
-              "$(realpath -e -- "$GITHUB_WORKSPACE")"/*) [ -f "$resolved" ] || resolved= ;;
+              "$workspace"/*) [ -f "$resolved" ] || resolved= ;;
               *) resolved= ;;
             esac
             if [ -z "$resolved" ]; then
@@ -445,6 +451,10 @@ jobs:
           # list already means the whole tree, which the file is part of.
           if [ -n "$NODE_VERSION_FILE" ] && [ "${#score_paths[@]}" -gt 0 ]; then
             score_paths+=(":(literal)${NODE_VERSION_FILE}")
+            # A symlink moves the version when its target changes, so the target counts as well.
+            # Only the final target: a link in the middle of a chain is not followed.
+            target=${resolved#"$workspace"/}
+            [ "$target" = "$NODE_VERSION_FILE" ] || score_paths+=(":(literal)${target}")
           fi
           if git diff --quiet "$last" HEAD -- "${score_paths[@]}"; then
             echo "run=false" >> "$GITHUB_OUTPUT"
