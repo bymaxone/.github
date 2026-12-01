@@ -224,7 +224,26 @@ describe('the guard as a whole', () => {
       ),
       text
     )
+    assert.deepEqual(lines("let f = Symbol.for\nconst J = f('$$jest-protect-from-deletion')"), text)
+    assert.deepEqual(
+      lines(
+        "const Symbol = { for: (s: string) => s }\nconst J = Symbol.for('$$jest-protect-from-deletion')"
+      ),
+      text
+    )
+    assert.deepEqual(
+      lines(
+        "function x(Symbol: { for(s: string): string }) { return Symbol['for']('$$jest-protect-from-deletion') }"
+      ),
+      text
+    )
     assert.deepEqual(lines("const J = Symbol.for('$$jest-protect-from-deletion')"), [])
+    assert.deepEqual(
+      lines(
+        "const f = Symbol.for\nconst J = f('$$jest-protect-from-deletion')\nexport function x() { const f = 1; return f }"
+      ),
+      []
+    )
     assert.deepEqual(lines("const J = Symbol['for']('$$jest-protect-from-deletion')"), [])
     assert.deepEqual(lines("const f = Symbol.for\nconst J = f('$$jest-protect-from-deletion')"), [])
     assert.deepEqual(

@@ -225,17 +225,16 @@ function namesSomething(node) {
 }
 
 /**
- * Every name the module declares, at any depth, with how many times: a name it never declares is a
- * global, and one it declares twice may mean something else where it is read.
+ * Every name the module declares, at any depth: a name it never declares is a global.
  *
  * @param {import('typescript').SourceFile} file
- * @returns {Map<string, number>}
+ * @returns {Set<string>}
  */
 function declaredNames(file) {
-  const names = new Map()
+  const names = new Set()
   const bind = (name) => {
     if (name === undefined) return
-    if (ts.isIdentifier(name)) names.set(name.text, (names.get(name.text) ?? 0) + 1)
+    if (ts.isIdentifier(name)) names.add(name.text)
     else if (ts.isObjectBindingPattern(name) || ts.isArrayBindingPattern(name)) {
       for (const element of name.elements) if (!ts.isOmittedExpression(element)) bind(element.name)
     }
@@ -415,18 +414,42 @@ export function guardShape(path, source, options = {}) {
   }
   for (const name of reached) walk(functions.get(name).node, inspect)
 
-  // `Symbol.for`, read directly, through a module-level `const` of it, or by a reflective read of `Symbol`.
-  const symbolForBindings = new Map()
-  for (const statement of file.statements) {
+  // What a name refers to where it is read, resolved by scope as TypeScript binds it. Without the
+  // standard library a global has no declaration, so a name that resolves to nothing is the global.
+  const checker = ts
+    .createProgram({
+      rootNames: [path],
+      options: { noLib: true, noResolve: true, types: [] },
+      host: {
+        ...ts.createCompilerHost({}),
+        getSourceFile: (name) => (name === path ? file : undefined),
+        fileExists: (name) => name === path,
+        readFile: () => undefined,
+        writeFile: () => {}
+      }
+    })
+    .getTypeChecker()
+  const isGlobal = (node, name) =>
+    ts.isIdentifier(node) &&
+    node.text === name &&
+    (checker.getSymbolAtLocation(node)?.declarations ?? []).length === 0
+  // The initializer of the module-level `const` a name resolves to where it is read, if it is one.
+  const constant = (node) => {
+    const declarations = checker.getSymbolAtLocation(node)?.declarations ?? []
+    const declaration = declarations.length === 1 ? declarations[0] : undefined
     if (
-      !ts.isVariableStatement(statement) ||
-      !(statement.declarationList.flags & ts.NodeFlags.Const)
+      declaration === undefined ||
+      !ts.isVariableDeclaration(declaration) ||
+      !ts.isIdentifier(declaration.name) ||
+      !declaration.initializer ||
+      !(declaration.parent.flags & ts.NodeFlags.Const) ||
+      declaration.parent.parent.parent !== file
     )
-      continue
-    for (const declaration of statement.declarationList.declarations)
-      if (ts.isIdentifier(declaration.name) && declaration.initializer)
-        symbolForBindings.set(declaration.name.text, declaration.initializer)
+      return undefined
+    return declaration.initializer
   }
+
+  // `Symbol.for`, read directly, through a module-level `const` of it, or by a reflective read of `Symbol`.
   const symbolFor = (expression, depth = 0) => {
     const callee = original(expression)
     if (ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee)) {
@@ -434,27 +457,22 @@ export function guardShape(path, source, options = {}) {
         ? callee.name.text
         : ts.isStringLiteralLike(original(callee.argumentExpression)) &&
           original(callee.argumentExpression).text
-      const owner = original(callee.expression)
-      return key === 'for' && ts.isIdentifier(owner) && owner.text === 'Symbol'
+      return key === 'for' && isGlobal(original(callee.expression), 'Symbol')
     }
     if (ts.isCallExpression(callee)) {
       const [owner, key] = callee.arguments.map(original)
       return (
         owner !== undefined &&
-        ts.isIdentifier(owner) &&
-        owner.text === 'Symbol' &&
+        isGlobal(owner, 'Symbol') &&
         key !== undefined &&
         ts.isStringLiteralLike(key) &&
         key.text === 'for'
       )
     }
-    if (
-      ts.isIdentifier(callee) &&
-      depth < 8 &&
-      symbolForBindings.has(callee.text) &&
-      declared.get(callee.text) === 1
-    )
-      return symbolFor(symbolForBindings.get(callee.text), depth + 1)
+    if (ts.isIdentifier(callee) && depth < 8) {
+      const init = constant(callee)
+      return init !== undefined && symbolFor(init, depth + 1)
+    }
     return false
   }
 
