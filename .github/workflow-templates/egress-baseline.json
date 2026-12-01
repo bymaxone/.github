@@ -42,6 +42,6 @@
   "notes": {
     "prod.app-api.stepsecurity.io": "The harden-runner agent's own API, resolved when the agent starts, so it appears in every job that runs it.",
     "agent.api.stepsecurity.io": "Tried by the agent before the host above; a build that cannot reach it can time out at the first step.",
-    "*.github.com": "In block mode the harden-runner agent (step-security/agent 0.18.1, used by harden-runner 2.23.0) also allows, on port 443, the Actions domains of GitHub's meta API: github.com, *.github.com, *.githubapp.com, ghcr.io and the productionresultssa* result blobs. allowed-endpoints cannot narrow those, so a job reaches gh's telemetry host cafe.github.com unless GH_TELEMETRY is set to false."
+    "harden-runner block mode": "In block mode the harden-runner agent (step-security/agent 0.18.1, used by harden-runner 2.23.0) also allows, on port 443, the Actions domains of GitHub's meta API: github.com, *.github.com, *.githubapp.com, ghcr.io and the productionresultssa* result blobs. allowed-endpoints cannot narrow those, so a job reaches gh's telemetry host cafe.github.com unless GH_TELEMETRY is set to false."
   }
 }
