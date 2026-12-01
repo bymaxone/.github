@@ -2,9 +2,9 @@
 // bytes add from one the library's own copy already has.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { changedTemplates, checkLibrary, copiesFor, eslint, plan, prettier, report, verdict } from './lint-copies.mjs';
 
 const ENTRIES = [
@@ -198,4 +198,39 @@ test('no run of colons in tool text survives as a command separator', () => {
   const prefix = '::error title=script-template-lint::';
   assert.ok(out.lines[0].startsWith(prefix));
   assert.ok(!out.lines[0].slice(prefix.length).includes('::'), out.lines[0]);
+});
+
+/** A library directory whose node_modules/.bin/<tool> is a shell script printing `stdout`, so the real spawn runs. */
+function stubbed(tool, stdout) {
+  const lib = mkdtempSync(join(tmpdir(), 'lint-stub-'));
+  mkdirSync(join(lib, 'node_modules', '.bin'), { recursive: true });
+  const bin = join(lib, 'node_modules', '.bin', tool);
+  writeFileSync(bin, `#!/bin/sh\nprintf '%s\\n' '${stdout}'\n`);
+  chmodSync(bin, 0o755);
+  return lib;
+}
+
+// Scenario: the workflow passes `--lib library`, a path relative to the job's directory. The tools run inside the
+// library, so a relative binary path would be looked up under library/library and never start.
+test('the tools start when the library is named by a relative path', (t) => {
+  const eslintLib = stubbed('eslint', '[]');
+  const prettierLib = stubbed('prettier', '');
+  const home = process.cwd();
+  t.after(() => {
+    process.chdir(home);
+    [eslintLib, prettierLib].forEach((d) => rmSync(d, { recursive: true, force: true }));
+  });
+  // As in the job: the working directory holds the library, named by its bare directory name.
+  process.chdir(dirname(eslintLib));
+  assert.deepEqual(eslint(basename(eslintLib), ['a.mjs']), { code: 0, problems: new Map() });
+  assert.deepEqual(prettier(basename(prettierLib), ['a.mjs']), { code: 0, problems: new Map() });
+});
+
+// Scenario: the binary is there but cannot start. A tool that never ran says nothing about the bytes, so it must
+// not read as the library's known failure.
+test('a tool that cannot start is an error, not a known failure', (t) => {
+  const lib = stubbed('eslint', '[]');
+  t.after(() => rmSync(lib, { recursive: true, force: true }));
+  chmodSync(join(lib, 'node_modules', '.bin', 'eslint'), 0o644);
+  assert.throws(() => eslint(lib, ['a.mjs']), /did not start/);
 });

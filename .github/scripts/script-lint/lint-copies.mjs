@@ -14,7 +14,7 @@
 // not what introduced it. Exit code 1 on a failure.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { dirname, join, relative, sep } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from '../mutation-shards/lib.mjs';
 import { readList, readTemplate } from '../script-family/check-family.mjs';
@@ -63,7 +63,13 @@ export function copiesFor(entries, repo, templates, dir) {
   return files;
 }
 
-const run = (bin, args, cwd) => spawnSync(bin, args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+// A tool that never started says nothing about the bytes, so it throws instead of returning an exit code that
+// could match the library's own run and read as known.
+const run = (bin, args, cwd) => {
+  const r = spawnSync(bin, args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  if (r.error) throw new Error(`${bin} did not start: ${r.error.message}`);
+  return r;
+};
 
 /** `items` counted: a Map from each item to how many times it occurs. */
 const tally = (items) => {
@@ -79,7 +85,8 @@ const tally = (items) => {
  * broken config); `code` is null when the library has no ESLint.
  */
 export function eslint(lib, files, exec = run) {
-  const bin = join(lib, 'node_modules', '.bin', 'eslint');
+  // Absolute: the tool runs from inside the library, where a relative path would be resolved a second time.
+  const bin = resolve(lib, 'node_modules', '.bin', 'eslint');
   if (!existsSync(bin)) return { code: null, problems: null };
   const r = exec(bin, ['--format', 'json', '--no-warn-ignored', '--max-warnings', '0', ...files], lib);
   let parsed;
@@ -102,7 +109,7 @@ export function eslint(lib, files, exec = run) {
  * is `known` whatever else the template bytes change in it.
  */
 export function prettier(lib, files, exec = run) {
-  const bin = join(lib, 'node_modules', '.bin', 'prettier');
+  const bin = resolve(lib, 'node_modules', '.bin', 'prettier');
   if (!existsSync(bin)) return { code: null, problems: null };
   const r = exec(bin, ['--list-different', ...files], lib);
   if (r.status !== 0 && r.status !== 1) return { code: r.status ?? 2, problems: null, detail: (r.stderr || '').trim() };
