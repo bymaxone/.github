@@ -288,8 +288,8 @@ function relativeSpecifier(specifier) {
 /**
  * The module's own functions by name, each with whether it is exported: function declarations, and
  * `const` bindings of an arrow function or a function expression. A default export that has no
- * local name is kept under `default`. Also each name a local `export { local as name }` or
- * `export default local` gives, mapped to the local name, since an import names the export; and
+ * local name is kept under `default`. Also every name the module itself exports, mapped to the local
+ * binding it exports (a function, or an import passed on), since an import names the export; and
  * what the module re-exports from another relative module, by name and through `export *`.
  *
  * @param {import('typescript').SourceFile} file
@@ -306,14 +306,16 @@ function moduleFunctions(file) {
       const name = statement.name?.text ?? (exportedAsDefault(statement) ? 'default' : undefined)
       if (name === undefined) continue
       functions.set(name, { node: statement, exported: exported(statement) })
-      if (exportedAsDefault(statement)) exportedAs.set('default', name)
+      if (exported(statement)) exportedAs.set(exportedAsDefault(statement) ? 'default' : name, name)
     } else if (ts.isExportAssignment(statement) && !statement.isExportEquals) {
       const value = bare(statement.expression)
       if (ts.isIdentifier(value)) {
         exportedLater.add(value.text)
         exportedAs.set('default', value.text)
-      } else if (ts.isArrowFunction(value) || ts.isFunctionExpression(value))
+      } else if (ts.isArrowFunction(value) || ts.isFunctionExpression(value)) {
         functions.set('default', { node: value, exported: true })
+        exportedAs.set('default', 'default')
+      }
     } else if (ts.isExportDeclaration(statement) && statement.moduleSpecifier) {
       const from = relativeSpecifier(statement.moduleSpecifier)
       if (from === undefined || statement.isTypeOnly) continue
@@ -328,6 +330,8 @@ function moduleFunctions(file) {
         }
     } else if (ts.isVariableStatement(statement)) {
       for (const declaration of statement.declarationList.declarations) {
+        if (exported(statement) && ts.isIdentifier(declaration.name))
+          exportedAs.set(declaration.name.text, declaration.name.text)
         const init = declaration.initializer && bare(declaration.initializer)
         if (
           ts.isIdentifier(declaration.name) &&
@@ -384,23 +388,6 @@ export function guardShape(path, source, options = {}) {
     return raw.length > 60 ? `${raw.slice(0, 57)}...` : raw
   }
 
-  // A name another module imports from this one is, in order: what this module re-exports under
-  // that name, its own function, or what an `export *` gives, which may be any of them.
-  const crossings = new Map()
-  const forward = (target) => crossings.set(`\u0000${target.from}\u0000${target.name}`, target)
-  const also = []
-  for (const name of options.also ?? []) {
-    const local = exportedAs.get(name) ?? name
-    if (reexports.has(name)) forward(reexports.get(name))
-    else if (functions.has(local)) also.push(local)
-    else for (const from of stars) forward({ from, name })
-  }
-  const entries = [
-    ...(options.entries?.filter((name) => functions.has(name)) ??
-      [...functions].filter(([, fn]) => fn.exported).map(([name]) => name)),
-    ...also
-  ]
-
   // Names the module imports from a relative module: `local` -> { from, name }, where `name` is
   // what the other module exports, `default` for a default import.
   const imports = new Map()
@@ -418,6 +405,25 @@ export function guardShape(path, source, options = {}) {
       })
     }
   }
+
+  // A name another module imports from this one is, as in ESM: what this module re-exports under
+  // that name; else what it exports itself, a function here or an import it passes on; else what an
+  // `export *` gives. A local function the module does not export is never the import's target.
+  const crossings = new Map()
+  const forward = (target) => crossings.set(`\u0000${target.from}\u0000${target.name}`, target)
+  const also = []
+  for (const name of options.also ?? []) {
+    const local = exportedAs.get(name)
+    if (reexports.has(name)) forward(reexports.get(name))
+    else if (local === undefined) for (const from of stars) forward({ from, name })
+    else if (functions.has(local)) also.push(local)
+    else if (imports.has(local)) forward(imports.get(local))
+  }
+  const entries = [
+    ...(options.entries?.filter((name) => functions.has(name)) ??
+      [...functions].filter(([, fn]) => fn.exported).map(([name]) => name)),
+    ...also
+  ]
 
   // The functions that run when the guard checks: the entries and what they reach by name.
   // A name imported from another module is reported as reached there, for a caller that lists it.

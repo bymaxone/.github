@@ -416,6 +416,12 @@ describe('the command', () => {
       expected: KEYS_AT_2('src/b.ts')
     },
     {
+      shape: 'an exported arrow function',
+      a: CHECKS("import { helper } from './b.js'", 'helper'),
+      b: `${READS}export const helper = () => Object.keys(ROOT)\n`,
+      expected: KEYS_AT_2('src/b.ts')
+    },
+    {
       shape: 'a named import of the default export',
       a: CHECKS("import { default as helper } from './b.js'", 'helper'),
       b: `${READS}function local() { return Object.keys(ROOT) }\nexport default local\n`,
@@ -448,6 +454,34 @@ describe('the command', () => {
       b: "export * from './c.js'\n",
       c: `${READS}export function helper() { return Object.keys(ROOT) }\n`,
       expected: KEYS_AT_2('src/c.ts')
+    },
+    {
+      shape: 'an `export *` beside a same-named local function the module does not export',
+      a: CHECKS("import { helper } from './b.js'", 'helper'),
+      b: "function helper() { return 0 }\nexport * from './c.js'\n",
+      c: `${READS}export function helper() { return Object.keys(ROOT) }\n`,
+      expected: KEYS_AT_2('src/c.ts')
+    },
+    {
+      shape: 'a default export of an imported function',
+      a: CHECKS("import helper from './b.js'", 'helper'),
+      b: "import { helper } from './c.js'\nexport default helper\n",
+      c: `${READS}export function helper() { return Object.keys(ROOT) }\n`,
+      expected: KEYS_AT_2('src/c.ts')
+    },
+    {
+      shape: 'a named export of an imported function',
+      a: CHECKS("import { aliased } from './b.js'", 'aliased'),
+      b: "import { helper } from './c.js'\nexport { helper as aliased }\n",
+      c: `${READS}export function helper() { return Object.keys(ROOT) }\n`,
+      expected: KEYS_AT_2('src/c.ts')
+    },
+    {
+      shape: 'a function the module exports itself, which an `export *` does not override',
+      a: CHECKS("import { helper } from './b.js'", 'helper'),
+      b: "export function helper() { return 0 }\nexport * from './c.js'\n",
+      c: `${READS}export function helper() { return Object.keys(ROOT) }\n`,
+      expected: []
     }
   ]
   for (const { shape, a, b, c, expected } of REACHED) {
