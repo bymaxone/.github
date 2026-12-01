@@ -1,0 +1,7 @@
+{
+  "files": [
+    { "source": "check-guard-shape.mjs", "target": "scripts/check-guard-shape.mjs" },
+    { "source": "check-guard-shape.test.mjs", "target": "scripts/check-guard-shape.test.mjs" },
+    { "source": "check-guard-shape.spec.ts", "target": "src/check-guard-shape.spec.ts" }
+  ]
+}

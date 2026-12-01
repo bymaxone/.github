@@ -1,0 +1,451 @@
+#!/usr/bin/env node
+/**
+ * @fileoverview Lists what in a library's guard module departs from the shape a realm guard needs:
+ * a built-in looked up when the guard checks, a loop that is not indexed, and a key count that leaves
+ * string or symbol keys out. Report-only: it prints what it finds and exits 0.
+ * @layer scripts
+ *
+ * A guard answers whether the realm was changed after the library loaded. Whatever it calls when it
+ * checks must be a reference taken at load, called with its receiver as an argument (an uncurried
+ * capture), because a built-in looked up when the check runs can be the replacement the check is
+ * looking for. So in the code that runs when the guard checks, this script lists:
+ *
+ *   - member-call: a call, a `new` or a tagged template whose callee is a member (`x.m()`,
+ *     `x['m']()`, `fn.call(x)`): the member is looked up at the call;
+ *   - global-read: a name the module never declares, read as a value (`Object`, `Symbol`,
+ *     `globalThis`); `undefined`, `NaN`, `Infinity` and `arguments` are not looked up and are skipped;
+ *   - iteration: `for...of` (and `for await`), `for...in`, a spread, an object spread, an array
+ *     destructuring and `yield*`, which call an iterator's `next` or enumerate keys live; a guard walks
+ *     its lists with indexed loops.
+ *
+ * The code that runs when the guard checks is each entry function and every function of the module
+ * it reaches by name, transitively. Everything else (module-level code, functions only called while
+ * the module loads) runs once at load, where capturing happens, and is not read.
+ *
+ * Over the whole guard (all its modules together) it also lists:
+ *
+ *   - key-count: no `Object.getOwnPropertyNames` (or `Reflect.ownKeys`), or no
+ *     `Object.getOwnPropertySymbols` (or `Reflect.ownKeys`), so keys of one kind go uncounted. A
+ *     capture through a reflective read (`reflectGet(Object, 'getOwnPropertyNames')`) counts;
+ *   - jest-key: the text `$$jest-protect-from-deletion` anywhere but as the first argument of a call
+ *     (`Symbol.for(...)` or a capture of it), so the key is compared by its description rather than
+ *     by identity; or that symbol taken with no read of `enumerable` anywhere in the guard, so it is
+ *     exempt even when enumerable.
+ *
+ * Code Stryker instrumented is read as the original: the mutant side of each `stryMutAct_*()`
+ * conditional is skipped, and its `stry*` helpers are neither followed nor reported. A spec that
+ * runs this script therefore passes in Stryker's sandbox as well as on the real source.
+ *
+ * Configuration, `scripts/guard-shape.json` (or the path given as the first argument):
+ *   {
+ *     "guard": "src/server/utils/realm-root.ts",   // the guard module, or an array of modules
+ *     "entries": ["assertStandardRealmRoot"]        // optional: the functions that run when the guard
+ *                                                   // checks; default, each module's exported functions
+ *   }
+ * An entry that is no function of a guard module is reported as stale.
+ *
+ * `--json` prints `{ "findings": [{ path, line, rule, detail }] }` instead of lines. The exit status is
+ * 0 whatever is found, and 2 when the scan cannot run (a configuration or a module it cannot read).
+ *
+ * Known limits: a function reached through a value other than its name (a property, an import from
+ * another module that is not itself a listed guard module) is not followed. A local that shadows a
+ * global name hides that global's reads anywhere in the module. A template literal or a `+` that turns
+ * an object into a string calls its conversion methods, and is not seen. Whether a symbol is compared
+ * by identity, and whether the key counts are taken from `Object.prototype`, is not proved: a spec
+ * that plants the keys is what proves the count.
+ */
+
+import { readFileSync, realpathSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
+import ts from 'typescript'
+
+/** Names a value position reads without a lookup that a host could change. */
+const NOT_LOOKED_UP = new Set(['undefined', 'NaN', 'Infinity', 'arguments'])
+
+/** The description of the one symbol key a guard may exempt on the root. */
+const JEST_KEY = '$$jest-protect-from-deletion'
+
+/** The helpers Stryker adds to an instrumented module. */
+const STRYKER = /^stry(?:MutAct|Cov|NS)_/
+
+/**
+ * Reads the configuration.
+ *
+ * @param {string} path
+ * @returns {{ guards: string[], entries: string[] | undefined }}
+ * @throws {Error} When the file cannot be read or does not name a guard module.
+ */
+export function loadConfig(path) {
+  const raw = JSON.parse(readFileSync(path, 'utf8'))
+  const guards = typeof raw.guard === 'string' ? [raw.guard] : raw.guard
+  if (!Array.isArray(guards) || guards.length === 0 || !guards.every((g) => typeof g === 'string'))
+    throw new Error(`${path}: "guard" must name the guard module, or be an array of modules.`)
+  const entries = raw.entries
+  if (
+    entries !== undefined &&
+    (!Array.isArray(entries) || !entries.every((e) => typeof e === 'string'))
+  )
+    throw new Error(`${path}: "entries" must be an array of function names.`)
+  return { guards, entries }
+}
+
+/** The expression under any parentheses, type assertions and non-null assertions. */
+function bare(node) {
+  let inner = node
+  while (
+    ts.isParenthesizedExpression(inner) ||
+    ts.isAsExpression(inner) ||
+    ts.isSatisfiesExpression(inner) ||
+    ts.isTypeAssertionExpression(inner) ||
+    ts.isNonNullExpression(inner)
+  )
+    inner = inner.expression
+  return inner
+}
+
+/** Whether a node is a call of one of Stryker's helpers. */
+function isStryker(node) {
+  return (
+    ts.isCallExpression(node) &&
+    ts.isIdentifier(node.expression) &&
+    STRYKER.test(node.expression.text)
+  )
+}
+
+/**
+ * Visits a node and its descendants as the original source had them: types are skipped, and so are
+ * Stryker's helper calls and the mutant side of each of its switches.
+ *
+ * @param {import('typescript').Node} node
+ * @param {(node: import('typescript').Node) => void} visit
+ */
+function walk(node, visit) {
+  if (ts.isTypeNode(node) && !ts.isExpressionWithTypeArguments(node)) return
+  if (
+    ts.isInterfaceDeclaration(node) ||
+    ts.isTypeAliasDeclaration(node) ||
+    ts.isTypeParameterDeclaration(node)
+  )
+    return
+  if (isStryker(node)) return
+  if (ts.isConditionalExpression(node) && isStryker(bare(node.condition))) {
+    walk(node.whenFalse, visit)
+    return
+  }
+  if (ts.isIfStatement(node) && isStryker(bare(node.expression))) {
+    if (node.elseStatement) walk(node.elseStatement, visit)
+    return
+  }
+  visit(node)
+  ts.forEachChild(node, (child) => walk(child, visit))
+}
+
+/**
+ * Whether an identifier names something rather than reading a binding.
+ *
+ * @param {import('typescript').Identifier} node
+ * @returns {boolean}
+ */
+function namesSomething(node) {
+  const parent = node.parent
+  return (
+    ((ts.isPropertyAccessExpression(parent) ||
+      ts.isPropertyAssignment(parent) ||
+      ts.isPropertyDeclaration(parent) ||
+      ts.isPropertySignature(parent) ||
+      ts.isMethodDeclaration(parent) ||
+      ts.isMethodSignature(parent) ||
+      ts.isGetAccessorDeclaration(parent) ||
+      ts.isSetAccessorDeclaration(parent) ||
+      ts.isEnumMember(parent) ||
+      ts.isVariableDeclaration(parent) ||
+      ts.isParameter(parent) ||
+      ts.isBindingElement(parent) ||
+      ts.isFunctionDeclaration(parent) ||
+      ts.isFunctionExpression(parent) ||
+      ts.isClassDeclaration(parent) ||
+      ts.isClassExpression(parent) ||
+      ts.isMetaProperty(parent)) &&
+      parent.name === node) ||
+    (ts.isBindingElement(parent) && parent.propertyName === node) ||
+    ts.isLabeledStatement(parent) ||
+    ts.isBreakOrContinueStatement(parent) ||
+    ts.isImportSpecifier(parent) ||
+    ts.isExportSpecifier(parent) ||
+    ts.isImportClause(parent) ||
+    ts.isNamespaceImport(parent)
+  )
+}
+
+/**
+ * Every name the module declares, at any depth: a name it never declares is a global.
+ *
+ * @param {import('typescript').SourceFile} file
+ * @returns {Set<string>}
+ */
+function declaredNames(file) {
+  const names = new Set()
+  const bind = (name) => {
+    if (name === undefined) return
+    if (ts.isIdentifier(name)) names.add(name.text)
+    else if (ts.isObjectBindingPattern(name) || ts.isArrayBindingPattern(name)) {
+      for (const element of name.elements) if (!ts.isOmittedExpression(element)) bind(element.name)
+    }
+  }
+  const visit = (node) => {
+    if (
+      ts.isVariableDeclaration(node) ||
+      ts.isParameter(node) ||
+      ts.isFunctionDeclaration(node) ||
+      ts.isFunctionExpression(node) ||
+      ts.isClassDeclaration(node) ||
+      ts.isClassExpression(node) ||
+      ts.isEnumDeclaration(node) ||
+      ts.isModuleDeclaration(node) ||
+      ts.isImportClause(node) ||
+      ts.isNamespaceImport(node) ||
+      ts.isImportSpecifier(node) ||
+      ts.isImportEqualsDeclaration(node)
+    )
+      bind(node.name)
+    ts.forEachChild(node, visit)
+  }
+  visit(file)
+  return names
+}
+
+/** Whether a statement carries `export`. */
+function exported(statement) {
+  return (ts.getModifiers?.(statement) ?? statement.modifiers ?? []).some(
+    (m) => m.kind === ts.SyntaxKind.ExportKeyword
+  )
+}
+
+/**
+ * The module's own functions by name, each with whether it is exported: function declarations, and
+ * `const` bindings of an arrow function or a function expression.
+ *
+ * @param {import('typescript').SourceFile} file
+ * @returns {Map<string, { node: import('typescript').Node, exported: boolean }>}
+ */
+function moduleFunctions(file) {
+  const functions = new Map()
+  const exportedLater = new Set()
+  for (const statement of file.statements) {
+    if (ts.isFunctionDeclaration(statement) && statement.name && statement.body) {
+      functions.set(statement.name.text, { node: statement, exported: exported(statement) })
+    } else if (ts.isVariableStatement(statement)) {
+      for (const declaration of statement.declarationList.declarations) {
+        const init = declaration.initializer && bare(declaration.initializer)
+        if (
+          ts.isIdentifier(declaration.name) &&
+          init &&
+          (ts.isArrowFunction(init) || ts.isFunctionExpression(init))
+        )
+          functions.set(declaration.name.text, { node: init, exported: exported(statement) })
+      }
+    } else if (
+      ts.isExportDeclaration(statement) &&
+      !statement.moduleSpecifier &&
+      statement.exportClause &&
+      ts.isNamedExports(statement.exportClause)
+    ) {
+      for (const specifier of statement.exportClause.elements)
+        exportedLater.add((specifier.propertyName ?? specifier.name).text)
+    }
+  }
+  for (const name of exportedLater) {
+    const fn = functions.get(name)
+    if (fn) fn.exported = true
+  }
+  return functions
+}
+
+/**
+ * Everything wrong with one guard module.
+ *
+ * @param {string} path Reported path; its extension decides whether the text is read as TSX.
+ * @param {string} source The module's text.
+ * @param {{ entries?: string[], alone?: boolean }} [options] `entries`, the functions that run when the
+ * guard checks (default, the exported ones); `alone: false` leaves out the findings about the module
+ * as a whole, for a caller that judges several modules as one guard.
+ * @returns {{ findings: Array<{ path: string, line: number, rule: string, detail: string }>, entries: string[], facts: { strings: boolean, symbols: boolean, jestKey: boolean, enumerable: boolean } }}
+ * The findings, the entries that are functions of this module, and what it captures.
+ */
+export function guardShape(path, source, options = {}) {
+  const kind = path.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+  const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, kind)
+  const declared = declaredNames(file)
+  const functions = moduleFunctions(file)
+  const found = new Map()
+  const report = (node, rule, detail) => {
+    const line = file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1
+    found.set(`${line}\u0000${rule}\u0000${detail}`, { path, line, rule, detail })
+  }
+  const text = (node) => {
+    const raw = node.getText(file).replace(/\s+/g, ' ')
+    return raw.length > 60 ? `${raw.slice(0, 57)}...` : raw
+  }
+
+  const entries =
+    options.entries?.filter((name) => functions.has(name)) ??
+    [...functions].filter(([, fn]) => fn.exported).map(([name]) => name)
+
+  // The functions that run when the guard checks: the entries and what they reach by name.
+  const reached = new Set()
+  const queue = [...entries]
+  while (queue.length > 0) {
+    const name = queue.pop()
+    if (reached.has(name) || !functions.has(name) || STRYKER.test(name)) continue
+    reached.add(name)
+    walk(functions.get(name).node, (node) => {
+      if (ts.isIdentifier(node) && functions.has(node.text) && !namesSomething(node))
+        queue.push(node.text)
+    })
+  }
+
+  const inspect = (node) => {
+    if (
+      ts.isCallExpression(node) ||
+      ts.isNewExpression(node) ||
+      ts.isTaggedTemplateExpression(node)
+    ) {
+      const callee = bare(ts.isTaggedTemplateExpression(node) ? node.tag : node.expression)
+      if (ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee))
+        report(node, 'member-call', text(callee))
+    } else if (ts.isIdentifier(node)) {
+      if (!declared.has(node.text) && !NOT_LOOKED_UP.has(node.text) && !namesSomething(node))
+        report(node, 'global-read', node.text)
+    } else if (ts.isForOfStatement(node)) {
+      report(node, 'iteration', node.awaitModifier ? 'for await...of' : 'for...of')
+    } else if (ts.isForInStatement(node)) {
+      report(node, 'iteration', 'for...in')
+    } else if (ts.isSpreadElement(node)) {
+      report(node, 'iteration', 'spread')
+    } else if (ts.isSpreadAssignment(node)) {
+      report(node, 'iteration', 'object spread')
+    } else if (ts.isArrayBindingPattern(node)) {
+      report(node, 'iteration', 'array destructuring')
+    } else if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      ts.isArrayLiteralExpression(bare(node.left))
+    ) {
+      report(node, 'iteration', 'array destructuring')
+    } else if (ts.isYieldExpression(node) && node.asteriskToken) {
+      report(node, 'iteration', 'yield*')
+    }
+  }
+  for (const name of reached) walk(functions.get(name).node, inspect)
+
+  // The key count and the exempt jest key, over the whole module.
+  const named = new Set()
+  const facts = { strings: false, symbols: false, jestKey: false, enumerable: false }
+  walk(file, (node) => {
+    if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression))
+      named.add(`${node.expression.text}.${node.name.text}`)
+    if (ts.isPropertyAccessExpression(node) && node.name.text === 'enumerable')
+      facts.enumerable = true
+    if (!ts.isStringLiteralLike(node)) return
+    // A capture through a reflective read names the method as a string.
+    named.add(node.text)
+    if (node.text === 'enumerable') facts.enumerable = true
+    if (node.text === JEST_KEY) {
+      const call = node.parent
+      if (ts.isCallExpression(call) && call.arguments[0] === node) facts.jestKey = true
+      else report(node, 'jest-key', 'read as text, not as the symbol `Symbol.for` returns for it')
+    }
+  })
+  facts.strings = [
+    'Object.getOwnPropertyNames',
+    'getOwnPropertyNames',
+    'Reflect.ownKeys',
+    'ownKeys'
+  ].some((name) => named.has(name))
+  facts.symbols = [
+    'Object.getOwnPropertySymbols',
+    'getOwnPropertySymbols',
+    'Reflect.ownKeys',
+    'ownKeys'
+  ].some((name) => named.has(name))
+  const findings = [...found.values()]
+  if (options.alone !== false) findings.push(...moduleFindings(path, facts))
+  return { findings: findings.sort((a, b) => a.line - b.line), entries, facts }
+}
+
+/**
+ * The findings about what a guard captures as a whole: its key listings and the exempt jest key.
+ *
+ * @param {string} path The module the findings name.
+ * @param {{ strings: boolean, symbols: boolean, jestKey: boolean, enumerable: boolean }} facts
+ * @returns {Array<{ path: string, line: number, rule: string, detail: string }>}
+ */
+function moduleFindings(path, facts) {
+  const findings = []
+  const add = (rule, detail) => findings.push({ path, line: 1, rule, detail })
+  if (!facts.strings)
+    add('key-count', 'no Object.getOwnPropertyNames or Reflect.ownKeys: string keys go uncounted')
+  if (!facts.symbols)
+    add('key-count', 'no Object.getOwnPropertySymbols or Reflect.ownKeys: symbol keys go uncounted')
+  if (facts.jestKey && !facts.enumerable)
+    add('jest-key', 'exempt with no read of `enumerable`, so it is exempt even when enumerable')
+  return findings
+}
+
+/**
+ * Scans the configured guard modules from the working directory. Listed together, the modules are one
+ * guard: a key listing or a read of `enumerable` in any of them counts for all.
+ *
+ * @param {string} configPath
+ * @returns {Array<{ path: string, line: number, rule: string, detail: string }>}
+ */
+export function scan(configPath) {
+  const config = loadConfig(configPath)
+  const findings = []
+  const seen = new Set()
+  const facts = { strings: false, symbols: false, jestKey: false, enumerable: false }
+  for (const path of config.guards) {
+    const result = guardShape(path, readFileSync(path, 'utf8'), {
+      entries: config.entries,
+      alone: false
+    })
+    findings.push(...result.findings)
+    for (const name of result.entries) seen.add(name)
+    for (const fact of Object.keys(facts)) facts[fact] ||= result.facts[fact]
+  }
+  findings.push(...moduleFindings(config.guards[0], facts))
+  for (const name of config.entries ?? []) {
+    if (!seen.has(name))
+      findings.push({
+        path: configPath,
+        line: 1,
+        rule: 'stale-entry',
+        detail: `${name} is no function of a guard module`
+      })
+  }
+  return findings
+}
+
+/** Runs the scan and prints the report. */
+function main() {
+  const args = process.argv.slice(2)
+  const json = args.includes('--json')
+  const configPath = args.find((a) => a !== '--json') ?? 'scripts/guard-shape.json'
+  const findings = scan(configPath)
+  if (json) {
+    console.log(JSON.stringify({ findings }))
+    return
+  }
+  for (const { path, line, rule, detail } of findings)
+    console.log(`${path}:${line} ${rule}: ${detail}`)
+  console.log(`\n${findings.length} finding(s) in the guard's shape.`)
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+  try {
+    main()
+  } catch (error) {
+    console.error(`✖ ${error instanceof Error ? error.message : String(error)}`)
+    process.exitCode = 2
+  }
+}

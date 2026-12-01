@@ -79,6 +79,24 @@ as `node scripts/check-guard-live-reads.mjs` and its test with `node --test scri
 The exit status is 0 whatever it finds, and 2 when the scan cannot run, as when the configuration or the guard's
 list cannot be read.
 
+## check-guard-shape
+
+Reports the shapes that let a plant on a shared prototype, or a replaced global, change what the library's prototype
+guard does when it checks. In the functions that run at check time (the configured `entries`, default each guard
+module's exported functions, and the module functions they call by name) it lists every member call, every global
+read by name, and every iterator loop or copy (`for...of`, `for await`, `for...in`, spread, array destructuring).
+Over the whole guard it lists a key count that does not cover both string and symbol keys, and a
+`$$jest-protect-from-deletion` exemption made by the key's text or with no read of `enumerable`. Code Stryker
+instrumented is read as the original. The script's header and its test list the exact rules and limits.
+
+The configuration is `scripts/guard-shape.json` (or the path given as the first argument): `guard`, the guard module
+or an array of modules judged as one guard, and `entries`, optional. An entry that is no function of a guard module is
+reported as stale. The script reports and exits 0, or 2 when the scan cannot run; `src/check-guard-shape.spec.ts` is
+the gate, failing while the report lists anything. It needs `typescript` and a jest that matches `src/**/*.spec.ts`.
+Run the test with `node --test scripts/check-guard-shape.test.mjs`. Add the spec to `testPathIgnorePatterns` in the
+Jest configuration Stryker runs, since it judges no mutant, and list it in `scripts/mutation-inventory.exempt.json`
+(see [Exempt entries](#exempt-entries)).
+
 ## check-double-assertions
 
 Fails when a tracked `src/` or `test/` TypeScript file holds an `x as unknown as T` that is not on a baseline
@@ -274,6 +292,7 @@ reads the `file` of each entry; the reason is the line below.
 | `check-double-assertions` | `src/check-double-assertions.spec.ts` | Runs `scripts/check-double-assertions.mjs` as a child process and imports nothing from `src/`, so it judges no mutant. |
 | `check-mutation-directives` | none | Its test is `scripts/check-mutation-directives.test.mjs`, not a `src/` spec, so the mutation inventory does not list it. |
 | `git-env-isolation` | none | Its test is `scripts/git-env-isolation.test.mjs`, not a `src/` spec, so the mutation inventory does not list it. |
+| `check-guard-shape` | `src/check-guard-shape.spec.ts` | Runs `scripts/check-guard-shape.mjs` as a child process and imports nothing from `src/`, so it judges no mutant. |
 | `check-function-length` | `src/check-function-length.spec.ts`, `src/check-function-length.baseline.spec.ts`, `src/check-function-length.key.spec.ts` | Runs `scripts/check-function-length.mjs` (or `scripts/function-length-key.mjs`) as a child process and imports nothing from `src/`, so it judges no mutant. |
 | `check-spec-headers` | `src/check-spec-headers.spec.ts` | Runs `scripts/check-spec-headers.mjs` as a child process and imports nothing from `src/`, so it judges no mutant. |
 | `stryker-scope` | `src/stryker-scope.spec.ts` | Reads the repository's tsup and Stryker configuration and its source closure as files and imports nothing it mutates, so it judges no mutant. |

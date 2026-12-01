@@ -45,13 +45,14 @@ process.exit(testResults.some((s) => s.assertionResults[0].status === 'failed') 
 
 const modules = () => scratch({ 'jest/bin/jest.js': FAKE_JEST })
 
-test('the templates whose specs run here are the five that carry one', () => {
+test('the templates whose specs run here are the six that carry one', () => {
   const names = specTemplates(join(ROOT, '.github/script-templates')).map((template) => template.name)
 
   assert.deepEqual(names, [
     'check-descriptor-literals',
     'check-double-assertions',
     'check-function-length',
+    'check-guard-shape',
     'check-spec-headers',
     'stryker-scope',
   ])
