@@ -270,14 +270,16 @@ function exported(statement) {
 
 /**
  * The module's own functions by name, each with whether it is exported: function declarations, and
- * `const` bindings of an arrow function or a function expression.
+ * `const` bindings of an arrow function or a function expression. Also each name a local
+ * `export { local as name }` gives, mapped to the local name, since an import names the export.
  *
  * @param {import('typescript').SourceFile} file
- * @returns {Map<string, { node: import('typescript').Node, exported: boolean }>}
+ * @returns {{ functions: Map<string, { node: import('typescript').Node, exported: boolean }>, exportedAs: Map<string, string> }}
  */
 function moduleFunctions(file) {
   const functions = new Map()
   const exportedLater = new Set()
+  const exportedAs = new Map()
   for (const statement of file.statements) {
     if (ts.isFunctionDeclaration(statement) && statement.name && statement.body) {
       functions.set(statement.name.text, { node: statement, exported: exported(statement) })
@@ -297,15 +299,18 @@ function moduleFunctions(file) {
       statement.exportClause &&
       ts.isNamedExports(statement.exportClause)
     ) {
-      for (const specifier of statement.exportClause.elements)
-        exportedLater.add((specifier.propertyName ?? specifier.name).text)
+      for (const specifier of statement.exportClause.elements) {
+        const local = (specifier.propertyName ?? specifier.name).text
+        exportedLater.add(local)
+        exportedAs.set(specifier.name.text, local)
+      }
     }
   }
   for (const name of exportedLater) {
     const fn = functions.get(name)
     if (fn) fn.exported = true
   }
-  return functions
+  return { functions, exportedAs }
 }
 
 /**
@@ -325,7 +330,7 @@ export function guardShape(path, source, options = {}) {
   const kind = path.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
   const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, kind)
   const declared = declaredNames(file)
-  const functions = moduleFunctions(file)
+  const { functions, exportedAs } = moduleFunctions(file)
   const found = new Map()
   const report = (node, rule, detail) => {
     const line = file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1
@@ -339,7 +344,9 @@ export function guardShape(path, source, options = {}) {
   const entries = [
     ...(options.entries?.filter((name) => functions.has(name)) ??
       [...functions].filter(([, fn]) => fn.exported).map(([name]) => name)),
-    ...(options.also ?? []).filter((name) => functions.has(name))
+    ...(options.also ?? [])
+      .map((name) => exportedAs.get(name) ?? name)
+      .filter((name) => functions.has(name))
   ]
 
   // Names the module imports by name from a relative module: `local` -> { from, name }.

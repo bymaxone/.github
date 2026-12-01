@@ -363,6 +363,26 @@ describe('the command', () => {
     )
   })
 
+  /** An import names what the other module exports, which may be a local function under another name. */
+  it('follows an import of a function the other module exports under an alias', () => {
+    const result = run(
+      {
+        'cfg.json': JSON.stringify({ guard: ['src/a.ts', 'src/b.ts'], entries: ['check'] }),
+        'src/a.ts':
+          "import { aliased } from './b.js'\nconst n = Reflect.ownKeys\nexport function check() { return n && aliased() }\n",
+        'src/b.ts':
+          'const ROOT = Object.prototype\nfunction helper() { return Object.keys(ROOT) }\nfunction aliased() { return 0 }\nexport { helper as aliased }\n'
+      },
+      'cfg.json',
+      '--json'
+    )
+    assert.equal(result.status, 0, result.stderr)
+    assert.deepEqual(
+      JSON.parse(result.stdout).findings.map((f) => `${f.path}:${f.line} ${f.rule}: ${f.detail}`),
+      ['src/b.ts:2 member-call: Object.keys', 'src/b.ts:2 global-read: Object']
+    )
+  })
+
   /** A scan that cannot run says why and exits 2, so it never reads as a clean guard. */
   it('exits 2 on a configuration it cannot use', () => {
     assert.equal(run({}).status, 2)
