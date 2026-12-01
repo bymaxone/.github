@@ -60,7 +60,7 @@ test('with no scope every artifact name, the shard pattern and the cache key are
     'mutation-full', 'mutation-full', 'mutation-plan', 'mutation-plan', 'mutation-plan',
     'mutation-shard-${{ matrix.shard }}', 'mutation-shard-${{ matrix.shard }}-retry',
   ]);
-  assert.deepEqual(patterns.map(bare), ['mutation-shard-*']);
+  assert.deepEqual(patterns.map(bare), ['mutation-shard-+([0-9])?(-retry)']);
   assert.deepEqual(keys.map(bare), [
     'stryker-incremental-${{ github.sha }}-full-${{ github.run_id }}-${{ github.run_attempt }}',
     'stryker-incremental-${{ github.sha }}-full-${{ github.run_id }}-${{ github.run_attempt }}',
