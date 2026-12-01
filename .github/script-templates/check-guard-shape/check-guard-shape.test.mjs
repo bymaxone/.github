@@ -155,11 +155,11 @@ describe('the code that runs when the guard checks', () => {
 
   /** A destructuring pattern with no rest, and an array rest, are not object rest. */
   it('does not list a pattern that picks named keys', () => {
-    const body = [
-      '  const { a, b: c } = { a: 1, b: 2 }',
-      '  return a + c'
-    ].join('\n')
-    assert.deepEqual(found(body).filter((l) => l.includes('object rest')), [])
+    const body = ['  const { a, b: c } = { a: 1, b: 2 }', '  return a + c'].join('\n')
+    assert.deepEqual(
+      found(body).filter((l) => l.includes('object rest')),
+      []
+    )
   })
 
   /** A helper the entry calls by name runs when the guard checks, at any depth; one only load calls does not. */
@@ -246,10 +246,13 @@ describe('the guard as a whole', () => {
       []
     )
     // A computed key that is not a literal is unknown, so it counts for nothing.
-    assert.deepEqual(rules(`const n = ['own', 'Keys'].join('')\nconst { [n]: k } = Reflect\n${body}`), [
-      'key-count: no Object.getOwnPropertyNames or Reflect.ownKeys',
-      'key-count: no Object.getOwnPropertySymbols or Reflect.ownKeys'
-    ])
+    assert.deepEqual(
+      rules(`const n = ['own', 'Keys'].join('')\nconst { [n]: k } = Reflect\n${body}`),
+      [
+        'key-count: no Object.getOwnPropertyNames or Reflect.ownKeys',
+        'key-count: no Object.getOwnPropertySymbols or Reflect.ownKeys'
+      ]
+    )
     assert.deepEqual(rules(`const { keys } = Object\n${body}`), [
       'key-count: no Object.getOwnPropertyNames or Reflect.ownKeys',
       'key-count: no Object.getOwnPropertySymbols or Reflect.ownKeys'

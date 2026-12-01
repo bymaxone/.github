@@ -462,7 +462,11 @@ export function guardShape(path, source, options = {}) {
       report(node, 'iteration', 'object spread')
     } else if (ts.isArrayBindingPattern(node)) {
       report(node, 'iteration', 'array destructuring')
-    } else if (ts.isBindingElement(node) && node.dotDotDotToken && ts.isObjectBindingPattern(node.parent)) {
+    } else if (
+      ts.isBindingElement(node) &&
+      node.dotDotDotToken &&
+      ts.isObjectBindingPattern(node.parent)
+    ) {
       report(node, 'iteration', 'object rest')
     } else if (
       ts.isBinaryExpression(node) &&
