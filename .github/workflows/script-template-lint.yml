@@ -2,10 +2,10 @@
 # byte for byte, but each library lints them with its own rules, and nothing else here runs those rules.
 #
 # For each public repository in .github/script-adopters.txt it checks out the library's default branch, installs its
-# dependencies without lifecycle scripts, lints the library's own copies, writes the template bytes over them and
-# lints again (.github/scripts/script-lint/lint-copies.mjs). A problem the template bytes add fails the library's
-# job; one its own copy already has is a notice. An adopter listed as `private` is a notice too: this job's token
-# cannot read it.
+# dependencies without lifecycle scripts (with pnpm or npm, by its lockfile), lints the library's own copies, writes
+# the template bytes over them and lints again (.github/scripts/script-lint/lint-copies.mjs). A problem the template
+# bytes add fails the library's job; one its own copy already has is a notice. An adopter listed as `private` is a
+# notice too: this job's token cannot read it.
 #
 # Weekly and on dispatch it lints every adopted template. On a pull request that changes a template it lints only
 # the copies of the changed templates. Every job holds `contents: read` and references no secret, so a pull request
@@ -105,14 +105,20 @@ jobs:
           repository: ${{ matrix.repo }}
           path: library
 
-      - name: Find the library's package manifest
+      # The lockfile names the package manager. With neither lockfile nothing is installed, and a tool the library
+      # declares then fails the lint step instead of reading as not used.
+      - name: Find the library's package manager
         id: manifest
         run: |
           set -euo pipefail
-          if [ -f library/package.json ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "present=false" >> "$GITHUB_OUTPUT"; fi
+          installer=none
+          if [ -f library/package.json ] && [ -f library/pnpm-lock.yaml ]; then installer=pnpm
+          elif [ -f library/package.json ] && [ -f library/package-lock.json ]; then installer=npm
+          fi
+          echo "installer=$installer" >> "$GITHUB_OUTPUT"
 
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
-        if: steps.manifest.outputs.present == 'true'
+        if: steps.manifest.outputs.installer == 'pnpm'
         with:
           package_json_file: library/package.json
 
@@ -123,11 +129,17 @@ jobs:
 
       # No lifecycle script runs: the job installs only what ESLint and Prettier load.
       - name: Install the library's dependencies
-        if: steps.manifest.outputs.present == 'true'
+        if: steps.manifest.outputs.installer != 'none'
         working-directory: library
+        env:
+          INSTALLER: ${{ steps.manifest.outputs.installer }}
         run: |
           set -euo pipefail
-          pnpm install --frozen-lockfile --ignore-scripts
+          if [ "$INSTALLER" = pnpm ]; then
+            pnpm install --frozen-lockfile --ignore-scripts
+          else
+            npm ci --ignore-scripts
+          fi
 
       - name: Lint the template bytes in the library
         env:
