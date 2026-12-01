@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { checkRelease, parseWorkflow, pinnedSha, publishEgress, releaseJobs } from './check-release.mjs';
+import { checkRelease, parseWorkflow, pinnedSha, publishEgress, releaseJobs, telemetryRule } from './check-release.mjs';
 import { checkFamily, readList, report } from './check-family.mjs';
 
 const read = (path) => readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8');
@@ -477,4 +477,49 @@ test('a library whose dispatch or full run can be skipped fails the family check
     ['o/inverted', ['ci:no-dispatch-job']],
     ['o/cancellable', ['ci:no-dispatch-job']],
   ]);
+});
+
+const TELEMETRY = telemetryRule(parseWorkflow(template));
+/** `checkRelease` with the template's `GH_TELEMETRY`, the way the family check runs it. */
+const checkTelemetry = (text) => checkRelease(parseWorkflow(text), SHA, null, null, TELEMETRY);
+const TELEMETRY_DIFFERS = [{ job: '-', code: 'telemetry-differs' }];
+const ENV_BLOCK = "env:\n  GH_TELEMETRY: 'false'\n";
+
+test('a copy must set the template GH_TELEMETRY in its workflow-level env, and nothing else stands in for it', () => {
+  assert.equal(TELEMETRY, 'false');
+  assert.ok(template.includes(ENV_BLOCK), 'the fixture edits below act on the template text');
+  assert.deepEqual(checkTelemetry(template), []);
+  // The unquoted form reaches the runner as the same text.
+  assert.deepEqual(checkTelemetry(template.replace(ENV_BLOCK, 'env:\n  GH_TELEMETRY: false\n')), []);
+  const planted = {
+    'no env block': template.replace(ENV_BLOCK, ''),
+    'the opt-out turned off': template.replace(ENV_BLOCK, "env:\n  GH_TELEMETRY: 'true'\n"),
+    'an empty value': template.replace(ENV_BLOCK, "env:\n  GH_TELEMETRY: ''\n"),
+    'a misspelled key': template.replace(ENV_BLOCK, "env:\n  GH_TELEMETRY_: 'false'\n"),
+    'another variable only': template.replace(ENV_BLOCK, "env:\n  CI: 'true'\n"),
+    'a job-level env only': editJob(template.replace(ENV_BLOCK, ''), 'publish', (j) => j.replace('    steps:\n', "    env:\n      GH_TELEMETRY: 'false'\n    steps:\n")),
+  };
+  for (const [what, text] of Object.entries(planted)) assert.deepEqual(checkTelemetry(text), TELEMETRY_DIFFERS, what);
+  // The workflow-level value is right; a job or a step overrides it for itself.
+  const overridden = {
+    'a job env with another value': [editJob(template, 'publish', (j) => j.replace('    steps:\n', "    env:\n      GH_TELEMETRY: 'true'\n    steps:\n")), 'publish'],
+    'a job env set to an expression': [editJob(template, 'publish', (j) => j.replace('    steps:\n', "    env:\n      GH_TELEMETRY: ${{ vars.TELEMETRY }}\n    steps:\n")), 'publish'],
+    'a step env in the build job': [editJob(template, 'build', (j) => j.replace(/(\n {6}- name: [^\n]+\n)/, "$1        env:\n          GH_TELEMETRY: 'true'\n")), 'build'],
+  };
+  for (const [what, [text, id]] of Object.entries(overridden)) assert.deepEqual(checkTelemetry(text), [{ job: id, code: 'telemetry-differs' }], what);
+  assert.deepEqual(checkTelemetry(editJob(template, 'publish', (j) => j.replace('    steps:\n', "    env:\n      GH_TELEMETRY: 'false'\n    steps:\n"))), [], 'a job that repeats the template value is accepted');
+  assert.deepEqual(check(planted['no env block']), [], 'without the rule given, a copy without the variable is still accepted');
+});
+
+test('the family check reports a repository whose release.yml lacks GH_TELEMETRY, and only that one', () => {
+  const fetch = (args) => {
+    const url = args[1];
+    if (/^repos\/o\/(good|bare)$/.test(url)) return 'main\n';
+    if (/^repos\/o\/(good|bare)\/commits\/main$/.test(url)) return `${'a'.repeat(40)}\n`;
+    if (url.startsWith('repos/o/good/contents/')) return template;
+    if (url.startsWith('repos/o/bare/contents/')) return template.replace(ENV_BLOCK, '');
+    throw new Error('404');
+  };
+  const codes = checkFamily(['o/good', 'o/bare'], SHA, fetch, null, null, TELEMETRY).map((r) => r.problems.filter((p) => p.code.startsWith('telemetry')).map((p) => `${p.job}:${p.code}`));
+  assert.deepEqual(codes, [[], ['-:telemetry-differs']]);
 });
