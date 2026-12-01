@@ -206,6 +206,23 @@ describe('the guard as a whole', () => {
   })
 
   /** Only the call that makes the symbol takes the key by identity; any other call reads its text. */
+  it('resolves names by scope however the module path is written', () => {
+    const lines = (path, source) =>
+      guardShape(
+        path,
+        `const a = Reflect.ownKeys\n${source}\nexport function c(d: PropertyDescriptor) { return a && d.enumerable }`
+      ).findings.map((f) => `${f.rule}: ${f.detail}`)
+    const text = ['jest-key: read as text, not as the symbol `Symbol.for` returns for it']
+    const capture =
+      "const registered = Symbol.for\nconst J = registered('$$jest-protect-from-deletion')"
+    const local =
+      "const Symbol = { for: (s: string) => s }\nconst J = Symbol.for('$$jest-protect-from-deletion')"
+    for (const path of ['g.ts', './g.ts', 'src//g.ts', 'a/../g.ts', '/abs/src/g.ts', './g.tsx']) {
+      assert.deepEqual(lines(path, capture), [], path)
+      assert.deepEqual(lines(path, local), text, path)
+    }
+  })
+
   it('accepts the jest key only as the argument of `Symbol.for`, however it is reached', () => {
     const lines = (source) =>
       guardShape(

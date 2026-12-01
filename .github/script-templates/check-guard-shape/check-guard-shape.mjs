@@ -416,19 +416,25 @@ export function guardShape(path, source, options = {}) {
 
   // What a name refers to where it is read, resolved by scope as TypeScript binds it. Without the
   // standard library a global has no declaration, so a name that resolves to nothing is the global.
-  const checker = ts
-    .createProgram({
-      rootNames: [path],
-      options: { noLib: true, noResolve: true, types: [] },
-      host: {
-        ...ts.createCompilerHost({}),
-        getSourceFile: (name) => (name === path ? file : undefined),
-        fileExists: (name) => name === path,
-        readFile: () => undefined,
-        writeFile: () => {}
-      }
-    })
-    .getTypeChecker()
+  // The program is given the parsed module under a fixed name, never the configured path: TypeScript
+  // normalizes a root path before asking for it, so `./src/g.ts` would not match `src/g.ts`.
+  const root = kind === ts.ScriptKind.TSX ? '/guard.tsx' : '/guard.ts'
+  const program = ts.createProgram({
+    rootNames: [root],
+    options: { noLib: true, noResolve: true, types: [] },
+    host: {
+      ...ts.createCompilerHost({}),
+      getSourceFile: (name) => (name === root ? file : undefined),
+      fileExists: (name) => name === root,
+      readFile: () => undefined,
+      writeFile: () => {}
+    }
+  })
+  // A program without the module would resolve every name to nothing, and so read every name as a
+  // global: refuse to run rather than judge the module that way.
+  if (program.getSourceFile(root) !== file)
+    throw new Error(`${path}: could not bind the module's names.`)
+  const checker = program.getTypeChecker()
   const isGlobal = (node, name) =>
     ts.isIdentifier(node) &&
     node.text === name &&
