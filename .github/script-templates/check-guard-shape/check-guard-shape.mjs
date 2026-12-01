@@ -18,8 +18,9 @@
  *     destructuring and `yield*`, which call an iterator's `next` or enumerate keys live; a guard walks
  *     its lists with indexed loops.
  *
- * The code that runs when the guard checks is each entry function and every function of the module
- * it reaches by name, transitively. Everything else (module-level code, functions only called while
+ * The code that runs when the guard checks is each entry function and every function it reaches by
+ * name, transitively, in its own module or, through a named relative import, in another listed guard
+ * module. Everything else (module-level code, functions only called while
  * the module loads) runs once at load, where capturing happens, and is not read.
  *
  * Over the whole guard (all its modules together) it also lists:
@@ -27,8 +28,8 @@
  *   - key-count: no `Object.getOwnPropertyNames` (or `Reflect.ownKeys`), or no
  *     `Object.getOwnPropertySymbols` (or `Reflect.ownKeys`), so keys of one kind go uncounted. A
  *     capture through a reflective read (`reflectGet(Object, 'getOwnPropertyNames')`) counts;
- *   - jest-key: the text `$$jest-protect-from-deletion` anywhere but as the first argument of a call
- *     (`Symbol.for(...)` or a capture of it), so the key is compared by its description rather than
+ *   - jest-key: the text `$$jest-protect-from-deletion` anywhere but as the first argument of
+ *     `Symbol.for`, called directly or through a module-level `const` that captures it, so the key is compared by its description rather than
  *     by identity; or that symbol taken with no read of `enumerable` anywhere in the guard, so it is
  *     exempt even when enumerable.
  *
@@ -56,6 +57,7 @@
  */
 
 import { readFileSync, realpathSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import ts from 'typescript'
 
@@ -110,6 +112,51 @@ function isStryker(node) {
     ts.isIdentifier(node.expression) &&
     STRYKER.test(node.expression.text)
   )
+}
+
+/** Whether a node is one side of a Stryker switch that holds the original code. */
+function isOriginalSide(node) {
+  const parent = node.parent
+  return (
+    (ts.isConditionalExpression(parent) &&
+      parent.whenFalse === node &&
+      isStryker(bare(parent.condition))) ||
+    (ts.isBinaryExpression(parent) &&
+      parent.operatorToken.kind === ts.SyntaxKind.CommaToken &&
+      parent.right === node &&
+      isStryker(bare(parent.left)))
+  )
+}
+
+/** The expression as the original source wrote it, under parentheses, assertions and Stryker switches. */
+function original(node) {
+  let inner = bare(node)
+  for (;;) {
+    if (ts.isConditionalExpression(inner) && isStryker(bare(inner.condition)))
+      inner = bare(inner.whenFalse)
+    else if (
+      ts.isBinaryExpression(inner) &&
+      inner.operatorToken.kind === ts.SyntaxKind.CommaToken &&
+      isStryker(bare(inner.left))
+    )
+      inner = bare(inner.right)
+    else return inner
+  }
+}
+
+/** The outermost expression that, in the original source, is the node itself. */
+function asWritten(node) {
+  let outer = node
+  while (
+    ts.isParenthesizedExpression(outer.parent) ||
+    ts.isAsExpression(outer.parent) ||
+    ts.isSatisfiesExpression(outer.parent) ||
+    ts.isTypeAssertionExpression(outer.parent) ||
+    ts.isNonNullExpression(outer.parent) ||
+    isOriginalSide(outer)
+  )
+    outer = outer.parent
+  return outer
 }
 
 /**
@@ -178,16 +225,17 @@ function namesSomething(node) {
 }
 
 /**
- * Every name the module declares, at any depth: a name it never declares is a global.
+ * Every name the module declares, at any depth, with how many times: a name it never declares is a
+ * global, and one it declares twice may mean something else where it is read.
  *
  * @param {import('typescript').SourceFile} file
- * @returns {Set<string>}
+ * @returns {Map<string, number>}
  */
 function declaredNames(file) {
-  const names = new Set()
+  const names = new Map()
   const bind = (name) => {
     if (name === undefined) return
-    if (ts.isIdentifier(name)) names.add(name.text)
+    if (ts.isIdentifier(name)) names.set(name.text, (names.get(name.text) ?? 0) + 1)
     else if (ts.isObjectBindingPattern(name) || ts.isArrayBindingPattern(name)) {
       for (const element of name.elements) if (!ts.isOmittedExpression(element)) bind(element.name)
     }
@@ -266,11 +314,13 @@ function moduleFunctions(file) {
  *
  * @param {string} path Reported path; its extension decides whether the text is read as TSX.
  * @param {string} source The module's text.
- * @param {{ entries?: string[], alone?: boolean }} [options] `entries`, the functions that run when the
- * guard checks (default, the exported ones); `alone: false` leaves out the findings about the module
- * as a whole, for a caller that judges several modules as one guard.
- * @returns {{ findings: Array<{ path: string, line: number, rule: string, detail: string }>, entries: string[], facts: { strings: boolean, symbols: boolean, jestKey: boolean, enumerable: boolean } }}
- * The findings, the entries that are functions of this module, and what it captures.
+ * @param {{ entries?: string[], also?: string[], alone?: boolean }} [options] `entries`, the functions
+ * that run when the guard checks (default, the exported ones); `also`, more such functions, which
+ * another listed module reaches through an import; `alone: false` leaves out the findings about the
+ * module as a whole, for a caller that judges several modules as one guard.
+ * @returns {{ findings: Array<{ path: string, line: number, rule: string, detail: string }>, entries: string[], facts: { strings: boolean, symbols: boolean, jestKey: boolean, enumerable: boolean }, crossings: Array<{ from: string, name: string }> }}
+ * The findings, the entries that are functions of this module, what it captures, and the names it
+ * reaches through a relative import.
  */
 export function guardShape(path, source, options = {}) {
   const kind = path.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
@@ -287,20 +337,47 @@ export function guardShape(path, source, options = {}) {
     return raw.length > 60 ? `${raw.slice(0, 57)}...` : raw
   }
 
-  const entries =
-    options.entries?.filter((name) => functions.has(name)) ??
-    [...functions].filter(([, fn]) => fn.exported).map(([name]) => name)
+  const entries = [
+    ...(options.entries?.filter((name) => functions.has(name)) ??
+      [...functions].filter(([, fn]) => fn.exported).map(([name]) => name)),
+    ...(options.also ?? []).filter((name) => functions.has(name))
+  ]
+
+  // Names the module imports by name from a relative module: `local` -> { from, name }.
+  const imports = new Map()
+  for (const statement of file.statements) {
+    const clause = ts.isImportDeclaration(statement) ? statement.importClause : undefined
+    if (
+      !clause ||
+      clause.isTypeOnly ||
+      !ts.isStringLiteral(statement.moduleSpecifier) ||
+      !statement.moduleSpecifier.text.startsWith('.') ||
+      !clause.namedBindings ||
+      !ts.isNamedImports(clause.namedBindings)
+    )
+      continue
+    for (const specifier of clause.namedBindings.elements) {
+      if (specifier.isTypeOnly) continue
+      imports.set(specifier.name.text, {
+        from: statement.moduleSpecifier.text,
+        name: (specifier.propertyName ?? specifier.name).text
+      })
+    }
+  }
 
   // The functions that run when the guard checks: the entries and what they reach by name.
+  // A name imported from another module is reported as reached there, for a caller that lists it.
   const reached = new Set()
+  const crossings = new Map()
   const queue = [...entries]
   while (queue.length > 0) {
     const name = queue.pop()
     if (reached.has(name) || !functions.has(name) || STRYKER.test(name)) continue
     reached.add(name)
     walk(functions.get(name).node, (node) => {
-      if (ts.isIdentifier(node) && functions.has(node.text) && !namesSomething(node))
-        queue.push(node.text)
+      if (!ts.isIdentifier(node) || namesSomething(node)) return
+      if (functions.has(node.text)) queue.push(node.text)
+      else if (imports.has(node.text)) crossings.set(node.text, imports.get(node.text))
     })
   }
 
@@ -338,6 +415,49 @@ export function guardShape(path, source, options = {}) {
   }
   for (const name of reached) walk(functions.get(name).node, inspect)
 
+  // `Symbol.for`, read directly, through a module-level `const` of it, or by a reflective read of `Symbol`.
+  const symbolForBindings = new Map()
+  for (const statement of file.statements) {
+    if (
+      !ts.isVariableStatement(statement) ||
+      !(statement.declarationList.flags & ts.NodeFlags.Const)
+    )
+      continue
+    for (const declaration of statement.declarationList.declarations)
+      if (ts.isIdentifier(declaration.name) && declaration.initializer)
+        symbolForBindings.set(declaration.name.text, declaration.initializer)
+  }
+  const symbolFor = (expression, depth = 0) => {
+    const callee = original(expression)
+    if (ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee)) {
+      const key = ts.isPropertyAccessExpression(callee)
+        ? callee.name.text
+        : ts.isStringLiteralLike(original(callee.argumentExpression)) &&
+          original(callee.argumentExpression).text
+      const owner = original(callee.expression)
+      return key === 'for' && ts.isIdentifier(owner) && owner.text === 'Symbol'
+    }
+    if (ts.isCallExpression(callee)) {
+      const [owner, key] = callee.arguments.map(original)
+      return (
+        owner !== undefined &&
+        ts.isIdentifier(owner) &&
+        owner.text === 'Symbol' &&
+        key !== undefined &&
+        ts.isStringLiteralLike(key) &&
+        key.text === 'for'
+      )
+    }
+    if (
+      ts.isIdentifier(callee) &&
+      depth < 8 &&
+      symbolForBindings.has(callee.text) &&
+      declared.get(callee.text) === 1
+    )
+      return symbolFor(symbolForBindings.get(callee.text), depth + 1)
+    return false
+  }
+
   // The key count and the exempt jest key, over the whole module.
   const named = new Set()
   const facts = { strings: false, symbols: false, jestKey: false, enumerable: false }
@@ -351,8 +471,10 @@ export function guardShape(path, source, options = {}) {
     named.add(node.text)
     if (node.text === 'enumerable') facts.enumerable = true
     if (node.text === JEST_KEY) {
-      const call = node.parent
-      if (ts.isCallExpression(call) && call.arguments[0] === node) facts.jestKey = true
+      const argument = asWritten(node)
+      const call = argument.parent
+      if (ts.isCallExpression(call) && call.arguments[0] === argument && symbolFor(call.expression))
+        facts.jestKey = true
       else report(node, 'jest-key', 'read as text, not as the symbol `Symbol.for` returns for it')
     }
   })
@@ -370,7 +492,12 @@ export function guardShape(path, source, options = {}) {
   ].some((name) => named.has(name))
   const findings = [...found.values()]
   if (options.alone !== false) findings.push(...moduleFindings(path, facts))
-  return { findings: findings.sort((a, b) => a.line - b.line), entries, facts }
+  return {
+    findings: findings.sort((a, b) => a.line - b.line),
+    entries,
+    facts,
+    crossings: [...crossings.values()]
+  }
 }
 
 /**
@@ -401,14 +528,34 @@ function moduleFindings(path, facts) {
  */
 export function scan(configPath) {
   const config = loadConfig(configPath)
+  const sources = new Map(config.guards.map((path) => [path, readFileSync(path, 'utf8')]))
+  const listed = new Map(config.guards.map((path) => [resolve(path), path]))
+  // A function one listed module reaches through an import runs at check time in the other one too.
+  const also = new Map(config.guards.map((path) => [path, new Set()]))
+  const results = new Map()
+  let changed = true
+  while (changed) {
+    changed = false
+    for (const path of config.guards) {
+      const result = guardShape(path, sources.get(path), {
+        entries: config.entries,
+        also: [...also.get(path)],
+        alone: false
+      })
+      results.set(path, result)
+      for (const crossing of result.crossings) {
+        const target = importedModule(listed, path, crossing.from)
+        if (target !== undefined && !also.get(target).has(crossing.name)) {
+          also.get(target).add(crossing.name)
+          changed = true
+        }
+      }
+    }
+  }
   const findings = []
   const seen = new Set()
   const facts = { strings: false, symbols: false, jestKey: false, enumerable: false }
-  for (const path of config.guards) {
-    const result = guardShape(path, readFileSync(path, 'utf8'), {
-      entries: config.entries,
-      alone: false
-    })
+  for (const result of results.values()) {
     findings.push(...result.findings)
     for (const name of result.entries) seen.add(name)
     for (const fact of Object.keys(facts)) facts[fact] ||= result.facts[fact]
@@ -424,6 +571,29 @@ export function scan(configPath) {
       })
   }
   return findings
+}
+
+/**
+ * The listed guard module a relative import names, if any.
+ *
+ * @param {Map<string, string>} listed Absolute path -> the path as configured.
+ * @param {string} from The importing module, as configured.
+ * @param {string} specifier The import's module specifier.
+ * @returns {string | undefined}
+ */
+function importedModule(listed, from, specifier) {
+  const base = resolve(dirname(from), specifier)
+  const stem = base.replace(/\.[cm]?js$/, '')
+  const candidates = [
+    base,
+    `${stem}.ts`,
+    `${stem}.tsx`,
+    `${stem}.mts`,
+    `${stem}.cts`,
+    join(base, 'index.ts')
+  ]
+  for (const candidate of candidates) if (listed.has(candidate)) return listed.get(candidate)
+  return undefined
 }
 
 /** Runs the scan and prints the report. */

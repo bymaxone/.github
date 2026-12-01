@@ -204,6 +204,36 @@ describe('the guard as a whole', () => {
       []
     )
   })
+
+  /** Only the call that makes the symbol takes the key by identity; any other call reads its text. */
+  it('accepts the jest key only as the argument of `Symbol.for`, however it is reached', () => {
+    const lines = (source) =>
+      guardShape(
+        'g.ts',
+        `const a = Reflect.ownKeys\n${source}\nexport function c(d: PropertyDescriptor) { return a && d.enumerable }`
+      ).findings.map((f) => `${f.rule}: ${f.detail}`)
+    const text = ['jest-key: read as text, not as the symbol `Symbol.for` returns for it']
+    assert.deepEqual(
+      lines("const log = (s: string) => s\nconst J = log('$$jest-protect-from-deletion')"),
+      text
+    )
+    assert.deepEqual(lines("const J = Symbol.keyFor('$$jest-protect-from-deletion')"), text)
+    assert.deepEqual(
+      lines(
+        "const f = Symbol.for\nexport function x() { const f = (s: string) => s; return f('$$jest-protect-from-deletion') }"
+      ),
+      text
+    )
+    assert.deepEqual(lines("const J = Symbol.for('$$jest-protect-from-deletion')"), [])
+    assert.deepEqual(lines("const J = Symbol['for']('$$jest-protect-from-deletion')"), [])
+    assert.deepEqual(lines("const f = Symbol.for\nconst J = f('$$jest-protect-from-deletion')"), [])
+    assert.deepEqual(
+      lines(
+        "const get = Reflect.get\nconst f = get(Symbol, 'for') as (key: string) => symbol\nconst J = f('$$jest-protect-from-deletion')"
+      ),
+      []
+    )
+  })
 })
 
 describe('code Stryker instrumented', () => {
@@ -220,6 +250,18 @@ describe('code Stryker instrumented', () => {
       '    return stryMutAct_9fa48("1") ? [...namesOf(ROOT)].length : (stryCov_9fa48("1"), namesOf(ROOT).length)',
       '  }',
       '}'
+    ].join('\n')
+    assert.deepEqual(guardShape('g.ts', source).findings, [])
+  })
+
+  /** Stryker wraps the jest key's text in a switch; the original side is still the argument of `Symbol.for`. */
+  it('reads the jest key inside a string-literal switch as the original argument', () => {
+    const source = [
+      'function stryCov_9fa48(...ids: string[]) { return ids }',
+      'function stryMutAct_9fa48(id: string) { return id === "" }',
+      'const keys = Reflect.ownKeys',
+      'const J = Symbol.for(stryMutAct_9fa48("3") ? "" : (stryCov_9fa48("3"), \'$$jest-protect-from-deletion\'))',
+      'export function check(d: PropertyDescriptor) { return keys && J && d.enumerable }'
     ].join('\n')
     assert.deepEqual(guardShape('g.ts', source).findings, [])
   })
@@ -262,6 +304,26 @@ describe('the command', () => {
         detail: 'gone is no function of a guard module'
       }
     ])
+  })
+
+  /** With entries configured, a helper an entry imports from another listed module runs at check time too. */
+  it('follows an import from one listed module into another', () => {
+    const result = run(
+      {
+        'cfg.json': JSON.stringify({ guard: ['src/a.ts', 'src/b.ts'], entries: ['check'] }),
+        'src/a.ts':
+          "import { helper } from './b.js'\nconst n = Reflect.ownKeys\nexport function check() { return n && helper() }\n",
+        'src/b.ts':
+          'const ROOT = Object.prototype\nexport function helper() { return deeper() }\nfunction deeper() { return Object.keys(ROOT) }\nexport function unused() { return Object.keys(ROOT) }\n'
+      },
+      'cfg.json',
+      '--json'
+    )
+    assert.equal(result.status, 0, result.stderr)
+    assert.deepEqual(
+      JSON.parse(result.stdout).findings.map((f) => `${f.path}:${f.line} ${f.rule}: ${f.detail}`),
+      ['src/b.ts:3 member-call: Object.keys', 'src/b.ts:3 global-read: Object']
+    )
   })
 
   /** A scan that cannot run says why and exits 2, so it never reads as a clean guard. */
