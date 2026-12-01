@@ -1,0 +1,139 @@
+# Lints each library's copy of a script template with that library's own ESLint and Prettier config. The copies are
+# byte for byte, but each library lints them with its own rules, and nothing else here runs those rules.
+#
+# For each public repository in .github/script-adopters.txt it checks out the library's default branch, installs its
+# dependencies without lifecycle scripts, lints the library's own copies, writes the template bytes over them and
+# lints again (.github/scripts/script-lint/lint-copies.mjs). A problem the template bytes add fails the library's
+# job; one its own copy already has is a notice. An adopter listed as `private` is a notice too: this job's token
+# cannot read it.
+#
+# Weekly and on dispatch it lints every adopted template. On a pull request that changes a template it lints only
+# the copies of the changed templates. Every job holds `contents: read` and references no secret, so a pull request
+# from a fork runs with the same read-only token. The libraries run four at a time, and a newer run on the same ref
+# cancels an older one.
+name: script-template-lint
+
+on:
+  schedule:
+    - cron: '41 7 * * 1'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/script-templates/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: script-template-lint-${{ github.ref }}
+  cancel-in-progress: true
+
+# gh 2.91.0 and later sends sampled telemetry to cafe.github.com; this is its documented opt-out.
+env:
+  GH_TELEMETRY: 'false'
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      count: ${{ steps.plan.outputs.count }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - name: Harden runner
+        # Egress is audited, not blocked: the report lists every host the job reached.
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      # Two commits: on a pull request the checkout is the merge commit, and its first parent is the base it is
+      # compared with.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: List the libraries to lint
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          changed=()
+          if [ "$EVENT" = pull_request ]; then
+            git diff --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changed.txt"
+            changed=(--changed "$RUNNER_TEMP/changed.txt")
+          fi
+          node .github/scripts/script-lint/lint-copies.mjs plan --list .github/script-adopters.txt \
+            --templates .github/script-templates "${changed[@]}" >> "$GITHUB_OUTPUT"
+
+  lint:
+    name: Lint ${{ matrix.repo }}
+    needs: plan
+    if: needs.plan.outputs.count != '0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: templates
+
+      # The library's default branch: what its next copy of the template lands on.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: ${{ matrix.repo }}
+          path: library
+
+      - name: Find the library's package manifest
+        id: manifest
+        run: |
+          set -euo pipefail
+          if [ -f library/package.json ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "present=false" >> "$GITHUB_OUTPUT"; fi
+
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
+        if: steps.manifest.outputs.present == 'true'
+        with:
+          package_json_file: library/package.json
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      # No lifecycle script runs: the job installs only what ESLint and Prettier load.
+      - name: Install the library's dependencies
+        if: steps.manifest.outputs.present == 'true'
+        working-directory: library
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Lint the template bytes in the library
+        env:
+          REPO: ${{ matrix.repo }}
+          TEMPLATES: ${{ matrix.templates }}
+        run: |
+          set -euo pipefail
+          node templates/.github/scripts/script-lint/lint-copies.mjs check --repo "$REPO" --lib library \
+            --list templates/.github/script-adopters.txt --templates templates/.github/script-templates --only "$TEMPLATES"

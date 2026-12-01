@@ -13,14 +13,13 @@ A script or a spec that every library copies, kept here once so that a copy that
   in its ESLint ignores instead.
 - To change a template, change it here, then update each adopter's copy. The check is red for an adopter
   until it has.
-- A pull request that changes a template file's bytes carries an acceptance table, with one row per adopting
-  library. For each row, take a fresh clone of the library's main and copy the new bytes per `template.json`.
-  Then run `eslint --max-warnings 0` and `prettier --check` on exactly the copied files, with that library's own
-  config. The row gives the library, its main SHA, the file count and both exit codes. A nonzero code is
-  explained in the pull request. Two cases are expected: a warning that the library's config ignores a file, and
-  a warning the library's main already gives on its own copy. Prettier is also checked here
-  (`template-specs/template-format.test.mjs`), but nothing here checks ESLint, so the table is the only check
-  that a copy passes each library's lint.
+- A pull request that changes a template file's bytes is linted in every public adopting library by
+  `script-template-lint.yml`. For each library, it takes a checkout of the library's default branch and installs
+  it. It lints the library's own copies, then copies the new bytes per `template.json` and lints again with
+  `eslint --max-warnings 0 --no-warn-ignored` and `prettier --list-different`, using that library's own config.
+  A problem the new bytes add fails that library's job. A problem the library's own copy already has is a notice.
+  The job summary gives the library, its main SHA, the file count and both verdicts. A private adopter cannot be
+  read by the job: its row is a notice, and the pull request carries that row by hand, run the same way.
 - Every spec a template carries judges no mutant, so an adopter whose unit suite runs it lists it in
   `scripts/mutation-inventory.exempt.json` (see the table at the end); the family check reports an unlisted
   spec with the repository's name. A spec that `testPathIgnorePatterns` of `jest.config.ts` keeps out of the unit

@@ -1,0 +1,169 @@
+// Tests for lint-copies.mjs: the plan of libraries to lint, and the verdict that separates a problem the template
+// bytes add from one the library's own copy already has.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { changedTemplates, checkLibrary, copiesFor, eslint, plan, prettier, report, verdict } from './lint-copies.mjs';
+
+const ENTRIES = [
+  { repo: 'o/b', template: 'two' },
+  { repo: 'o/a', template: 'one' },
+  { repo: 'o/a', template: 'two' },
+  { repo: 'o/p', template: 'one', private: true },
+];
+const set = (...items) => new Set(items);
+
+// Scenario: only a path inside a template's own directory names it; the README beside the templates names none.
+test('a changed path names the template whose directory holds it', () => {
+  const paths = [
+    '.github/script-templates/one/one.mjs',
+    '.github/script-templates/README.md',
+    '.github/script-templates/two/template.json',
+    '.github/workflows/x.yml',
+    '',
+  ];
+  assert.deepEqual([...changedTemplates(paths)].sort(), ['one', 'two']);
+});
+
+// Scenario: every public adopter is one entry with its templates; a private adopter is a notice, not an entry.
+test('the plan groups templates by library and sets private adopters aside', () => {
+  assert.deepEqual(plan(ENTRIES, null), {
+    include: [
+      { repo: 'o/a', templates: 'one,two' },
+      { repo: 'o/b', templates: 'two' },
+    ],
+    notes: ['o/p'],
+  });
+});
+
+// Scenario: a pull request lints only the copies of the templates it changes.
+test('the plan keeps only the changed templates', () => {
+  assert.deepEqual(plan(ENTRIES, set('one')), { include: [{ repo: 'o/a', templates: 'one' }], notes: ['o/p'] });
+  assert.deepEqual(plan(ENTRIES, set()), { include: [], notes: [] });
+});
+
+// Scenario: a matrix value names a template the library does not adopt, or one that is not a plain name.
+test('only a template the library adopts is copied', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lint-copies-'));
+  mkdirSync(join(dir, 'one'));
+  writeFileSync(join(dir, 'one', 'template.json'), JSON.stringify({ files: [{ source: 'one.mjs', target: 'scripts/one.mjs' }] }));
+  writeFileSync(join(dir, 'one', 'one.mjs'), 'export {};\n');
+  assert.deepEqual(copiesFor(ENTRIES, 'o/a', ['one'], dir), [{ target: 'scripts/one.mjs', text: 'export {};\n' }]);
+  assert.throws(() => copiesFor(ENTRIES, 'o/b', ['one'], dir), /does not adopt/);
+  assert.throws(() => copiesFor(ENTRIES, 'o/a', ['../one'], dir), /does not adopt/);
+});
+
+// Scenario: a clean run, a run the library's own copy already fails the same way, and a run the bytes break.
+test('the verdict fails only on what the template bytes add', () => {
+  const p = (code, ...items) => ({ code, problems: set(...items) });
+  assert.equal(verdict(p(1, 'x'), p(0)).status, 'pass');
+  assert.deepEqual(verdict(p(1, 'x'), p(1, 'x')), { status: 'known', added: [] });
+  assert.deepEqual(verdict(p(1, 'x'), p(1, 'x', 'y')), { status: 'fail', added: ['y'] });
+  assert.deepEqual(verdict(null, p(1, 'y')), { status: 'fail', added: ['y'] });
+  assert.equal(verdict(null, { code: null, problems: null }).status, 'n/a');
+});
+
+// Scenario: the tool crashes. With the same crash on the library's own copy it is known; otherwise it fails.
+test('a tool that does not report fails unless the library already gives the same exit', () => {
+  const crash = { code: 2, problems: null, detail: 'config broke' };
+  assert.deepEqual(verdict(crash, crash), { status: 'known', added: ['config broke'] });
+  assert.equal(verdict({ code: 1, problems: set('x') }, crash).status, 'fail');
+  assert.equal(verdict(null, crash).status, 'fail');
+});
+
+/** A library directory with node_modules/.bin/<tool> present, so the wrappers reach their `exec`. */
+function library(...tools) {
+  const lib = mkdtempSync(join(tmpdir(), 'lint-lib-'));
+  mkdirSync(join(lib, 'node_modules', '.bin'), { recursive: true });
+  for (const tool of tools) writeFileSync(join(lib, 'node_modules', '.bin', tool), '');
+  return lib;
+}
+
+// Scenario: ESLint's JSON names absolute paths; a problem is keyed by the path in the library, rule and message.
+test('ESLint problems are keyed without a line and relative to the library', () => {
+  const lib = library('eslint');
+  let seen;
+  const exec = (bin, args, cwd) => {
+    seen = { bin, args, cwd };
+    const out = [{ filePath: join(lib, 'scripts', 'a.mjs'), messages: [{ ruleId: 'no-var', severity: 2, message: 'Unexpected var.', line: 3 }] }];
+    return { status: 1, stdout: JSON.stringify(out), stderr: '' };
+  };
+  assert.deepEqual(eslint(lib, ['scripts/a.mjs'], exec), { code: 1, problems: set('scripts/a.mjs\tno-var\t2\tUnexpected var.') });
+  assert.deepEqual(seen.args, ['--format', 'json', '--no-warn-ignored', '--max-warnings', '0', 'scripts/a.mjs']);
+  assert.equal(seen.cwd, lib);
+  const broken = eslint(lib, ['x.mjs'], () => ({ status: 2, stdout: '', stderr: 'Oops' }));
+  assert.deepEqual(broken, { code: 2, problems: null, detail: 'Oops' });
+});
+
+// Scenario: a library without the tool installed gives no verdict for it.
+test('a library without ESLint or Prettier is n/a for that tool', () => {
+  const lib = library();
+  const never = () => assert.fail('no tool to run');
+  assert.deepEqual(eslint(lib, ['a.mjs'], never), { code: null, problems: null });
+  assert.deepEqual(prettier(lib, ['a.mjs'], never), { code: null, problems: null });
+});
+
+// Scenario: --list-different prints each file it would change; exit 2 is an error, not a list.
+test('Prettier problems are the files it would change', () => {
+  const lib = library('prettier');
+  assert.deepEqual(prettier(lib, ['a.mjs', 'b.mjs'], () => ({ status: 1, stdout: 'b.mjs\n', stderr: '' })), {
+    code: 1,
+    problems: set('b.mjs'),
+  });
+  assert.deepEqual(prettier(lib, ['a.mjs'], () => ({ status: 2, stdout: '', stderr: '[error] x' })), {
+    code: 2,
+    problems: null,
+    detail: '[error] x',
+  });
+});
+
+// Scenario: the library's copy is linted before the bytes are written, the template bytes after, and only the
+// lintable files go to ESLint; a file the library does not have yet is not linted before.
+test('the library is linted on its own copy, then on the template bytes', () => {
+  const lib = mkdtempSync(join(tmpdir(), 'lint-run-'));
+  mkdirSync(join(lib, 'scripts'));
+  writeFileSync(join(lib, 'scripts', 'a.mjs'), 'old\n');
+  const calls = [];
+  const fake = (tool, before, after) => (dir, files) => {
+    const text = readFileSync(join(dir, 'scripts', 'a.mjs'), 'utf8');
+    calls.push([tool, text, files]);
+    return text === 'old\n' ? before : after;
+  };
+  const files = [
+    { target: 'scripts/a.mjs', text: 'new\n' },
+    { target: 'conf/b.yml', text: 'k: v\n' },
+  ];
+  const result = checkLibrary(lib, files, {
+    eslint: fake('eslint', { code: 1, problems: set('old') }, { code: 1, problems: set('old', 'new') }),
+    prettier: fake('prettier', { code: 0, problems: set() }, { code: 0, problems: set() }),
+  });
+  assert.deepEqual(calls, [
+    ['eslint', 'old\n', ['scripts/a.mjs']],
+    ['prettier', 'old\n', ['scripts/a.mjs']],
+    ['eslint', 'new\n', ['scripts/a.mjs']],
+    ['prettier', 'new\n', ['scripts/a.mjs', 'conf/b.yml']],
+  ]);
+  assert.equal(readFileSync(join(lib, 'conf', 'b.yml'), 'utf8'), 'k: v\n');
+  assert.deepEqual(result.eslint, { status: 'fail', added: ['new'] });
+  assert.equal(result.prettier.status, 'pass');
+});
+
+// Scenario: a library's tool output reaches a workflow command; a newline or `::` in it must not start another.
+test('the report fails on a failed tool and keeps tool text inside its annotation', () => {
+  const out = report('o/a', 'f'.repeat(40), 2, {
+    eslint: { status: 'fail', added: ['a.mjs\trule\t2\tbad\n::error::forged 100%'] },
+    prettier: { status: 'known', added: ['b.mjs'] },
+  });
+  assert.equal(out.failed, true);
+  assert.equal(out.row, '| o/a | ffffffffffff | 2 | fail | known |');
+  assert.equal(out.lines.length, 2);
+  assert.ok(out.lines[0].startsWith('::error title=script-template-lint::o/a eslint: the template bytes add:'));
+  assert.ok(!out.lines[0].slice(2).includes('::error'));
+  assert.ok(!out.lines[0].includes('\n'));
+  assert.ok(out.lines[0].includes('100%25'));
+  assert.ok(out.lines[1].startsWith('::notice title=script-template-lint::o/a prettier:'));
+  const clean = report('o/a', 'f'.repeat(40), 1, { eslint: { status: 'pass', added: [] }, prettier: { status: 'n/a', added: [] } });
+  assert.deepEqual([clean.failed, clean.lines], [false, []]);
+});
