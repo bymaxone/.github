@@ -83,8 +83,8 @@ list cannot be read.
 
 Reports the shapes that let a plant on a shared prototype, or a replaced global, change what the library's prototype
 guard does when it checks. In the functions that run at check time (the configured `entries`, default each guard
-module's exported functions, and the module functions they call by name) it lists every member call, every global
-read by name, and every iterator loop or copy (`for...of`, `for await`, `for...in`, spread, array destructuring).
+module's exported functions, and the module functions they reach by name) it lists every member call, every global
+read by name, and every iteration that is not an indexed loop.
 Over the whole guard it lists a key count that does not cover both string and symbol keys, and a
 `$$jest-protect-from-deletion` exemption made by the key's text or with no read of `enumerable`. Code Stryker
 instrumented is read as the original. The script's header and its test list the exact rules and limits.
