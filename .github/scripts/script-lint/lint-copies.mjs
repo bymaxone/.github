@@ -71,6 +71,26 @@ const run = (bin, args, cwd) => {
   return r;
 };
 
+/**
+ * Whether the library's package.json declares `tool` as a dependency. A declared tool with no binary means the
+ * install did not run, which must fail rather than read as a library that does not use the tool.
+ */
+const declares = (lib, tool) => {
+  const manifest = join(lib, 'package.json');
+  if (!existsSync(manifest)) return false;
+  const { dependencies, devDependencies } = JSON.parse(readFileSync(manifest, 'utf8'));
+  return Object.hasOwn(dependencies ?? {}, tool) || Object.hasOwn(devDependencies ?? {}, tool);
+};
+
+/** The tool's binary in the library, or null when the library does not use the tool. */
+const binary = (lib, tool) => {
+  // Absolute: the tool runs from inside the library, where a relative path would be resolved a second time.
+  const bin = resolve(lib, 'node_modules', '.bin', tool);
+  if (existsSync(bin)) return bin;
+  if (declares(lib, tool)) throw new Error(`${tool} is declared in package.json, but node_modules/.bin/${tool} is missing`);
+  return null;
+};
+
 /** `items` counted: a Map from each item to how many times it occurs. */
 const tally = (items) => {
   const counts = new Map();
@@ -82,12 +102,11 @@ const tally = (items) => {
  * ESLint on `files` from `lib`: `{ code, problems }`, `problems` counting each `file\trule\tseverity\tmessage`.
  * The key has no line, so a problem the copy already had matches after the bytes move; the count keeps a second,
  * identical problem from hiding behind the first. `problems` is null when ESLint did not report (a crash or a
- * broken config); `code` is null when the library has no ESLint.
+ * broken config); `code` is null when the library does not declare ESLint and has no binary for it.
  */
 export function eslint(lib, files, exec = run) {
-  // Absolute: the tool runs from inside the library, where a relative path would be resolved a second time.
-  const bin = resolve(lib, 'node_modules', '.bin', 'eslint');
-  if (!existsSync(bin)) return { code: null, problems: null };
+  const bin = binary(lib, 'eslint');
+  if (!bin) return { code: null, problems: null };
   const r = exec(bin, ['--format', 'json', '--no-warn-ignored', '--max-warnings', '0', ...files], lib);
   let parsed;
   try {
@@ -109,8 +128,8 @@ export function eslint(lib, files, exec = run) {
  * is `known` whatever else the template bytes change in it.
  */
 export function prettier(lib, files, exec = run) {
-  const bin = resolve(lib, 'node_modules', '.bin', 'prettier');
-  if (!existsSync(bin)) return { code: null, problems: null };
+  const bin = binary(lib, 'prettier');
+  if (!bin) return { code: null, problems: null };
   const r = exec(bin, ['--list-different', ...files], lib);
   if (r.status !== 0 && r.status !== 1) return { code: r.status ?? 2, problems: null, detail: (r.stderr || '').trim() };
   return { code: r.status, problems: tally(r.stdout.split('\n').map((l) => l.trim()).filter(Boolean)) };

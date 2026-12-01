@@ -234,3 +234,24 @@ test('a tool that cannot start is an error, not a known failure', (t) => {
   chmodSync(join(lib, 'node_modules', '.bin', 'eslint'), 0o644);
   assert.throws(() => eslint(lib, ['a.mjs']), /did not start/);
 });
+
+// Scenario: the library declares both tools, but node_modules was never installed. An install that did not run must
+// fail the job, not read as a library that does not use the tool.
+test('a declared tool with no binary is an error, not n/a', (t) => {
+  const lib = library();
+  t.after(() => rmSync(lib, { recursive: true, force: true }));
+  writeFileSync(join(lib, 'package.json'), JSON.stringify({ devDependencies: { eslint: '9.0.0' }, dependencies: { prettier: '3.0.0' } }));
+  const never = () => assert.fail('no tool to run');
+  assert.throws(() => eslint(lib, ['a.mjs'], never), /eslint is declared in package.json/);
+  assert.throws(() => prettier(lib, ['a.mjs'], never), /prettier is declared in package.json/);
+});
+
+// Scenario: a package.json that declares neither tool keeps the n/a verdict.
+test('a package.json without the tools is n/a for them', (t) => {
+  const lib = library();
+  t.after(() => rmSync(lib, { recursive: true, force: true }));
+  writeFileSync(join(lib, 'package.json'), JSON.stringify({ devDependencies: { typescript: '5.0.0' } }));
+  const never = () => assert.fail('no tool to run');
+  assert.deepEqual(eslint(lib, ['a.mjs'], never), { code: null, problems: null });
+  assert.deepEqual(prettier(lib, ['a.mjs'], never), { code: null, problems: null });
+});
