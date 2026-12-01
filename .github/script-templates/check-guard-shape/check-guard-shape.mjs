@@ -49,7 +49,10 @@
  * 0 whatever is found, and 2 when the scan cannot run (a configuration or a module it cannot read).
  *
  * Known limits: a function reached through a value other than its name (a property, an import from
- * another module that is not itself a listed guard module) is not followed. A local that shadows a
+ * another module that is not itself a listed guard module) is not followed. Between listed modules,
+ * an import is followed through a default export and through a re-export, named or `export *`; a
+ * namespace import (`import * as ns`, `export * as ns`) is not, and a call through it is reported as
+ * a member call. A local that shadows a
  * global name hides that global's reads anywhere in the module. A template literal or a `+` that turns
  * an object into a string calls its conversion methods, and is not seen. Whether a symbol is compared
  * by identity, and whether the key counts are taken from `Object.prototype`, is not proved: a spec
@@ -268,21 +271,61 @@ function exported(statement) {
   )
 }
 
+/** Whether a statement carries `default`. */
+function exportedAsDefault(statement) {
+  return (ts.getModifiers?.(statement) ?? statement.modifiers ?? []).some(
+    (m) => m.kind === ts.SyntaxKind.DefaultKeyword
+  )
+}
+
+/** The text of a relative module specifier, or undefined for any other. */
+function relativeSpecifier(specifier) {
+  return specifier && ts.isStringLiteral(specifier) && specifier.text.startsWith('.')
+    ? specifier.text
+    : undefined
+}
+
 /**
  * The module's own functions by name, each with whether it is exported: function declarations, and
- * `const` bindings of an arrow function or a function expression. Also each name a local
- * `export { local as name }` gives, mapped to the local name, since an import names the export.
+ * `const` bindings of an arrow function or a function expression. A default export that has no
+ * local name is kept under `default`. Also each name a local `export { local as name }` or
+ * `export default local` gives, mapped to the local name, since an import names the export; and
+ * what the module re-exports from another relative module, by name and through `export *`.
  *
  * @param {import('typescript').SourceFile} file
- * @returns {{ functions: Map<string, { node: import('typescript').Node, exported: boolean }>, exportedAs: Map<string, string> }}
+ * @returns {{ functions: Map<string, { node: import('typescript').Node, exported: boolean }>, exportedAs: Map<string, string>, reexports: Map<string, { from: string, name: string }>, stars: string[] }}
  */
 function moduleFunctions(file) {
   const functions = new Map()
   const exportedLater = new Set()
   const exportedAs = new Map()
+  const reexports = new Map()
+  const stars = []
   for (const statement of file.statements) {
-    if (ts.isFunctionDeclaration(statement) && statement.name && statement.body) {
-      functions.set(statement.name.text, { node: statement, exported: exported(statement) })
+    if (ts.isFunctionDeclaration(statement) && statement.body) {
+      const name = statement.name?.text ?? (exportedAsDefault(statement) ? 'default' : undefined)
+      if (name === undefined) continue
+      functions.set(name, { node: statement, exported: exported(statement) })
+      if (exportedAsDefault(statement)) exportedAs.set('default', name)
+    } else if (ts.isExportAssignment(statement) && !statement.isExportEquals) {
+      const value = bare(statement.expression)
+      if (ts.isIdentifier(value)) {
+        exportedLater.add(value.text)
+        exportedAs.set('default', value.text)
+      } else if (ts.isArrowFunction(value) || ts.isFunctionExpression(value))
+        functions.set('default', { node: value, exported: true })
+    } else if (ts.isExportDeclaration(statement) && statement.moduleSpecifier) {
+      const from = relativeSpecifier(statement.moduleSpecifier)
+      if (from === undefined || statement.isTypeOnly) continue
+      if (!statement.exportClause) stars.push(from)
+      else if (ts.isNamedExports(statement.exportClause))
+        for (const specifier of statement.exportClause.elements) {
+          if (specifier.isTypeOnly) continue
+          reexports.set(specifier.name.text, {
+            from,
+            name: (specifier.propertyName ?? specifier.name).text
+          })
+        }
     } else if (ts.isVariableStatement(statement)) {
       for (const declaration of statement.declarationList.declarations) {
         const init = declaration.initializer && bare(declaration.initializer)
@@ -310,7 +353,7 @@ function moduleFunctions(file) {
     const fn = functions.get(name)
     if (fn) fn.exported = true
   }
-  return { functions, exportedAs }
+  return { functions, exportedAs, reexports, stars }
 }
 
 /**
@@ -330,7 +373,7 @@ export function guardShape(path, source, options = {}) {
   const kind = path.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
   const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, kind)
   const declared = declaredNames(file)
-  const { functions, exportedAs } = moduleFunctions(file)
+  const { functions, exportedAs, reexports, stars } = moduleFunctions(file)
   const found = new Map()
   const report = (node, rule, detail) => {
     const line = file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1
@@ -341,31 +384,36 @@ export function guardShape(path, source, options = {}) {
     return raw.length > 60 ? `${raw.slice(0, 57)}...` : raw
   }
 
+  // A name another module imports from this one is, in order: what this module re-exports under
+  // that name, its own function, or what an `export *` gives, which may be any of them.
+  const crossings = new Map()
+  const forward = (target) => crossings.set(`\u0000${target.from}\u0000${target.name}`, target)
+  const also = []
+  for (const name of options.also ?? []) {
+    const local = exportedAs.get(name) ?? name
+    if (reexports.has(name)) forward(reexports.get(name))
+    else if (functions.has(local)) also.push(local)
+    else for (const from of stars) forward({ from, name })
+  }
   const entries = [
     ...(options.entries?.filter((name) => functions.has(name)) ??
       [...functions].filter(([, fn]) => fn.exported).map(([name]) => name)),
-    ...(options.also ?? [])
-      .map((name) => exportedAs.get(name) ?? name)
-      .filter((name) => functions.has(name))
+    ...also
   ]
 
-  // Names the module imports by name from a relative module: `local` -> { from, name }.
+  // Names the module imports from a relative module: `local` -> { from, name }, where `name` is
+  // what the other module exports, `default` for a default import.
   const imports = new Map()
   for (const statement of file.statements) {
     const clause = ts.isImportDeclaration(statement) ? statement.importClause : undefined
-    if (
-      !clause ||
-      clause.isTypeOnly ||
-      !ts.isStringLiteral(statement.moduleSpecifier) ||
-      !statement.moduleSpecifier.text.startsWith('.') ||
-      !clause.namedBindings ||
-      !ts.isNamedImports(clause.namedBindings)
-    )
-      continue
+    const from = relativeSpecifier(statement.moduleSpecifier)
+    if (!clause || clause.isTypeOnly || from === undefined) continue
+    if (clause.name) imports.set(clause.name.text, { from, name: 'default' })
+    if (!clause.namedBindings || !ts.isNamedImports(clause.namedBindings)) continue
     for (const specifier of clause.namedBindings.elements) {
       if (specifier.isTypeOnly) continue
       imports.set(specifier.name.text, {
-        from: statement.moduleSpecifier.text,
+        from,
         name: (specifier.propertyName ?? specifier.name).text
       })
     }
@@ -374,7 +422,6 @@ export function guardShape(path, source, options = {}) {
   // The functions that run when the guard checks: the entries and what they reach by name.
   // A name imported from another module is reported as reached there, for a caller that lists it.
   const reached = new Set()
-  const crossings = new Map()
   const queue = [...entries]
   while (queue.length > 0) {
     const name = queue.pop()

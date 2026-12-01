@@ -383,6 +383,115 @@ describe('the command', () => {
     )
   })
 
+  const READS = 'const ROOT = Object.prototype\n'
+  const CHECKS = (imported, call) =>
+    `${imported}\nconst n = Reflect.ownKeys\nexport function check() { return n && ${call}() }\n`
+  const KEYS_AT_2 = (path) => [
+    `${path}:2 member-call: Object.keys`,
+    `${path}:2 global-read: Object`
+  ]
+  const REACHED = [
+    {
+      shape: 'a default export of a local function',
+      a: CHECKS("import helper from './b.js'", 'helper'),
+      b: `${READS}function local() { return Object.keys(ROOT) }\nfunction helper() { return 0 }\nexport default local\n`,
+      expected: KEYS_AT_2('src/b.ts')
+    },
+    {
+      shape: 'a default-exported function declaration',
+      a: CHECKS("import helper from './b.js'", 'helper'),
+      b: `${READS}export default function local() { return Object.keys(ROOT) }\n`,
+      expected: KEYS_AT_2('src/b.ts')
+    },
+    {
+      shape: 'an anonymous default-exported function',
+      a: CHECKS("import helper from './b.js'", 'helper'),
+      b: `${READS}export default function () { return Object.keys(ROOT) }\n`,
+      expected: KEYS_AT_2('src/b.ts')
+    },
+    {
+      shape: 'a default-exported arrow function',
+      a: CHECKS("import helper from './b.js'", 'helper'),
+      b: `${READS}export default () => Object.keys(ROOT)\n`,
+      expected: KEYS_AT_2('src/b.ts')
+    },
+    {
+      shape: 'a named import of the default export',
+      a: CHECKS("import { default as helper } from './b.js'", 'helper'),
+      b: `${READS}function local() { return Object.keys(ROOT) }\nexport default local\n`,
+      expected: KEYS_AT_2('src/b.ts')
+    },
+    {
+      shape: 'a re-export from another listed module',
+      a: CHECKS("import { helper } from './b.js'", 'helper'),
+      b: "function helper() { return 0 }\nexport { helper } from './c.js'\n",
+      c: `${READS}export function helper() { return Object.keys(ROOT) }\n`,
+      expected: KEYS_AT_2('src/c.ts')
+    },
+    {
+      shape: 'an aliased re-export from another listed module',
+      a: CHECKS("import { aliased } from './b.js'", 'aliased'),
+      b: "export { helper as aliased } from './c.js'\n",
+      c: `${READS}export function helper() { return Object.keys(ROOT) }\n`,
+      expected: KEYS_AT_2('src/c.ts')
+    },
+    {
+      shape: 'a re-export of another module’s default',
+      a: CHECKS("import { helper } from './b.js'", 'helper'),
+      b: "export { default as helper } from './c.js'\n",
+      c: `${READS}export default function () { return Object.keys(ROOT) }\n`,
+      expected: KEYS_AT_2('src/c.ts')
+    },
+    {
+      shape: 'an `export *` from another listed module',
+      a: CHECKS("import { helper } from './b.js'", 'helper'),
+      b: "export * from './c.js'\n",
+      c: `${READS}export function helper() { return Object.keys(ROOT) }\n`,
+      expected: KEYS_AT_2('src/c.ts')
+    }
+  ]
+  for (const { shape, a, b, c, expected } of REACHED) {
+    /** An import names what the other module exports, however that module came to export it. */
+    it(`follows an import of ${shape}`, () => {
+      const modules = { 'src/a.ts': a, 'src/b.ts': b, ...(c ? { 'src/c.ts': c } : {}) }
+      const result = run(
+        {
+          'cfg.json': JSON.stringify({
+            guard: Object.keys(modules),
+            entries: ['check']
+          }),
+          ...modules
+        },
+        'cfg.json',
+        '--json'
+      )
+      assert.equal(result.status, 0, result.stderr)
+      assert.deepEqual(
+        JSON.parse(result.stdout).findings.map((f) => `${f.path}:${f.line} ${f.rule}: ${f.detail}`),
+        expected
+      )
+    })
+  }
+
+  /** Without configured entries, a function exported as the default runs when the guard checks. */
+  it('counts a default export of a local function as an entry', () => {
+    const result = run(
+      {
+        'cfg.json': JSON.stringify({ guard: 'src/a.ts' }),
+        'src/a.ts': `${READS}function local() { return Object.keys(ROOT) }\nexport default local\n`
+      },
+      'cfg.json',
+      '--json'
+    )
+    assert.equal(result.status, 0, result.stderr)
+    assert.deepEqual(
+      JSON.parse(result.stdout)
+        .findings.filter((f) => f.rule !== 'key-count')
+        .map((f) => `${f.path}:${f.line} ${f.rule}: ${f.detail}`),
+      KEYS_AT_2('src/a.ts')
+    )
+  })
+
   /** A scan that cannot run says why and exits 2, so it never reads as a clean guard. */
   it('exits 2 on a configuration it cannot use', () => {
     assert.equal(run({}).status, 2)
