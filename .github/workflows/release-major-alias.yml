@@ -37,6 +37,10 @@ concurrency:
   group: ${{ contains(github.ref_name, '.') && 'release-major-alias' || 'release-major-alias-alias' }}
   cancel-in-progress: false
 
+# gh 2.91.0 and later sends sampled telemetry to cafe.github.com; this is its documented opt-out.
+env:
+  GH_TELEMETRY: 'false'
+
 jobs:
   # Reads only and holds no credential beyond `contents: read`: it decides whether the tag is a release
   # and whether it is on the default branch. It is a separate job so that the run the alias move itself

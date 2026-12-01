@@ -128,6 +128,8 @@ permissions:
 
 env:
   DATABASE_URL: ${{ inputs.database-url }}
+  # gh 2.91.0 and later sends sampled telemetry to cafe.github.com; this is its documented opt-out.
+  GH_TELEMETRY: 'false'
 
 jobs:
   # Two checks that need no toolchain and belong to the tree rather than to the

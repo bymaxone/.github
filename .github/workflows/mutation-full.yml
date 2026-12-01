@@ -111,6 +111,10 @@ on:
 permissions:
   contents: read
 
+# gh 2.91.0 and later sends sampled telemetry to cafe.github.com; this is its documented opt-out.
+env:
+  GH_TELEMETRY: 'false'
+
 jobs:
   # Every job below is limited to the default branch (the reason is in the first one), so a dispatch
   # on any other ref would skip all of them: a run with no score and no failure, which a caller can

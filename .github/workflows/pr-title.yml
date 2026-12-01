@@ -13,6 +13,10 @@ on:
 permissions:
   contents: read
 
+# gh 2.91.0 and later sends sampled telemetry to cafe.github.com; this is its documented opt-out.
+env:
+  GH_TELEMETRY: 'false'
+
 jobs:
   conventional-commit:
     name: PR title

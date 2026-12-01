@@ -185,6 +185,41 @@ test('agents-sync persists no credential and gives git the same token as gh befo
   assert.ok(helper >= 0 && remote > helper, `setup-git at ${helper}, first remote use at ${remote}`);
 });
 
+// gh 2.91.0 and later sends a sample of its invocations to cafe.github.com unless GH_TELEMETRY is falsy.
+// Every workflow here sets it at the top of the file, whether or not a step names gh: the family checks
+// call gh from a script, where no scan of the YAML sees it. A template is copied into other
+// repositories, so it carries the setting when one of its steps runs gh. A composite action has no
+// top-level env, so a step of one that runs gh sets it on the step.
+const runsGh = (run) => /(^|[\s;&|(`$])gh\s+[a-z]/m.test(run ?? '');
+const optedOut = (env) => env?.GH_TELEMETRY === 'false';
+const templateDir = new URL('../../workflow-templates/', import.meta.url);
+const actionDir = new URL('../../actions/', import.meta.url);
+
+test('gh is told not to send telemetry in every workflow, every template that runs it and every action step', () => {
+  const hits = workflows.filter((w) => !optedOut(w.doc.env)).map((w) => w.file);
+  for (const file of readdirSync(templateDir).filter((f) => f.endsWith('.yml') && f !== 'dependabot.yml')) {
+    const doc = parse(readFileSync(new URL(file, templateDir), 'utf8'));
+    const steps = Object.values(doc.jobs ?? {}).flatMap((j) => j.steps ?? []);
+    if (steps.some((s) => runsGh(s.run)) && !optedOut(doc.env)) hits.push(`workflow-templates/${file}`);
+  }
+  for (const action of readdirSync(actionDir)) {
+    const doc = parse(readFileSync(new URL(`${action}/action.yml`, actionDir), 'utf8'));
+    for (const step of doc.runs?.steps ?? []) {
+      if (runsGh(step.run) && !optedOut(step.env)) hits.push(`actions/${action}:${step.name ?? step.run}`);
+    }
+  }
+  assert.deepEqual(hits, []);
+});
+
+test('the gh scan sees a call at the start, after a pipe, in a substitution and on a later line', () => {
+  for (const run of ['gh release create v1', 'x | gh api y', 'a=$(gh api y)', 'set -e\n  gh pr list', 'if ! t=$(gh api y); then :; fi'])
+    assert.ok(runsGh(run), run);
+  for (const run of ['echo high', 'git push', 'echo "$GH_TOKEN"', 'nigh run', undefined]) assert.equal(runsGh(run), false, run);
+  assert.equal(optedOut({ GH_TELEMETRY: 'false' }), true);
+  for (const env of [undefined, {}, { GH_TELEMETRY: false }, { GH_TELEMETRY: 'log' }, { DO_NOT_TRACK: 'true' }])
+    assert.equal(optedOut(env), false, JSON.stringify(env));
+});
+
 test('no upload hides that it found nothing', () => {
   const hits = workflows.filter((w) => /if-no-files-found:\s*ignore/.test(w.text)).map((w) => w.file);
   assert.deepEqual(hits, []);
