@@ -13,13 +13,13 @@ A script or a spec that every library copies, kept here once so that a copy that
   in its ESLint ignores instead.
 - To change a template, change it here, then update each adopter's copy. The check is red for an adopter
   until it has.
-- A pull request that changes a template file's bytes is linted in every public adopting library by
-  `script-template-lint.yml`. For each library, it takes a checkout of the library's default branch and installs
-  it. It lints the library's own copies, then copies the new bytes per `template.json` and lints again with
-  `eslint --max-warnings 0 --no-warn-ignored` and `prettier --list-different`, using that library's own config.
-  A problem the new bytes add fails that library's job. A problem the library's own copy already has is a notice.
-  The job summary gives the library, its main SHA, the file count and both verdicts. A private adopter cannot be
-  read by the job: its row is a notice, and the pull request carries that row by hand, run the same way.
+- A pull request that changes a template is linted by `script-template-lint.yml` in every public library that
+  adopts it. For each library, it takes a checkout of the library's default branch and installs its dependencies.
+  It lints the library's own copies, then copies the new bytes per `template.json` and lints again with that
+  library's own ESLint and Prettier config; [`lint-copies.mjs`](../scripts/script-lint/lint-copies.mjs) holds the
+  commands and the summary it writes. A problem the new bytes add fails that library's job. A problem the
+  library's own copy already has is a notice. A private adopter cannot be read by the job: it is a notice, and
+  the pull request carries that library's result by hand, run the same way.
 - Every spec a template carries judges no mutant, so an adopter whose unit suite runs it lists it in
   `scripts/mutation-inventory.exempt.json` (see the table at the end); the family check reports an unlisted
   spec with the repository's name. A spec that `testPathIgnorePatterns` of `jest.config.ts` keeps out of the unit
