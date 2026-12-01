@@ -205,7 +205,7 @@ describe('the guard as a whole', () => {
     )
   })
 
-  /** Only the call that makes the symbol takes the key by identity; any other call reads its text. */
+  /** The scope that decides a capture is the module's own, so the configured path's spelling cannot change it. */
   it('resolves names by scope however the module path is written', () => {
     const lines = (path, source) =>
       guardShape(
@@ -223,6 +223,7 @@ describe('the guard as a whole', () => {
     }
   })
 
+  /** Only the call that makes the symbol takes the key by identity; any other call reads its text. */
   it('accepts the jest key only as the argument of `Symbol.for`, however it is reached', () => {
     const lines = (source) =>
       guardShape(
