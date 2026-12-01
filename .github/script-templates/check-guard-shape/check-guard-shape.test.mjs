@@ -128,6 +128,40 @@ describe('the code that runs when the guard checks', () => {
     ])
   })
 
+  /** Object rest copies the live enumerable keys as `{ ...ROOT }` does, in every place a pattern can stand. */
+  it('lists object rest in a declaration, a parameter, a nested pattern and an assignment', () => {
+    const body = [
+      '  const { ...copy } = ROOT',
+      '  const { a, ...rest } = ROOT',
+      '  const { inner: { ...deep } } = { inner: ROOT }',
+      '  let assigned',
+      '  ;({ ...assigned } = ROOT)',
+      '  const pick = ({ ...param }: object): number => Object.keys(param).length',
+      '  return Object.keys(copy).length + Object.keys(rest).length + Object.keys(deep).length + (a ? 1 : 0)',
+      '}',
+      'export function declared({ b, ...others }: Record<string, number>): number {',
+      '  return b + others.length'
+    ].join('\n')
+    const lines = found(body).filter((l) => l.includes('iteration'))
+    assert.deepEqual(lines, [
+      '1 iteration: object rest',
+      '2 iteration: object rest',
+      '3 iteration: object rest',
+      '5 iteration: object spread',
+      '6 iteration: object rest',
+      '9 iteration: object rest'
+    ])
+  })
+
+  /** A destructuring pattern with no rest, and an array rest, are not object rest. */
+  it('does not list a pattern that picks named keys', () => {
+    const body = ['  const { a, b: c } = { a: 1, b: 2 }', '  return a + c'].join('\n')
+    assert.deepEqual(
+      found(body).filter((l) => l.includes('object rest')),
+      []
+    )
+  })
+
   /** A helper the entry calls by name runs when the guard checks, at any depth; one only load calls does not. */
   it('follows the functions an entry reaches, and leaves load-time code alone', () => {
     const source = [
@@ -178,6 +212,51 @@ describe('the guard as a whole', () => {
       ),
       []
     )
+  })
+
+  /** A method captured by destructuring counts as read, renamed or not, in a declaration or an assignment. */
+  it('accepts a key listing captured by destructuring, and only from the object that owns it', () => {
+    const rules = (source) =>
+      guardShape('g.ts', source).findings.map((f) => `${f.rule}: ${f.detail.split(':')[0]}`)
+    const body = 'export function c() { return 0 }'
+    const both = [
+      `const { ownKeys } = Reflect\n${body}`,
+      `const { ownKeys: keysOf } = Reflect\n${body}`,
+      `const { getOwnPropertyNames, getOwnPropertySymbols } = Object\n${body}`,
+      `const { getOwnPropertyNames: n, getOwnPropertySymbols: s } = Object\n${body}`,
+      `let ownKeys\n;({ ownKeys } = Reflect)\n${body}`,
+      `let k\n;({ ownKeys: k } = Reflect)\n${body}`,
+      `const { 'ownKeys': k } = Reflect\n${body}`,
+      `const { ['ownKeys']: k } = Reflect\n${body}`,
+      `let k\n;({ 'ownKeys': k } = Reflect)\n${body}`
+    ]
+    for (const source of both) assert.deepEqual(rules(source), [], source)
+    assert.deepEqual(rules(`const { getOwnPropertyNames } = Object\n${body}`), [
+      'key-count: no Object.getOwnPropertySymbols or Reflect.ownKeys'
+    ])
+    // Another object's method of that name, or a method that is not a key listing, counts for nothing.
+    assert.deepEqual(rules(`const { ownKeys } = other\n${body}`), [
+      'key-count: no Object.getOwnPropertyNames or Reflect.ownKeys',
+      'key-count: no Object.getOwnPropertySymbols or Reflect.ownKeys'
+    ])
+    // A parameter default reads `Reflect` when the guard checks, which is its own finding; the count is met.
+    const param = 'export function c({ ownKeys } = Reflect) { return ownKeys }'
+    assert.deepEqual(
+      guardShape('g.ts', param).findings.filter((f) => f.rule === 'key-count'),
+      []
+    )
+    // A computed key that is not a literal is unknown, so it counts for nothing.
+    assert.deepEqual(
+      rules(`const n = ['own', 'Keys'].join('')\nconst { [n]: k } = Reflect\n${body}`),
+      [
+        'key-count: no Object.getOwnPropertyNames or Reflect.ownKeys',
+        'key-count: no Object.getOwnPropertySymbols or Reflect.ownKeys'
+      ]
+    )
+    assert.deepEqual(rules(`const { keys } = Object\n${body}`), [
+      'key-count: no Object.getOwnPropertyNames or Reflect.ownKeys',
+      'key-count: no Object.getOwnPropertySymbols or Reflect.ownKeys'
+    ])
   })
 
   /** The jest key is exempt by identity: its text anywhere but in the call that makes the symbol is listed. */
