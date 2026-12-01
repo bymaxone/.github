@@ -152,6 +152,31 @@ export function publishEgress(workflow) {
   return first.with;
 }
 
+/**
+ * What the template sets for `GH_TELEMETRY` in its workflow-level `env`, as the text the runner sees, or
+ * null when it sets nothing. A copy must carry the same value at the workflow level: `gh` 2.91.0 and later
+ * sends sampled telemetry unless it is told not to, and the workflow-level `env` reaches every job and
+ * step, including the ones a copy adds later.
+ */
+export function telemetryRule(workflow) {
+  const value = isObject(workflow?.env) ? workflow.env.GH_TELEMETRY : undefined;
+  return value === undefined || value === null ? null : String(value);
+}
+
+const setsTelemetry = (env, telemetry) => isObject(env) && 'GH_TELEMETRY' in env && String(env.GH_TELEMETRY) !== telemetry;
+
+/**
+ * The ids of the jobs that override the workflow-level value: a job-level `env`, or the `env` of any of its
+ * steps, that sets `GH_TELEMETRY` to something other than `telemetry`. The values are compared as text, so an
+ * expression is reported. Known limit: a write to `$GITHUB_ENV` or an `export` inside a script is not seen.
+ */
+export function telemetryOverrides(workflow, telemetry) {
+  const jobs = isObject(workflow?.jobs) ? Object.entries(workflow.jobs) : [];
+  return jobs
+    .filter(([, job]) => isObject(job) && (setsTelemetry(job.env, telemetry) || (Array.isArray(job.steps) && job.steps.some((step) => isObject(step) && setsTelemetry(step.env, telemetry)))))
+    .map(([id]) => id);
+}
+
 /** The commit the template pins `harden-runner` to: the first such step of its first job, or null. */
 export function pinnedSha(workflow) {
   const jobs = isObject(workflow?.jobs) ? Object.values(workflow.jobs) : [];
@@ -172,11 +197,17 @@ export function pinnedSha(workflow) {
  * precedes it), `not-pinned` (not a 40-hex commit), `stale-sha` (a commit other than the template's),
  * `wrong-policy` (neither `egress-policy: audit` nor `block` with a non-empty `allowed-endpoints`), `conditional` (the step carries an `if` or
  * `continue-on-error`, so it may not run or may fail unnoticed), `egress-differs` (given `egress`, a job that holds
- * the token does not block with exactly the template's publish `with`; the endpoints are compared as a set).
+ * the token does not block with exactly the template's publish `with`; the endpoints are compared as a set),
+ * `telemetry-differs` (given `telemetry`, the workflow-level `env` does not set `GH_TELEMETRY` to the template's value, job '-',
+ * or a job's own `env` or one of its steps' `env` sets it to another value, the job's id).
  */
-export function checkRelease(workflow, expectedSha, forward = null, egress = null) {
+export function checkRelease(workflow, expectedSha, forward = null, egress = null, telemetry = null) {
   if (!isObject(workflow)) return [{ job: '-', code: 'unparseable' }];
   const problems = [];
+  if (telemetry !== null) {
+    if (telemetryRule(workflow) !== telemetry) problems.push({ job: '-', code: 'telemetry-differs' });
+    for (const id of telemetryOverrides(workflow, telemetry)) problems.push({ job: id, code: 'telemetry-differs' });
+  }
   const jobs = isObject(workflow.jobs) ? workflow.jobs : {};
   for (const { id, job } of releaseJobs(workflow)) {
     const steps = isObject(job) && Array.isArray(job.steps) ? job.steps : [];
