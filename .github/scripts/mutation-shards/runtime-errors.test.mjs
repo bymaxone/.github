@@ -73,8 +73,27 @@ const ROOT = new URL('../../../', import.meta.url).pathname;
 // CI has no package manager here: the repo-guards job unpacks the two pinned packages into the root node_modules, so
 // the test never skips there. A machine without them skips, and says so.
 const ready = (() => { try { resolveFromCaller('mutation-testing-metrics', ROOT); return true; } catch { return false; } })();
+/** What the scoring test does: run when the library resolves; otherwise skip, unless the job says it must be there. */
+export const metricsGate = (env, available) => (available ? 'run' : env.MUTATION_METRICS_REQUIRED === '1' ? 'fail' : 'skip');
+const gate = metricsGate(process.env, ready);
 
-test('the merged report: default passes and lists, enforce fails, an exempted set passes', { skip: !ready && 'mutation-testing-metrics is not installed here' }, () => {
+test('where the job requires the metrics library, its absence fails instead of skipping', () => {
+  assert.equal(gate === 'fail', false, 'MUTATION_METRICS_REQUIRED=1 and mutation-testing-metrics does not resolve from the repo root: the fetch step is missing or broken');
+  assert.equal(metricsGate({}, false), 'skip');
+  assert.equal(metricsGate({ MUTATION_METRICS_REQUIRED: '1' }, false), 'fail');
+  assert.equal(metricsGate({ MUTATION_METRICS_REQUIRED: '1' }, true), 'run');
+  assert.equal(metricsGate({}, true), 'run');
+});
+
+test('the repo-guards step that runs the tests requires the library, and a step fetches it first', () => {
+  const text = readFileSync(new URL('../../workflows/repo-guards.yml', import.meta.url), 'utf8');
+  const fetchAt = text.indexOf('- name: Fetch the mutation metrics libraries for the scoring test');
+  const runAt = text.search(/- name: Run the tests\n {8}env:\n(?: {10}#.*\n)* {10}MUTATION_METRICS_REQUIRED: '1'\n {8}run: node --test/);
+  assert.ok(fetchAt > 0, 'the fetch step is missing');
+  assert.ok(runAt > fetchAt, "the test step must set MUTATION_METRICS_REQUIRED: '1' and come after the fetch");
+});
+
+test('the merged report: default passes and lists, enforce fails, an exempted set passes', { skip: gate === 'skip' && 'mutation-testing-metrics is not installed here' }, () => {
   const all = JSON.stringify(runtimeErrorsOf(report).map((e) => ({ ...e, reason: 'measured' })));
   const first = run([]);
   assert.equal(first.status, 0, first.stderr);

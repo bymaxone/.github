@@ -372,6 +372,9 @@ jobs:
       # identical, and the fixtures of the release-template family check, and the link-gate probe, whose
       # isolation test runs `unshare` and `setpriv` through the runner's passwordless sudo.
       - name: Run the tests
+        env:
+          # The scoring test fails, instead of skipping, when the step above did not leave the library in place.
+          MUTATION_METRICS_REQUIRED: '1'
         run: node --test '.github/scripts/*/*.test.mjs'
 
   # The `.spec.ts` guards the script templates carry run under Jest in the libraries. The job above runs the
