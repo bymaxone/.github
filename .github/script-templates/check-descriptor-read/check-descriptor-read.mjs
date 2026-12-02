@@ -353,12 +353,46 @@ export function descriptorReads(path, text) {
     return undefined
   }
 
-  const isAssigned = (node) =>
-    (ts.isBinaryExpression(node.parent) &&
-      node.parent.left === node &&
-      node.parent.operatorToken.kind === ts.SyntaxKind.EqualsToken) ||
-    // `delete d.value` removes the field and reads nothing.
-    ts.isDeleteExpression(node.parent)
+  // Whether a member is written rather than read: the target of `=`, of a `for ... of`, or a target
+  // nested in a destructuring assignment such as `({ value: d.value } = x)` or `[d.value] = x`.
+  const isAssigned = (node) => {
+    if (ts.isDeleteExpression(node.parent)) return true // `delete d.value` removes the field.
+    let current = node
+    for (;;) {
+      const parent = current.parent
+      if (ts.isBinaryExpression(parent) && parent.left === current) {
+        const kind = parent.operatorToken.kind
+        if (kind !== ts.SyntaxKind.EqualsToken) return false
+        // `{ a: d.value = 1 }` is a target with a default; the pattern around it is climbed.
+        const outer = parent.parent
+        const inPattern =
+          ts.isPropertyAssignment(outer) ||
+          ts.isShorthandPropertyAssignment(outer) ||
+          ts.isArrayLiteralExpression(outer) ||
+          ts.isSpreadElement(outer) ||
+          ts.isSpreadAssignment(outer)
+        if (!inPattern) return true
+        current = parent
+        continue
+      }
+      if (
+        (ts.isForOfStatement(parent) || ts.isForInStatement(parent)) &&
+        parent.initializer === current
+      ) {
+        return true
+      }
+      if (ts.isPropertyAssignment(parent) && parent.initializer === current) current = parent
+      else if (
+        ts.isObjectLiteralExpression(parent) ||
+        ts.isArrayLiteralExpression(parent) ||
+        ts.isSpreadElement(parent) ||
+        ts.isSpreadAssignment(parent) ||
+        ts.isParenthesizedExpression(parent)
+      ) {
+        current = parent
+      } else return false
+    }
+  }
 
   const visit = (node) => {
     const key =

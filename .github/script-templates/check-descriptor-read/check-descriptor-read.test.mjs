@@ -286,6 +286,28 @@ describe('an own-field test of the field on the variable, in the same function',
     assert.deepEqual(found(`${head}let value\nif (Object.hasOwn(d, 'value')) ({ value } = d)`), [])
   })
 
+  /** A descriptor member that is the target of a write, in a plain assignment, a destructuring pattern, a spread or a for-of head, is not a read, while a read in the value of the same statement, in a default, in a call or in a compound assignment still is, and a pick from the descriptor is reported once. */
+  it('does not count a descriptor member written through a pattern as a read', () => {
+    const head = 'const d = Object.getOwnPropertyDescriptor(o, k)!\nlet x: any\n'
+    for (const write of [
+      '[d.value] = [1]',
+      '({ a: [d.value] } = x)',
+      '[...d.value] = x',
+      'for (d.value of x) {}',
+      'd.value = 1'
+    ])
+      assert.deepEqual(found(`${head}${write}`), [], write)
+    assert.deepEqual(found(`${head};({ value: d.value } = d)`), ["3 'value'"])
+    for (const read of [
+      'x = { a: d.value }',
+      'x = [...d.value]',
+      'x = g(d.value)',
+      'd.value += 1',
+      ';({ a: x = d.value } = y)'
+    ])
+      assert.deepEqual(found(`${head}${read}`), ["3 'value'"], read)
+  })
+
   /** Only the uncurrying helpers of a hardened library return an own-field test, and only for an unbound `hasOwnProperty`; any other call may return anything, so what it is given clears nothing. */
   it('takes the result of a call as an own-field test only for an uncurrying helper', () => {
     const body =
