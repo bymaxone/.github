@@ -235,17 +235,20 @@ jobs:
       - name: A RuntimeError is listed, fails only in enforce mode, and passes when exempted
         run: |
           set -euo pipefail
-          # The fixture has no RuntimeError, so one is written into a copy of the merged report.
+          # The fixture carries one genuine RuntimeError (text.js, ObjectLiteral). A second is written into a copy of
+          # the merged report, and the exemption list names every RuntimeError the copy holds, one entry each.
           report="$RUNNER_TEMP/runtime-error.json"
           exempt="$RUNNER_TEMP/runtime-error.exempt.json"
           node -e '
             const fs = require("fs");
             const r = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + "/sharded/mutation.json", "utf8"));
-            const [file, data] = Object.entries(r.files)[0];
+            const [, data] = Object.entries(r.files)[0];
             data.mutants[0].status = "RuntimeError";
-            const { start } = data.mutants[0].location;
+            const exempt = Object.entries(r.files).flatMap(([file, d]) => d.mutants
+              .filter((m) => m.status === "RuntimeError")
+              .map((m) => ({ file, line: m.location.start.line, column: m.location.start.column, mutator: m.mutatorName, reason: "selftest" })));
             fs.writeFileSync(process.env.RUNNER_TEMP + "/runtime-error.json", JSON.stringify(r));
-            fs.writeFileSync(process.env.RUNNER_TEMP + "/runtime-error.exempt.json", JSON.stringify([{ file, line: start.line, column: start.column, mutator: data.mutants[0].mutatorName, reason: "selftest" }]));
+            fs.writeFileSync(process.env.RUNNER_TEMP + "/runtime-error.exempt.json", JSON.stringify(exempt));
           '
           score() { node .github/scripts/mutation-shards/score.mjs --report "$report" --config stryker.config.json "$@"; }
           score > "$RUNNER_TEMP/re-default.log"
