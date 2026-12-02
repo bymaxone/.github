@@ -310,7 +310,7 @@ jobs:
           git diff --quiet 'HEAD^1' HEAD -- "${gate_paths[@]}" || rc=$?
           case "$rc" in
             0) say false "Nothing that can move the score changed against the base; nothing to measure." ;;
-            1) say true "Changed against the base:"; git diff --name-only 'HEAD^1' HEAD -- "${gate_paths[@]}" || true ;;
+            1) say true "Changed against the base:"; git -c core.quotePath=false diff --name-only 'HEAD^1' HEAD -- "${gate_paths[@]}" || true ;;
             *) say true "The diff failed (exit $rc); measuring." ;;
           esac
 
