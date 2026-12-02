@@ -266,6 +266,28 @@ e2e) local.
 | `run-mutation`          | `false`                                   | `cargo-mutants` on default-branch push / dispatch only |
 | `mutation-command`      | `cargo mutants --all-features --in-place` | the mutation command                                   |
 | `mutation-source-globs` | `^(crates/\|src/\|bindings/)`             | which changed paths trigger mutation                   |
+| `mutation-shards`       | `1`                                       | split the mutation run into 1–8 parallel shards        |
+
+**Sharding the mutation run.** With `mutation-shards` above `1`, the run becomes that many parallel
+jobs, one per shard, each with `MUTATION_SHARD` (its 0-based index) and `MUTATION_SHARDS` (the count)
+in the environment of `mutation-command`. The split is the command's to make, because cargo-mutants
+shards only when told to:
+
+```yaml
+with:
+  run-mutation: true
+  mutation-shards: 4
+  mutation-command: cargo mutants --all-features --in-place --shard "$MUTATION_SHARD/$MUTATION_SHARDS"
+```
+
+The caller passes `--shard "$MUTATION_SHARD/$MUTATION_SHARDS"` itself; the workflow never adds it. At `1` the
+command, the trigger, the check name and the report name (`mutants-report`) are the same as before, and the two
+variables are only extra environment (`0` and `1`); the plan and the check run as small jobs of their own.
+A command that never names `MUTATION_SHARD` is refused before any shard starts, since every shard
+would run every mutant. A count outside 1–8 is refused too. A failing shard does not stop the others,
+and each uploads its own report (`mutants-report-<k>`; a single shard keeps the name `mutants-report`).
+The check callers require stays `mutation (cargo-mutants)`: it is a job of its own that fails unless
+every shard passed, so a missed mutant, a timeout or a failed shard in any of them fails the run.
 
 ### 🗓️ `peer-advisory-drift` inputs (publishable packages)
 
