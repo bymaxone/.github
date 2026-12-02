@@ -8,8 +8,9 @@
 #
 # The truth is measured here, cold, on the caller's schedule. This workflow also refreshes the
 # cache the per-push job restores: it saves under the same `stryker-incremental-` prefix
-# `node-lib-ci` reads, so every push until the next full run starts from a baseline a full run
-# produced rather than from a chain of incremental deltas.
+# `node-lib-ci` reads, and behind the hash of the selection files that a thin caller's restore
+# reads, so every push until the next full run starts from a baseline a full run produced rather
+# than from a chain of incremental deltas.
 #
 # The caller owns the schedule (`on: schedule` cannot live in a reusable) and the ceiling.
 name: mutation-full
@@ -154,6 +155,19 @@ on:
           does not get the saved baseline back on its pushes.
         type: string
         default: reports/stryker-incremental.json
+      selection-files:
+        description: >-
+          The files that decide which verdicts the cache may reuse, one pattern per line, relative to
+          the repository root (not to `working-directory`: `hashFiles` reads from the workspace root).
+          Their hash goes into the key the cold run saves, ahead of the commit, so the per-push
+          restore that hashes the same list finds this baseline and no other. The default is the list
+          the per-push template hashes, in its order: the hash depends on it. At least one pattern
+          must match a file, or the run fails before it starts.
+        type: string
+        default: |-
+          stryker.config.json
+          jest.stryker.config.ts
+          jest.config.ts
 
 permissions:
   contents: read
@@ -277,6 +291,52 @@ jobs:
           echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
           echo "incremental=$prefix$file" >> "$GITHUB_OUTPUT"
           echo "suffix=$suffix" >> "$GITHUB_OUTPUT"
+
+      - name: Check the selection files
+        # Before the hash: a first line `--...` makes `hashFiles` throw an option error, and a pattern
+        # outside the checkout is ignored by it, so neither would say what is wrong with the input.
+        working-directory: ${{ github.workspace }}
+        env:
+          SELECTION_FILES: ${{ inputs.selection-files }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error title=mutation-full::$1"; exit 1; }
+          first=${SELECTION_FILES%%$'\n'*}
+          case "$first" in
+            --* | '#'*) fail "selection-files starts with '--' or '#': the first line would be read as an option or a comment." ;;
+          esac
+          count=0
+          while IFS= read -r line || [ -n "$line" ]; do
+            case "$line" in
+              *[[:cntrl:]]*) fail "selection-files holds a control character." ;;
+            esac
+            line=${line#"${line%%[![:space:]]*}"}
+            [ -n "$line" ] || continue
+            count=$((count + 1))
+            case "$line" in
+              /*) fail "selection-files holds an absolute pattern; patterns are relative to the repository root." ;;
+            esac
+            case "/$line/" in
+              */../*) fail "selection-files holds a pattern with a '..' component; it must stay inside the checkout." ;;
+            esac
+          done <<<"$SELECTION_FILES"
+          [ "$count" -gt 0 ] || fail "selection-files names no file."
+
+      - name: Hash the selection files
+        id: selection
+        working-directory: ${{ github.workspace }}
+        env:
+          SELECTION_HASH: ${{ hashFiles(inputs.selection-files) }}
+        # `hashFiles` is empty when no pattern matches, and an empty hash would still make a valid key
+        # (`stryker-incremental--<sha>`) that no per-push restore finds. Failing here also fails before
+        # the run starts rather than after it. A pattern that matches nothing beside one that does is fine.
+        run: |
+          set -euo pipefail
+          if [ -z "$SELECTION_HASH" ]; then
+            echo "::error title=mutation-full::none of the selection-files matches a file in the checkout; pass the files your per-push cache key hashes."
+            exit 1
+          fi
+          echo "hash=$SELECTION_HASH" >> "$GITHUB_OUTPUT"
 
       - name: Decide whether anything can have moved the score
         id: changed
@@ -414,11 +474,13 @@ jobs:
         # The key is this run's own. A cache entry cannot be overwritten, and the per-push job saves
         # `stryker-incremental-<sha>` for the same commit: sharing it made this save a no-op. The
         # per-push restore still finds this one by prefix, the most recently created entry first.
+        # The hash of the selection files comes first, where the per-push template puts its own, so
+        # a restore that hashes the same files takes this baseline and one that hashes others does not.
         if: steps.changed.outputs.run == 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.paths.outputs.incremental }}
-          key: stryker-incremental-${{ github.sha }}-full${{ steps.paths.outputs.suffix }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: stryker-incremental-${{ steps.selection.outputs.hash }}-${{ github.sha }}-full${{ steps.paths.outputs.suffix }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Upload the mutation report
         # `always()` so a failed run still uploads its partial report, but only when the suite
@@ -1064,6 +1126,52 @@ jobs:
           echo "incremental=$prefix$file" >> "$GITHUB_OUTPUT"
           echo "suffix=$suffix" >> "$GITHUB_OUTPUT"
 
+      - name: Check the selection files
+        # Before the hash: a first line `--...` makes `hashFiles` throw an option error, and a pattern
+        # outside the checkout is ignored by it, so neither would say what is wrong with the input.
+        working-directory: ${{ github.workspace }}
+        env:
+          SELECTION_FILES: ${{ inputs.selection-files }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error title=mutation-full::$1"; exit 1; }
+          first=${SELECTION_FILES%%$'\n'*}
+          case "$first" in
+            --* | '#'*) fail "selection-files starts with '--' or '#': the first line would be read as an option or a comment." ;;
+          esac
+          count=0
+          while IFS= read -r line || [ -n "$line" ]; do
+            case "$line" in
+              *[[:cntrl:]]*) fail "selection-files holds a control character." ;;
+            esac
+            line=${line#"${line%%[![:space:]]*}"}
+            [ -n "$line" ] || continue
+            count=$((count + 1))
+            case "$line" in
+              /*) fail "selection-files holds an absolute pattern; patterns are relative to the repository root." ;;
+            esac
+            case "/$line/" in
+              */../*) fail "selection-files holds a pattern with a '..' component; it must stay inside the checkout." ;;
+            esac
+          done <<<"$SELECTION_FILES"
+          [ "$count" -gt 0 ] || fail "selection-files names no file."
+
+      - name: Hash the selection files
+        id: selection
+        working-directory: ${{ github.workspace }}
+        env:
+          SELECTION_HASH: ${{ hashFiles(inputs.selection-files) }}
+        # `hashFiles` is empty when no pattern matches, and an empty hash would still make a valid key
+        # (`stryker-incremental--<sha>`) that no per-push restore finds. Failing here also fails before
+        # the run starts rather than after it. A pattern that matches nothing beside one that does is fine.
+        run: |
+          set -euo pipefail
+          if [ -z "$SELECTION_HASH" ]; then
+            echo "::error title=mutation-full::none of the selection-files matches a file in the checkout; pass the files your per-push cache key hashes."
+            exit 1
+          fi
+          echo "hash=$SELECTION_HASH" >> "$GITHUB_OUTPUT"
+
       - name: Require this workflow's own commit
         # `job.workflow_*` names the reusable workflow's repository and commit. If it were ever
         # empty, the tooling fetch below would read a branch's tarball instead of this commit's
@@ -1200,7 +1308,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.paths.outputs.incremental }}
-          key: stryker-incremental-${{ github.sha }}-full${{ steps.paths.outputs.suffix }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: stryker-incremental-${{ steps.selection.outputs.hash }}-${{ github.sha }}-full${{ steps.paths.outputs.suffix }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Upload the merged mutation report
         if: always() && steps.merge.conclusion == 'success'

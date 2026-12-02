@@ -702,6 +702,9 @@ jobs:
           set -euo pipefail
           . "$RUNNER_TEMP/verdict-files.sh"
           from="${MATCHED_KEY#stryker-incremental-}"
+          # A key the full run saved carries the hash of the selection files (64 hex) before the
+          # commit; a key from before that, or one a per-push run saved, starts with the commit.
+          if [[ "$from" =~ ^[0-9a-f]{64}-(.*)$ ]]; then from="${BASH_REMATCH[1]}"; fi
           from="${from%%-*}"
           verdict=0
           if [[ "$from" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "${from}^{commit}" 2>/dev/null; then
