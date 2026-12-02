@@ -26,6 +26,7 @@
 # calls that can share a run, by `scope`.
 name: mutation-full-selftest
 
+# No concurrency group, so every run completes. A group would replace a pending run with a newer one (GitHub Docs, "Control the concurrency of workflows and jobs").
 on:
   workflow_dispatch:
   push:
@@ -99,7 +100,7 @@ jobs:
     permissions:
       contents: read
       # The plan job lists the last successful run to weight the split.
-      actions: read
+      actions: read # the plan job lists the last successful run
     uses: ./.github/workflows/mutation-full.yml
     with:
       shards: 2
@@ -123,7 +124,7 @@ jobs:
     if: github.event_name != 'pull_request'
     permissions:
       contents: read
-      actions: read
+      actions: read # the plan job lists the last successful run
     uses: ./.github/workflows/mutation-full.yml
     with:
       scope: sharded
@@ -141,7 +142,7 @@ jobs:
     if: github.event_name != 'pull_request'
     permissions:
       contents: read
-      actions: read
+      actions: read # the plan job lists the last successful run
     uses: ./.github/workflows/mutation-full.yml
     with:
       scope: single

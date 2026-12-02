@@ -78,7 +78,8 @@ on:
         type: string
         default: "^(apps/api/src/|apps/web/lib/|apps/web/components/|src/)"
       redis-image:
-        description: Redis image for the web e2e service.
+        description: >-
+          Redis image for the web e2e service. Pin it to a digest (`redis@sha256:...`) so the image cannot change under a run.
         type: string
         default: redis:7-alpine
       api-port:

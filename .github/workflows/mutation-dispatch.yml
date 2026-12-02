@@ -35,7 +35,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      actions: write
+      actions: write # dispatches the full mutation workflow
     steps:
       - name: Dispatch the full mutation run
         shell: bash

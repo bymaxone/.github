@@ -80,8 +80,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: write
-      pull-requests: write
+      contents: write # pushes the sync branch
+      pull-requests: write # opens and edits the sync pull request
     # The `secrets` context is not available in a step's `if` -- an expression
     # naming it there evaluates to empty, so the condition would read false on
     # every run and the App would look uninstalled rather than misconfigured.

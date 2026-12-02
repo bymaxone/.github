@@ -80,7 +80,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      issues: write
+      issues: write # opens, edits and closes the drift issue
     outputs:
       drift-count: ${{ steps.audit.outputs.drift-count }}
       advisory-count: ${{ steps.audit.outputs.advisory-count }}
@@ -378,6 +378,8 @@ jobs:
 
       - name: Fail when drift was found
         if: inputs.fail-on-drift && steps.audit.outputs.drift-count != '0'
+        env:
+          DRIFT_COUNT: ${{ steps.audit.outputs.drift-count }}
         run: |
-          echo "::error::${{ steps.audit.outputs.drift-count }} declared range(s) admit a version with a published advisory."
+          echo "::error::$DRIFT_COUNT declared range(s) admit a version with a published advisory."
           exit 1
