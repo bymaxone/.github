@@ -273,6 +273,39 @@ test('the decide step hands git each score path as one pathspec', () => {
   }
 });
 
+// Scenario: the changed names the decide step prints include a non-ASCII one. Rule: they are printed as written, in both
+// copies of the step; git quotes and escapes such a name ("src/vers\303\265es.js") unless told not to.
+test('the decide step prints a non-ASCII changed name as written, in both copies', () => {
+  const copies = stepsNamed('Decide whether anything can have moved the score');
+  assert.equal(copies.length, 2);
+  for (const step of copies) {
+    const lines = step.split('\n').map((line) => line.slice(10));
+    const from = lines.findIndex((line) => line.startsWith('read -r -a score_paths'));
+    assert.ok(from > 0, 'the split line was found');
+    const script = `set -euo pipefail\n${lines.slice(from, lines.lastIndexOf('fi') + 1).join('\n')}`;
+    const dir = mkdtempSync(join(tmpdir(), 'score-names-'));
+    try {
+      const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8' }).trim();
+      git('init', '-q');
+      mkdirSync(join(dir, 'src'));
+      writeFileSync(join(dir, 'src/a.js'), '1');
+      git('add', '-A');
+      git('commit', '-qm', 'base');
+      const last = git('rev-parse', 'HEAD');
+      writeFileSync(join(dir, 'src/versões.js'), '1');
+      git('add', '-A');
+      git('commit', '-qm', 'change');
+      const out = join(dir, '.git/out');
+      writeFileSync(out, '');
+      const log = execFileSync('bash', ['-c', script], { cwd: dir, encoding: 'utf8', env: { ...process.env, SCORE_PATHS: 'src/', NODE_VERSION_FILE: '', last, GITHUB_OUTPUT: out } });
+      assert.equal(readFileSync(out, 'utf8').trim(), 'run=true');
+      assert.match(log, /^src\/versões\.js$/m);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
 // Scenario: a caller selects its Node version with node-version-file. Rules: the file counts as a
 // change whatever the caller's score-paths say, in the single job and in the plan job, as a literal
 // pathspec (a glob character in its name is not a pattern); and a file the setup action would refuse

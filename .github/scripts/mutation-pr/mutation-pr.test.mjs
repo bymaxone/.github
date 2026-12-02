@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
 
 const text = readFileSync(new URL('../../workflows/mutation-pr.yml', import.meta.url), 'utf8');
@@ -18,13 +18,27 @@ const steps = (job) => doc.jobs[job].steps;
 const step = (job, pick) => steps(job).find(pick);
 const allSteps = Object.entries(doc.jobs).flatMap(([job, j]) => (j.steps ?? []).map((s) => ({ job, ...s })));
 
+// The workflows run on Linux, where `realpath -e` exists; a macOS developer machine has a `realpath` that refuses it, and a
+// step that cannot resolve the version file measures whatever it is given. The shim stands in for GNU's only where the
+// host lacks it, so the same text is run as written on both.
+const SHIM_DIR = mkdtempSync(join(tmpdir(), 'realpath-shim-'));
+if (spawnSync('realpath', ['-e', '/']).status !== 0) {
+  writeFileSync(
+    join(SHIM_DIR, 'realpath'),
+    '#!/usr/bin/env python3\nimport os, sys\nargs = [a for a in sys.argv[1:] if a not in ("-e", "--")]\n' +
+      'p = args[0]\nif not os.path.exists(p):\n    sys.exit(1)\nprint(os.path.realpath(p))\n',
+    { mode: 0o755 },
+  );
+}
+process.on('exit', () => rmSync(SHIM_DIR, { recursive: true, force: true }));
+
 function run(script, env, cwd) {
   const out = mkdtempSync(join(tmpdir(), 'mpr-out-'));
   const outputFile = join(out, 'output');
   writeFileSync(outputFile, '');
   const r = spawnSync('bash', ['-c', script], {
     cwd,
-    env: { PATH: process.env.PATH, HOME: process.env.HOME, GITHUB_OUTPUT: outputFile, ...env },
+    env: { PATH: `${SHIM_DIR}:${process.env.PATH}`, HOME: process.env.HOME, GITHUB_OUTPUT: outputFile, ...env },
     encoding: 'utf8',
   });
   const outputs = Object.fromEntries(
@@ -132,6 +146,29 @@ test('every doubt measures: no first parent, no gate paths, a pathspec git rejec
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'root', '--allow-empty'], { cwd: doc1 });
   assert.equal(changed(doc1).outputs.run, 'true', 'a commit with no parent');
   rmSync(doc1, { recursive: true, force: true });
+});
+
+// The setup action refuses an absolute version file, so the gate measures and lets the setup report it. The value is joined
+// to the workspace, so a copy at that doubled path inside the workspace is what would make an absolute value look usable.
+test('an absolute version file measures, even one that also resolves below the workspace', () => {
+  const dir = repo((d) => writeFileSync(join(d, 'README.md'), 'b\n'));
+  const abs = join(dir, '.nvmrc');
+  mkdirSync(dirname(join(dir, abs)), { recursive: true });
+  writeFileSync(join(dir, abs), '24\n');
+  const r = changed(dir, { NODE_VERSION_FILE: abs });
+  assert.equal(r.outputs.run, 'true', r.stdout);
+  assert.match(r.stdout, /is not a regular file inside the workspace/);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+// The names the gate prints are read by people; git would print a non-ASCII one quoted and escaped.
+test('the names it lists are printed as written, not quoted', () => {
+  const dir = repo((d) => writeFileSync(join(d, 'src', 'versões.js'), '1\n'));
+  const r = changed(dir);
+  assert.equal(r.outputs.run, 'true', r.stdout);
+  assert.match(r.stdout, /src\/versões\.js/);
+  assert.doesNotMatch(r.stdout, /\\303/);
+  rmSync(dir, { recursive: true, force: true });
 });
 
 test('a version file that moved counts even when the gate paths do not name it', () => {

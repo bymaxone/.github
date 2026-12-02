@@ -303,6 +303,24 @@ function detect(dir, env) {
   }
 }
 
+// The setup action refuses an absolute version file, so Detect must not look at one as if it were usable: it measures and
+// lets the setup report it. The value is joined to the workspace first, so a copy of the file at that doubled path inside
+// the workspace is what would make an absolute value look like a regular file there.
+test('node-lib-ci measures on an absolute Node version file, even one that also resolves below the workspace', () => {
+  const dir = repoWith((d) => writeFileSync(join(d, 'docs.md'), 'a change that decides no verdict\n'));
+  try {
+    const abs = join(dir, '.nvmrc');
+    mkdirSync(dirname(join(dir, abs)), { recursive: true });
+    writeFileSync(join(dir, abs), '22\n');
+    const r = detect(dir, { NODE_VERSION_FILE: abs, DISPATCH: 'false' });
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.outputs, /run=true/, r.out);
+    assert.match(r.out, /is not a regular file inside the workspace/, 'it is the guard, not the predicate, that measured');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // A version file that is not a regular file inside the workspace gives the predicate nothing to compare, and a
 // quiet skip would hide it. Measuring makes the setup step report the file, as mutation-pr does.
 test('node-lib-ci measures, so the setup reports it, when the named Node version file cannot be used', () => {

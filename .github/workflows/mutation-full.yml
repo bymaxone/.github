@@ -481,7 +481,7 @@ jobs:
           else
             echo "run=true" >> "$GITHUB_OUTPUT"
             echo "Changed since $last:"
-            git diff --name-only "$last" HEAD -- "${score_paths[@]}"
+            git -c core.quotePath=false diff --name-only "$last" HEAD -- "${score_paths[@]}"
           fi
 
       - uses: bymaxone/.github/.github/actions/setup-node-pnpm@v1
@@ -754,7 +754,7 @@ jobs:
           else
             echo "run=true" >> "$GITHUB_OUTPUT"
             echo "Changed since $last:"
-            git diff --name-only "$last" HEAD -- "${score_paths[@]}"
+            git -c core.quotePath=false diff --name-only "$last" HEAD -- "${score_paths[@]}"
           fi
 
 
