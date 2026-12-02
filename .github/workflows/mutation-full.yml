@@ -211,7 +211,7 @@ jobs:
     permissions:
       contents: read
       # `gh run list`, in the step that decides whether anything can have moved the score.
-      actions: read
+      actions: read # `gh run list` in the step that decides whether to run
     defaults:
       run:
         working-directory: ${{ inputs.working-directory }}
@@ -517,7 +517,7 @@ jobs:
     permissions:
       contents: read
       # `gh run list` / `gh run download`: the last run's report weights the split.
-      actions: read
+      actions: read # `gh run list` and `gh run download` of the last report
     defaults:
       run:
         working-directory: ${{ inputs.working-directory }}

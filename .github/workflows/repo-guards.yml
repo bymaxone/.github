@@ -15,6 +15,7 @@
 # rather than a memory.
 name: repo-guards
 
+# No concurrency group, so every run completes. A group would replace a pending run with a newer one (GitHub Docs, "Control the concurrency of workflows and jobs").
 on:
   pull_request:
   push:

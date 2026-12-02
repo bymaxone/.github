@@ -17,5 +17,5 @@ jobs:
   attribution:
     permissions:
       contents: read
-      pull-requests: read
+      pull-requests: read # the called job lists the pull request's commits
     uses: ./.github/workflows/no-ai-attribution.yml

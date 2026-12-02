@@ -4,6 +4,7 @@
 # setup-node reads it. The fixtures are written at run time.
 name: setup-node-pnpm-selftest
 
+# No concurrency group, so every run completes. A group would replace a pending run with a newer one (GitHub Docs, "Control the concurrency of workflows and jobs").
 on:
   workflow_dispatch:
   pull_request:

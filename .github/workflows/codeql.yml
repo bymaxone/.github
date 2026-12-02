@@ -129,8 +129,8 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
-      security-events: write
-      actions: read
+      security-events: write # the analysis uploads its SARIF
+      actions: read # only required in private repositories (actions/starter-workflows, code-scanning/codeql.yml)
     strategy:
       fail-fast: false
       matrix:

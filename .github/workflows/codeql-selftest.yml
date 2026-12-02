@@ -3,6 +3,7 @@
 # reference to anyone else still is. The leg without the pack is the control. Nothing is uploaded.
 name: codeql-selftest
 
+# No concurrency group, so every run completes. A group would replace a pending run with a newer one (GitHub Docs, "Control the concurrency of workflows and jobs").
 on:
   workflow_dispatch:
   pull_request:
@@ -26,7 +27,7 @@ jobs:
       contents: read
       # Without it the action cannot ask which CodeQL version callers run and falls back to the
       # older one it ships with, which does not look at reusable workflow references.
-      security-events: read
+      security-events: read # lets the action ask which CodeQL version callers run
     env:
       # On a pull request the action keeps only the alerts on changed lines, and the fixture is
       # written at run time, so it has none.

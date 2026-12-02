@@ -35,7 +35,7 @@ test('no expression is written into a script body: every value reaches a script 
 
 test('the workflow asks for read access only and runs on a pull request only', () => {
   assert.match(text, /^permissions:\n  contents: read\n/m);
-  assert.match(text, /^    permissions:\n      contents: read\n      pull-requests: read\n/m);
+  assert.match(text, /^    permissions:\n      contents: read\n      pull-requests: read(?: #[^\n]*)?\n/m);
   assert.doesNotMatch(text, /(contents|pull-requests|issues|actions|checks|statuses): write/);
   assert.match(text, /if: github\.event_name == 'pull_request'/);
   assert.doesNotMatch(text, /pull_request_target/);
