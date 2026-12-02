@@ -44,6 +44,10 @@ test('the sample is the one the pull request states: 4 runs of this repository',
   assert.deepEqual([...new Set(audited.runs.map((run) => run.repo))], ['.github']);
 });
 
+test('the hosts left unlisted are covered by the agent’s own *.github.com allowance, so none is blocked', () => {
+  for (const host of NOT_THE_JOB) assert.ok(covers('*.github.com:443', host), `${host} would be blocked`);
+});
+
 test('the step is first in the job, so the policy sees every later step', () => {
   assert.equal(job.steps[0].name, 'Harden runner');
 });
