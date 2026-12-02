@@ -53,7 +53,8 @@ on:
           command once, as before. Above 1 every shard runs `mutation-command` with `MUTATION_SHARD` (its
           0-based index) and `MUTATION_SHARDS` (this number) in the environment, and the command must
           use them, for example `cargo mutants --shard "$MUTATION_SHARD/$MUTATION_SHARDS"`; a command
-          that never reads `$MUTATION_SHARD` is refused, since every shard would run every mutant.
+          with no `$MUTATION_SHARD` in its text is refused, since every shard would run every mutant. That
+          is a check for the omission, not proof of use: a comment or a quoted string passes it.
         type: number
         default: 1
 
@@ -353,9 +354,11 @@ jobs:
           fi
           # Above 1 the split is the caller's command: cargo-mutants shards only when told to. A command
           # that ignores the index would run every mutant in every shard and report success, so it is refused.
-          # The index must be read as a variable: `$MUTATION_SHARDS` (the count) and the bare word are not it.
+          # What is checked is the text: `$MUTATION_SHARD` as a variable, which the count `$MUTATION_SHARDS` and the
+          # bare word are not. Text cannot show the command uses it (a comment or a quoted string passes), so this
+          # catches the forgotten split and leaves a wrong one to the caller.
           if [ "$SHARDS" -gt 1 ] && ! grep -qE -- '\$\{?MUTATION_SHARD([^A-Za-z0-9_]|$)' <<<"$MUTATION_COMMAND"; then
-            echo "::error title=rust-ci::mutation-shards is above 1 but mutation-command never reads \$MUTATION_SHARD, so every shard would run every mutant. Pass --shard \"\$MUTATION_SHARD/\$MUTATION_SHARDS\"."
+            echo "::error title=rust-ci::mutation-shards is above 1 but mutation-command has no \$MUTATION_SHARD in it, so every shard would run every mutant. Pass --shard \"\$MUTATION_SHARD/\$MUTATION_SHARDS\"."
             exit 1
           fi
           list=""

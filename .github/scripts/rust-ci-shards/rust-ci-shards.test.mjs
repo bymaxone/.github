@@ -67,7 +67,7 @@ test('a count that is not an integer from 1 to 8 is refused and plans nothing', 
 test('above one shard, a command that never names MUTATION_SHARD is refused', () => {
   const r = plan(2, 'cargo mutants --all-features --in-place');
   assert.equal(r.status, 1, r.out);
-  assert.match(r.out, /never reads \$MUTATION_SHARD/);
+  assert.match(r.out, /has no \$MUTATION_SHARD in it/);
   assert.equal(r.outputs, '');
 });
 
