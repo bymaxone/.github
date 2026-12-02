@@ -1,0 +1,6 @@
+{
+  "files": [
+    { "source": "check-prototype-restore.mjs", "target": "scripts/check-prototype-restore.mjs" },
+    { "source": "check-prototype-restore.test.mjs", "target": "scripts/check-prototype-restore.test.mjs" }
+  ]
+}

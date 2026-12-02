@@ -74,6 +74,19 @@ report is per field: a test of `value` does not clear a read of `get`. It exits 
 root has no `src` directory. It needs `typescript` and carries no spec, so it gates nothing until a library adds one;
 run the test with `node --test scripts/check-descriptor-read.test.mjs`. Its header lists the known limits.
 
+## check-prototype-restore
+
+Reports a spec that plants something on a prototype and does not put it back: an assignment to a member of a
+`.prototype` (`Object.prototype.polluted = 1`, `Foo.prototype['x'] = 1`), or `Object.defineProperty`,
+`Object.defineProperties`, `Object.assign`, `Reflect.defineProperty` or `Reflect.set` called on one. A plant stays for
+every later test in the same worker, so a later test passes or fails because of it. It is restored, and not reported, when
+the `finally` of the `try` holding it or of a `try` that follows it in the same block, or an `afterEach`, `afterAll` or `after` hook of the block holding it or of a block
+around that one, assigns, deletes or defines the same prototype and property. It scans the specs under `src/` and
+`test/` (`*.spec.ts`, `*.test.ts`, `*.e2e-spec.ts`, `__tests__` and `test/` directories) and takes no configuration:
+`node scripts/check-prototype-restore.mjs [--root <dir>] [--json]`. It exits 0 whatever it finds, and 2 when the root has
+neither a `src` nor a `test` directory. It needs `typescript` and carries no spec, so it gates nothing until a library adds
+one; run the test with `node --test scripts/check-prototype-restore.test.mjs`. Its header lists the known limits.
+
 ## check-guard-live-reads
 
 Reports, and never fails on, every place in the library's sources outside its guard module that reads a guarded
