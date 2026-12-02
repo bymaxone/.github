@@ -51,7 +51,7 @@ jobs:
     steps:
       # Blocks egress to the hosts the job was seen to reach, read from the harden-runner reports of
       # real runs in public callers (.github/scripts/osv-egress/audited-hosts.json; a test keeps the
-      # list covering every host in them). The scanner reaches only the OSV database. Its image is
+      # list covering every host in them, bar api.snapcraft.io). The scanner's image is
       # pulled from ghcr.io while the job is set up, before this step, so ghcr.io is not listed.
       # api.snapcraft.io, seen in 4 of 38 runs, is the runner image's own traffic and is not allowed.
       # A host this list misses fails the scan in the caller, visibly, and is added here.
