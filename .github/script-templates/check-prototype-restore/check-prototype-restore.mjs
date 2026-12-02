@@ -74,10 +74,10 @@ function unwrap(node) {
   return wraps ? unwrap(node.expression) : node
 }
 
-/** The text of a string literal, or undefined for anything else. */
+/** The text of a string or numeric literal, or undefined for anything else. */
 function literalText(node) {
   const target = unwrap(node)
-  return ts.isStringLiteralLike(target) ? target.text : undefined
+  return ts.isStringLiteralLike(target) || ts.isNumericLiteral(target) ? target.text : undefined
 }
 
 /** The property a member access names when it is written out (`.x`, `['x']`), or undefined. */

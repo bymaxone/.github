@@ -90,6 +90,16 @@ describe('a plant on a prototype', () => {
     assert.deepEqual(found(property), [5])
   })
 
+  /** An index written as a number is a property that is written out, so a restore of another index does not clear it. */
+  it('is still listed when the restore names another numeric index', () => {
+    const text = 'afterEach(() => {\n  delete Array.prototype[2]\n})\nArray.prototype[1] = 1'
+    assert.deepEqual(found(text), [4])
+    assert.deepEqual(
+      found('afterEach(() => {\n  delete Array.prototype[1]\n})\nArray.prototype[1] = 1'),
+      []
+    )
+  })
+
   /** A restore that sits in the `try` body, or before the plant, does not run when the test fails. */
   it('is still listed when the restore is in the try body and not in a finally', () => {
     const body =
