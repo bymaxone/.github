@@ -131,6 +131,9 @@ function referenceName(node) {
   return ts.isPropertyAccessExpression(target) ? target.name.text : undefined
 }
 
+/** The names a hardened library gives the helper that turns a method into a function of its receiver. */
+const UNCURRYING_HELPERS = new Set(['uncurryThis', 'uncurry', 'callBind'])
+
 /** Whether calling a function leaves its body unrun: a generator returns an iterator and an async function a promise, so neither tests anything at the call. */
 function defersItsBody(fn) {
   return (
@@ -178,7 +181,13 @@ function kindOf(node, known = new Map()) {
       ? 'function'
       : undefined
   }
-  return value.arguments.some((argument) => kindOf(argument, known)) ? 'function' : undefined
+  // An uncurrying helper, as in `uncurryThis(hasOwnProperty)`, makes the receiver the first argument.
+  // Any other call may return anything, so what it is given says nothing about what it returns.
+  return UNCURRYING_HELPERS.has(referenceName(callee)) &&
+    value.arguments.length === 1 &&
+    kindOf(value.arguments[0], known) === 'receiver'
+    ? 'function'
+    : undefined
 }
 
 /**
@@ -333,9 +342,11 @@ export function descriptorReads(path, text) {
   }
 
   const isAssigned = (node) =>
-    ts.isBinaryExpression(node.parent) &&
-    node.parent.left === node &&
-    node.parent.operatorToken.kind === ts.SyntaxKind.EqualsToken
+    (ts.isBinaryExpression(node.parent) &&
+      node.parent.left === node &&
+      node.parent.operatorToken.kind === ts.SyntaxKind.EqualsToken) ||
+    // `delete d.value` removes the field and reads nothing.
+    ts.isDeleteExpression(node.parent)
 
   const visit = (node) => {
     const key =

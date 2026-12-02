@@ -241,6 +241,34 @@ describe('an own-field test of the field on the variable, in the same function',
       assert.deepEqual(found(body, capture), ["2 'value'"], capture)
   })
 
+  /** Only the uncurrying helpers of a hardened library return an own-field test, and only for an unbound `hasOwnProperty`; any other call may return anything, so what it is given clears nothing. */
+  it('takes the result of a call as an own-field test only for an uncurrying helper', () => {
+    const body =
+      "const d = Object.getOwnPropertyDescriptor(o, k)\nreturn own(d, 'value') ? d?.value : 0"
+    const hop = 'Object.prototype.hasOwnProperty'
+    for (const capture of [
+      `const own = uncurryThis(${hop})`,
+      `const own = callBind(${hop})`,
+      `const own = primordials.uncurryThis(${hop})`
+    ])
+      assert.deepEqual(found(body, capture), [], capture)
+    for (const capture of [
+      'const defer = (fn: any) => (a: any, b: any) => () => fn(a, b)\nconst own = defer(Object.hasOwn)',
+      `const own = wrap(${hop})`,
+      'const own = uncurryThis(Object.hasOwn)',
+      `const own = uncurryThis(${hop}, 1)`
+    ])
+      assert.deepEqual(found(body, capture), ["2 'value'"], capture)
+  })
+
+  /** `delete d.value` removes the field and reads nothing, so it needs no own-field test; a read beside it still does. */
+  it('does not report a delete of a descriptor field as a read', () => {
+    const head = 'const d = Object.getOwnPropertyDescriptor(o, k)!\n'
+    assert.deepEqual(found(`${head}delete d.value`), [])
+    assert.deepEqual(found(`${head}delete d['value']`), [])
+    assert.deepEqual(found(`${head}delete d.value\nreturn d.value`), ["3 'value'"])
+  })
+
   /** A generator returns an iterator and an async function a promise, so a captured wrapper of either runs no test at its call and clears nothing, whether called directly or through a bind. */
   it('does not take a generator or an async wrapper as an own-field test', () => {
     const body =
