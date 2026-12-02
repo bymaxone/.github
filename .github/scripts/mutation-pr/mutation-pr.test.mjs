@@ -322,3 +322,18 @@ test("the verdict-file predicate is node-lib-ci's, plus the one line that names 
   assert.equal(extra.length, 1, 'the predicate names the lockfile exactly once');
   assert.equal(ours.filter((line) => line.trim() !== lockLine).join('\n'), heredoc(libScript));
 });
+
+test('the selftest accepts a cold measured call for every file the plan treats as a verdict file it can be triggered by', () => {
+  const doc = JSON.parse(
+    execFileSync('ruby', ['-e', RUBY], { input: readFileSync(new URL('../../workflows/mutation-pr-selftest.yml', import.meta.url), 'utf8'), encoding: 'utf8' }),
+  );
+  const run = Object.values(doc.jobs).flatMap((j) => j.steps ?? []).map((st) => st.run ?? '').find((r) => r.includes('MEASURED_BASELINE'));
+  assert.ok(run, 'the selftest no longer checks the measured baseline');
+  const pattern = run.match(/grep -qE '([^']+)' <<<"\$changed"/)?.[1];
+  assert.ok(pattern, 'the cold-start allowlist was not found');
+  // The selftest runs on a change to any of these and the plan drops the baseline for each of them,
+  // so a cold start there is the gate working and must not read as a failure.
+  for (const file of ['pnpm-lock.yaml', 'package.json', 'pnpm-workspace.yaml', 'stryker.config.json', 'jest.config.js', 'tsconfig.json', 'test/helper.ts']) {
+    assert.ok(new RegExp(pattern.replace(/^\^/, '^')).test(file), `${file} is not accepted as a reason to start cold`);
+  }
+});

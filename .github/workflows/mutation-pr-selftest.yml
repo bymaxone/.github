@@ -143,7 +143,7 @@ jobs:
           # and then the call has dropped the baseline as it should.
           if [ -z "$MEASURED_BASELINE" ]; then
             changed=$(git diff --no-renames --name-only HEAD^1 HEAD)
-            if grep -qE '^(package\.json|pnpm-workspace\.yaml|stryker\.config\.[a-z]+|jest[^/]*\.config\.[cm]?[jt]s|tsconfig[^/]*\.json|test/)' <<<"$changed"; then
+            if grep -qE '^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|stryker\.config\.[a-z]+|jest[^/]*\.config\.[cm]?[jt]s|tsconfig[^/]*\.json|test/)' <<<"$changed"; then
               echo "measured started cold because this pull request changes a verdict file."
             else
               echo "::error title=mutation-pr-selftest::measured started cold, but this pull request changes no verdict file; the baseline was not used."
