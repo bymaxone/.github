@@ -67,8 +67,34 @@ test('a count that is not an integer from 1 to 8 is refused and plans nothing', 
 test('above one shard, a command that never names MUTATION_SHARD is refused', () => {
   const r = plan(2, 'cargo mutants --all-features --in-place');
   assert.equal(r.status, 1, r.out);
-  assert.match(r.out, /never reads MUTATION_SHARD/);
+  assert.match(r.out, /never reads \$MUTATION_SHARD/);
   assert.equal(r.outputs, '');
+});
+
+test('above one shard, only a command that reads the index variable passes the guard', () => {
+  // The guard is for the caller who forgot the split. Naming the count, or the word in text, is not reading the index.
+  const refused = [
+    'cargo mutants --shard "0/$MUTATION_SHARDS"',
+    'cargo mutants --shard "0/${MUTATION_SHARDS}"',
+    'echo MUTATION_SHARD; cargo mutants',
+    'cargo mutants # MUTATION_SHARD',
+    'cargo mutants --shard "$MUTATION_SHARD_INDEX/2"',
+  ];
+  for (const command of refused) {
+    const r = plan(2, command);
+    assert.equal(r.status, 1, `${command}: ${r.out}`);
+    assert.equal(r.outputs, '', command);
+  }
+  const accepted = [
+    'cargo mutants --shard "$MUTATION_SHARD/$MUTATION_SHARDS"',
+    'cargo mutants --shard "${MUTATION_SHARD}/${MUTATION_SHARDS}"',
+    'cargo mutants --shard "${MUTATION_SHARD:-0}/2"',
+    'cargo mutants --shard 2/$MUTATION_SHARD',
+  ];
+  for (const command of accepted) {
+    const r = plan(2, command);
+    assert.equal(r.status, 0, `${command}: ${r.out}`);
+  }
 });
 
 test('the shard job gives each shard its own index and the count, and keeps the command as it was', () => {

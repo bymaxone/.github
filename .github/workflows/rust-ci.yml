@@ -53,7 +53,7 @@ on:
           command once, as before. Above 1 every shard runs `mutation-command` with `MUTATION_SHARD` (its
           0-based index) and `MUTATION_SHARDS` (this number) in the environment, and the command must
           use them, for example `cargo mutants --shard "$MUTATION_SHARD/$MUTATION_SHARDS"`; a command
-          that never names `MUTATION_SHARD` is refused, since every shard would run every mutant.
+          that never reads `$MUTATION_SHARD` is refused, since every shard would run every mutant.
         type: number
         default: 1
 
@@ -353,8 +353,9 @@ jobs:
           fi
           # Above 1 the split is the caller's command: cargo-mutants shards only when told to. A command
           # that ignores the index would run every mutant in every shard and report success, so it is refused.
-          if [ "$SHARDS" -gt 1 ] && ! grep -qF -- 'MUTATION_SHARD' <<<"$MUTATION_COMMAND"; then
-            echo "::error title=rust-ci::mutation-shards is above 1 but mutation-command never reads MUTATION_SHARD, so every shard would run every mutant. Pass --shard \"\$MUTATION_SHARD/\$MUTATION_SHARDS\"."
+          # The index must be read as a variable: `$MUTATION_SHARDS` (the count) and the bare word are not it.
+          if [ "$SHARDS" -gt 1 ] && ! grep -qE -- '\$\{?MUTATION_SHARD([^A-Za-z0-9_]|$)' <<<"$MUTATION_COMMAND"; then
+            echo "::error title=rust-ci::mutation-shards is above 1 but mutation-command never reads \$MUTATION_SHARD, so every shard would run every mutant. Pass --shard \"\$MUTATION_SHARD/\$MUTATION_SHARDS\"."
             exit 1
           fi
           list=""

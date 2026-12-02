@@ -283,7 +283,7 @@ with:
 The caller passes `--shard "$MUTATION_SHARD/$MUTATION_SHARDS"` itself; the workflow never adds it. At `1` the
 command, the trigger, the check name and the report name (`mutants-report`) are the same as before, and the two
 variables are only extra environment (`0` and `1`); the plan and the check run as small jobs of their own.
-A command that never names `MUTATION_SHARD` is refused before any shard starts, since every shard
+A command that never reads `$MUTATION_SHARD` is refused before any shard starts, since every shard
 would run every mutant. A count outside 1–8 is refused too. A failing shard does not stop the others,
 and each uploads its own report (`mutants-report-<k>`; a single shard keeps the name `mutants-report`).
 The check callers require stays `mutation (cargo-mutants)`: it is a job of its own that fails unless
