@@ -111,3 +111,50 @@ for (const file of WORKFLOWS) {
     }
   });
 }
+
+function workflowSteps(file) {
+  const doc = JSON.parse(execFileSync('ruby', ['-e', RUBY], { input: readFileSync(new URL(`../../workflows/${file}`, import.meta.url), 'utf8'), encoding: 'utf8' }));
+  return Object.entries(doc.jobs).flatMap(([job, j]) => (j.steps ?? []).map((s) => ({ job, ...s })));
+}
+
+// The predicate reads `NODE_VERSION_FILE` from its environment and skips it when empty, so a workflow whose step
+// never sets it carries a term that can never fire, and its comment says it watches a file it does not.
+test('every step that writes or sources the predicate sets NODE_VERSION_FILE from the node-version-file input', () => {
+  for (const file of WORKFLOWS) {
+    const steps = workflowSteps(file).filter((s) => (s.run ?? '').includes('verdict-files.sh'));
+    assert.ok(steps.length >= 1, `${file}: the steps that use the predicate were found`);
+    for (const s of steps) {
+      assert.equal(s.env?.NODE_VERSION_FILE, '${{ inputs.node-version-file }}', `${file}: step '${s.name}' reads the predicate without NODE_VERSION_FILE`);
+    }
+  }
+});
+
+// A Node version file the predicate watches must be the one the jobs install from.
+test('every setup step of both workflows passes the node-version-file input', () => {
+  for (const file of WORKFLOWS) {
+    const setups = workflowSteps(file).filter((s) => (s.uses ?? '').includes('actions/setup-node-pnpm@'));
+    assert.ok(setups.length > 0, `${file} has setup steps`);
+    for (const s of setups) {
+      assert.equal(s.with?.['node-version-file'], '${{ inputs.node-version-file }}', `${file}: job '${s.job}' sets up Node without node-version-file`);
+    }
+  }
+});
+
+test('a node-lib-ci caller that names a Node version file runs the mutation cold in its own setup', () => {
+  const doc = readFileSync(new URL('../../workflows/node-lib-ci.yml', import.meta.url), 'utf8');
+  const own = doc.match(/OWN_SETUP: \$\{\{ (.*) \}\}/);
+  assert.ok(own, 'OWN_SETUP is set');
+  assert.ok(own[1].includes("inputs.node-version-file != ''"), 'a caller with a Node version file is not left to the full run, which cannot know it');
+});
+
+test('a change to the file the caller names is a verdict file, in both workflows', () => {
+  for (const file of WORKFLOWS) {
+    const dir = repoWith(write('.nvmrc', '24\n'));
+    try {
+      assert.equal(verdict(file, dir, { NODE_VERSION_FILE: '.nvmrc' }), 0, `${file}: the named file changed`);
+      assert.equal(verdict(file, dir, {}), 1, `${file}: with no file named, .nvmrc is not a verdict file`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});

@@ -17,9 +17,17 @@ on:
         value: ${{ jobs.mutation.outputs.mutation-full-needed }}
     inputs:
       node-version:
-        description: Node.js version.
+        description: Node.js version. Not used when `node-version-file` is set.
         type: string
         default: '24'
+      node-version-file:
+        description: >-
+          File, relative to the repository root, that names the Node.js version (`.nvmrc`,
+          `.node-version`, `.tool-versions` or `package.json`). When set it decides the version
+          wherever Node is set up, and with `mutation-dispatch` a change to it counts as a verdict file.
+          `''`: `node-version` decides.
+        type: string
+        default: ''
       library-repo:
         description: 'owner/name of a sibling library repo to check out and build (usually empty for libraries).'
         type: string
@@ -94,7 +102,7 @@ on:
           Opts in to verdict files: a push that changes one runs mutation, and a baseline made under
           other verdict files is dropped. When a run on the default branch would then be cold, no
           Stryker runs here and the `mutation-full-needed` output is set, for a caller job that calls
-          mutation-dispatch.yml; a caller that passes `library-repo`, `post-install` or another
+          mutation-dispatch.yml; a caller that passes `library-repo`, `post-install`, `node-version-file` or another
           `node-version` runs cold here instead. `false`: only `mutation-source-globs` starts
           mutation, and the restored baseline is used as it is.
         type: boolean
@@ -286,6 +294,7 @@ jobs:
       - uses: bymaxone/.github/.github/actions/setup-node-pnpm@v1
         with:
           node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
           library-repo: ${{ inputs.library-repo }}
           post-install: ${{ inputs.post-install }}
 
@@ -301,6 +310,7 @@ jobs:
       - uses: bymaxone/.github/.github/actions/setup-node-pnpm@v1
         with:
           node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
           library-repo: ${{ inputs.library-repo }}
           post-install: ${{ inputs.post-install }}
       - run: pnpm lint
@@ -317,6 +327,7 @@ jobs:
       - uses: bymaxone/.github/.github/actions/setup-node-pnpm@v1
         with:
           node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
           library-repo: ${{ inputs.library-repo }}
           post-install: ${{ inputs.post-install }}
       - run: pnpm typecheck
@@ -334,6 +345,7 @@ jobs:
       - uses: bymaxone/.github/.github/actions/setup-node-pnpm@v1
         with:
           node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
           library-repo: ${{ inputs.library-repo }}
           post-install: ${{ inputs.post-install }}
       - run: pnpm format:check
@@ -350,6 +362,7 @@ jobs:
       - uses: bymaxone/.github/.github/actions/setup-node-pnpm@v1
         with:
           node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
           library-repo: ${{ inputs.library-repo }}
           post-install: ${{ inputs.post-install }}
       - name: Unit tests + coverage
@@ -375,6 +388,7 @@ jobs:
       - uses: bymaxone/.github/.github/actions/setup-node-pnpm@v1
         with:
           node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
           library-repo: ${{ inputs.library-repo }}
           post-install: ${{ inputs.post-install }}
       - run: ${{ inputs.build-command }}
@@ -397,6 +411,7 @@ jobs:
       - uses: bymaxone/.github/.github/actions/setup-node-pnpm@v1
         with:
           node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
           library-repo: ${{ inputs.library-repo }}
           post-install: ${{ inputs.post-install }}
       # `pnpm add <name>@<range>` keeps a locked version that already satisfies the range, so
@@ -490,6 +505,7 @@ jobs:
       - uses: bymaxone/.github/.github/actions/setup-node-pnpm@v1
         with:
           node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
           library-repo: ${{ inputs.library-repo }}
           post-install: ${{ inputs.post-install }}
       - name: Install each named peer at the floor of its range
@@ -600,6 +616,7 @@ jobs:
           SOURCE_GLOBS: ${{ inputs.mutation-source-globs }}
           INVENTORY_EXEMPT: ${{ inputs.mutation-inventory-exempt }}
           INVENTORY_JEST_CONFIG: ${{ inputs.mutation-inventory-jest-config }}
+          NODE_VERSION_FILE: ${{ inputs.node-version-file }}
           DISPATCH: ${{ inputs.mutation-dispatch }}
         run: |
           set -euo pipefail
@@ -669,6 +686,7 @@ jobs:
         if: steps.changes.outputs.run == 'true'
         with:
           node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
           library-repo: ${{ inputs.library-repo }}
           post-install: ${{ inputs.post-install }}
       # Restored and saved by separate steps, so that a baseline can be dropped in between.
@@ -696,9 +714,10 @@ jobs:
           DISPATCH: ${{ inputs.mutation-dispatch }}
           REF: ${{ github.ref }}
           DEFAULT_REF: refs/heads/${{ github.event.repository.default_branch }}
-          OWN_SETUP: ${{ inputs.node-version != '24' || inputs.library-repo != '' || inputs.post-install != '' }}
+          OWN_SETUP: ${{ inputs.node-version != '24' || inputs.node-version-file != '' || inputs.library-repo != '' || inputs.post-install != '' }}
           INVENTORY_EXEMPT: ${{ inputs.mutation-inventory-exempt }}
           INVENTORY_JEST_CONFIG: ${{ inputs.mutation-inventory-jest-config }}
+          NODE_VERSION_FILE: ${{ inputs.node-version-file }}
         run: |
           set -euo pipefail
           . "$RUNNER_TEMP/verdict-files.sh"

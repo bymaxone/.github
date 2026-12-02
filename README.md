@@ -191,7 +191,8 @@ visibility-gated `security` job.
 
 | Input                   | Default         | Notes                                                                      |
 | ----------------------- | --------------- | -------------------------------------------------------------------------- |
-| `node-version`          | `24`            |                                                                            |
+| `node-version`          | `24`            | not used when `node-version-file` is set                                   |
+| `node-version-file`     | `""`            | a file in the repository naming the Node version (`.nvmrc`, `.node-version`, `.tool-versions`, `package.json`); when set it wins over `node-version` wherever Node is set up, and with `mutation-dispatch` a change to it counts as a verdict file |
 | `library-repo`          | `""`            | sibling `file:` library to check out + build (usually empty for a library) |
 | `run-format-check`      | `true`          | `pnpm format:check`                                                        |
 | `unit-command`          | `pnpm test:cov` | the gated unit+coverage command (e.g. `pnpm test:cov:all`)                 |
@@ -214,9 +215,9 @@ visibility-gated `security` job.
 and the restored baseline is used as it is. Set to `true`, the mutation job also runs when a push
 changes a verdict file, as the `Detect source changes` step of
 [`node-lib-ci.yml`](.github/workflows/node-lib-ci.yml) defines one. The files named by
-`mutation-inventory-exempt` and `mutation-inventory-jest-config` are among them. Stryker's incremental
+`mutation-inventory-exempt`, `mutation-inventory-jest-config` and `node-version-file` are among them. Stryker's incremental
 mode does not see such changes, so the job then drops a cached baseline made under other verdict
-files. A lockfile is not a verdict file.
+files. So is the lockfile, `pnpm-lock.yaml`.
 
 With the opt-in, a run on the default branch that has no usable baseline runs no Stryker and no
 inventory: it sets `mutation-full-needed`, and a job of
@@ -224,7 +225,7 @@ the caller starts the full run through
 [`mutation-dispatch.yml`](.github/workflows/mutation-dispatch.yml), whose header shows that job. The
 full run is at the head of the default branch, checks the inventory itself and saves the baseline the
 next push restores. The run stays cold here on any other ref, and for a caller that passes
-`library-repo`, `post-install` or another `node-version`: the full run takes no library or
+`library-repo`, `post-install`, `node-version-file` or another `node-version`: the full run takes no library or
 post-install setup, and the per-push job cannot know which Node version the library's full-run
 caller passes.
 
