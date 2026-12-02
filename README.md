@@ -44,6 +44,7 @@ It is public because organization-wide defaults require a public repo.
 | 🚫 [`.github/workflows/no-ai-attribution.yml`](.github/workflows/no-ai-attribution.yml) | **Reusable no-AI-attribution check** — fails a pull request whose title, body or commit messages name an AI tool as author or reviewer, with the patterns the organisation rulesets carry (`.github/ai-attribution/patterns.json`); a squash merge builds the commit message from the title and body, which the ruleset alone sees only at merge | Called by each repo's `no-ai-attribution.yml` ([starter](.github/workflow-templates/no-ai-attribution.yml)), on `opened`, `edited`, `synchronize` and `reopened` |
 | 📦 [`.github/workflows/container-scan.yml`](.github/workflows/container-scan.yml) | **Reusable container gate** — Hadolint on the Dockerfile; builds it without pushing, fails on fixable HIGH or CRITICAL vulnerabilities (Trivy), writes a CycloneDX SBOM, and requires a non-root `USER` and a `HEALTHCHECK` | Called by every repository that ships a Dockerfile |
 | 🧬 [`.github/workflows/mutation-dispatch.yml`](.github/workflows/mutation-dispatch.yml) | **Dispatch of the full mutation run** — starts the caller's full mutation run on the default branch and names the run it started, with that run's commit when it can be read back; holds `actions: write` | Called by a library's `ci.yml` when node-lib-ci sets `mutation-full-needed` |
+| 🧪 [`.github/workflows/mutation-pr.yml`](.github/workflows/mutation-pr.yml) | **Reusable pull-request mutation gate** — the sharded, incremental run on a pull request: measures nothing when the merge commit changes none of `gate-paths`, otherwise re-measures in shards from the default branch's baseline (read-only, never saved) and holds the merged score to the break threshold; its final job `mutation-pr-result` is the one check to require and fails on any failed, cancelled or skipped job | Called by a library's `ci.yml` on `pull_request`; see [`mutation-pr` inputs](#-mutation-pr-inputs-pull-request-mutation-gate) |
 | 🔬 [`.github/workflows/codeql.yml`](.github/workflows/codeql.yml)                                                                               | **Reusable CodeQL analysis** — gated on the repository being public, since code scanning is free there and licensed on private repos                    | Called by each public repo's `codeql.yml`                  |
 | 🚀 [`.github/workflows/release-major-alias.yml`](.github/workflows/release-major-alias.yml)                                                     | **Release** — on a pushed `vN.Y.Z` tag, moves the `vN` alias onto it. The only thing that moves `v1`, with a token of the `bymaxone-v1-alias` App minted in the `v1-alias` environment; merging to `main` publishes nothing               | Runs here, on every release                                |
 | 🧩 [`.github/actions/setup-node-pnpm`](.github/actions/setup-node-pnpm)                                                                         | **Composite action** — pnpm + Node + cache + local `file:` lib build + install                                                                          | Used by the reusable jobs                                  |
@@ -351,6 +352,51 @@ jobs:
   scan:
     uses: bymaxone/.github/.github/workflows/osv-scanner.yml@v1
 ```
+
+### 🧪 `mutation-pr` inputs (pull-request mutation gate)
+
+The pull-request side of [`mutation-full`](#-mutation-full-inputs-cold-mutation-run): `mutation-full` measures cold
+on the default branch and saves the baseline; this workflow reads that baseline on a pull request and never writes
+one. A pull request that changes none of `gate-paths` measures nothing and passes.
+
+```yaml
+on:
+  pull_request:
+
+jobs:
+  # The job id below is part of the required check's name: the check is `mutation-pr / mutation-pr-result`.
+  # Keep it fixed. A renamed id renames the check, and a ruleset that requires the old name then waits forever.
+  mutation-pr:
+    permissions:
+      contents: read
+    uses: bymaxone/.github/.github/workflows/mutation-pr.yml@v1
+    with:
+      selection-files: |
+        stryker.config.json
+        jest.stryker.config.ts
+        jest.config.ts
+```
+
+- **Trigger: `pull_request` only.** Any other event (`pull_request_target`, `push`, a dispatch) fails the first job,
+  and so `mutation-pr-result`. `pull_request_target` would run the head's code with the base repository's token.
+- **The check to require** is `mutation-pr-result`, reported as `<calling job id> / mutation-pr-result`. It always runs,
+  and passes only when the change gate found nothing to measure, or when `plan`, every shard and `aggregate` all
+  succeeded. A shard that failed, was cancelled or was skipped fails it. Adding it to a ruleset is a repository-settings
+  change the owner makes; the workflow does not depend on it to measure.
+- **The baseline** is the newest cache the default branch saved under `stryker-incremental-<hash of selection-files>-`.
+  `selection-files`, `working-directory` and `incremental-file` must match the `mutation-full` call that saves it. With
+  none found, the shards measure cold and the run says so (a warning, and an empty `baseline` output). Nothing here
+  saves a cache: a pull request's ref cannot write a baseline the default branch reads.
+- **The gate** diffs the pull request's merge commit against its first parent over `gate-paths` (default: `mutation-full`'s
+  `score-paths`). An unreadable diff, a missing parent, an empty list or a version file that does not resolve measures.
+- Other inputs: `shards` (default 3), `concurrency`, `timeout-minutes` (per shard, default 45), `break-threshold`,
+  `runtime-errors`, `runtime-errors-exempt`, `inventory` and its three companions, `node-version`, `node-version-file`,
+  `stryker-config`, `scope` (a name for a second call in one run). Outputs: `run` and `baseline`.
+- Cancelling a superseded run is the caller's: put `concurrency: { group: ..., cancel-in-progress: true }` on the calling job.
+
+[`mutation-pr-selftest.yml`](.github/workflows/mutation-pr-selftest.yml) runs the reusable on every pull request that
+changes it (a docs-only call, a source call, a call with no baseline). Its failure paths are proved by
+[`mutation-pr.test.mjs`](.github/scripts/mutation-pr/mutation-pr.test.mjs), which runs the workflow's own scripts.
 
 ### 🧬 `mutation-full` inputs (cold mutation run)
 

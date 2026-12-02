@@ -1,0 +1,138 @@
+# Proves `mutation-pr.yml` on a pull request, before any tag publishes it.
+#
+# Unlike `mutation-full-selftest.yml`, which can only run on the default branch because the reusable it
+# calls refuses any other ref, the reusable here is built for a pull request, so this runs on one: the
+# change under review is exercised by the call, from the merge commit, on the fixture package at this
+# repository's root.
+#
+# Three calls, each under its own scope so a run can hold them all:
+#   docs-only  gate-paths that this pull request does not touch: nothing is measured, the result passes.
+#   measured   gate-paths this pull request always touches (the files that trigger this workflow): the
+#              shards run, the merged score passes the break threshold, the result passes.
+#   cold       the same, with a selection hash no baseline was saved under: it measures cold and says so.
+#
+# What a live run cannot show is a failing shard making `mutation-pr-result` fail, because a reusable
+# call that fails cannot be marked as expected. That rule, the refusal of every event but `pull_request`
+# and the absence of any cache save are proved by `.github/scripts/mutation-pr/mutation-pr.test.mjs`,
+# which runs the workflow's own scripts, and `no-cache-save` below asserts the last of them on the file
+# that was called.
+name: mutation-pr-selftest
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/mutation-pr.yml
+      - .github/workflows/mutation-pr-selftest.yml
+      - .github/scripts/mutation-shards/**
+      - .github/actions/mutation-inventory/**
+      - fixture/**
+      - package.json
+      - pnpm-lock.yaml
+      - stryker.config.json
+      - jest.config.js
+      - jest.stryker.config.js
+
+permissions:
+  contents: read
+
+# gh 2.91.0 and later sends sampled telemetry to cafe.github.com; this is its documented opt-out.
+env:
+  GH_TELEMETRY: 'false'
+
+jobs:
+  docs-only:
+    name: Docs-only pull request
+    permissions:
+      contents: read
+    uses: ./.github/workflows/mutation-pr.yml
+    with:
+      scope: docs
+      shards: 2
+      gate-paths: fixture/no-such-directory/
+
+  measured:
+    name: Source pull request
+    permissions:
+      contents: read
+    uses: ./.github/workflows/mutation-pr.yml
+    with:
+      scope: measured
+      shards: 2
+      concurrency: 2
+      timeout-minutes: 20
+      inventory: enforce
+      inventory-jest-config: jest.config.js
+      gate-paths: >-
+        .github/workflows/mutation-pr.yml .github/workflows/mutation-pr-selftest.yml
+        .github/scripts/mutation-shards .github/actions/mutation-inventory fixture/ package.json
+        pnpm-lock.yaml stryker.config.json jest.config.js jest.stryker.config.js
+
+  cold:
+    name: No baseline
+    permissions:
+      contents: read
+    uses: ./.github/workflows/mutation-pr.yml
+    with:
+      scope: cold
+      shards: 2
+      concurrency: 2
+      timeout-minutes: 20
+      inventory: enforce
+      inventory-jest-config: jest.config.js
+      # No `mutation-full` call saves under the hash of this one file, so there is no baseline to find.
+      selection-files: package.json
+      gate-paths: >-
+        .github/workflows/mutation-pr.yml .github/workflows/mutation-pr-selftest.yml
+        .github/scripts/mutation-shards .github/actions/mutation-inventory fixture/ package.json
+        pnpm-lock.yaml stryker.config.json jest.config.js jest.stryker.config.js
+
+  no-cache-save:
+    name: The called workflow saves no cache
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Look for a cache save in mutation-pr.yml
+        run: |
+          set -euo pipefail
+          if grep -nE 'actions/cache(/save)?@|cache/save|save-always' .github/workflows/mutation-pr.yml; then
+            echo "::error title=mutation-pr-selftest::mutation-pr.yml saves a cache; a pull request run must only read the baseline."
+            exit 1
+          fi
+          echo "No cache save in mutation-pr.yml."
+
+  assert:
+    name: The three calls did what they should
+    needs: [docs-only, measured, cold]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Check each call's outcome
+        env:
+          DOCS_RESULT: ${{ needs.docs-only.result }}
+          DOCS_RUN: ${{ needs.docs-only.outputs.run }}
+          MEASURED_RESULT: ${{ needs.measured.result }}
+          MEASURED_RUN: ${{ needs.measured.outputs.run }}
+          COLD_RESULT: ${{ needs.cold.result }}
+          COLD_RUN: ${{ needs.cold.outputs.run }}
+          COLD_BASELINE: ${{ needs.cold.outputs.baseline }}
+        run: |
+          set -u
+          bad=0
+          expect() { [ "$2" = "$3" ] || { echo "::error title=mutation-pr-selftest::$1 was '$2', expected '$3'."; bad=1; }; }
+          expect "docs-only result" "$DOCS_RESULT" success
+          expect "docs-only run" "$DOCS_RUN" false
+          expect "measured result" "$MEASURED_RESULT" success
+          expect "measured run" "$MEASURED_RUN" true
+          expect "cold result" "$COLD_RESULT" success
+          expect "cold run" "$COLD_RUN" true
+          expect "cold baseline" "$COLD_BASELINE" ''
+          [ "$bad" = 0 ] || exit 1
+          echo "docs-only measured nothing, the source call measured and passed, and the call with no baseline measured cold."
