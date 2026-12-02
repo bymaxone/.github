@@ -38,8 +38,8 @@
  * here, and a `delete` is a restore but never a plant. A restore that a helper function performs is not seen, nor is a hook handed a function by name (`afterEach(restoreAll)`):
  * only the statements written in the hook or the `finally` block are. Restoration through a mock library's
  * own reset (`jest.restoreAllMocks`) is not seen. A call chain is a registration only when every word after the
- * registrar is a known modifier or registrar, so a runner's other registration words (Vitest `skipIf`, `runIf`, `for`) are read as
- * ordinary calls, and a `try` around them still counts as a restore; a function passed to `it.each(...)` itself is read as a
+ * registrar is a known modifier or registrar, so a runner's registration word that is not in the list is read as
+ * an ordinary call, and a `try` around them still counts as a restore; a function passed to `it.each(...)` itself is read as a
  * registered callback.
  */
 
@@ -280,7 +280,13 @@ const MODIFIERS = new Set([
   'each',
   'serial',
   'parallel',
-  'configure'
+  'configure',
+  'skipIf',
+  'runIf',
+  'for',
+  'fail',
+  'slow',
+  'shuffle'
 ])
 
 /** The names a call chain is written with, root first: `['it', 'each']` for `it.each(rows)(...)` and for a tagged `it.each` template; undefined when a link is not a plain name. */

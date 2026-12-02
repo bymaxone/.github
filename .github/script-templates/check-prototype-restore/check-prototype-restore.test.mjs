@@ -149,6 +149,12 @@ describe('a plant on a prototype', () => {
       "test.describe.serial('a', ",
       'test.beforeEach(',
       "test.fixme('a', ",
+      "it.skipIf(false)('a', ",
+      "it.runIf(true)('a', ",
+      "it.for([1])('a', ",
+      "test.fail('a', ",
+      "test.slow('a', ",
+      "it.concurrent.skipIf(false)('a', ",
       'beforeAll('
     ]
     for (const head of registrations) assert.deepEqual(found(wrap(head)), [3], head)
