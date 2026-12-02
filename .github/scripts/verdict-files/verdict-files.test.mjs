@@ -194,6 +194,82 @@ test('a change to the target of a symlinked Node version file is a verdict file,
   }
 });
 
+// A link on the way to the version file moves the version without any name git lists being the file or its final
+// target: the linked directory, or the middle link of a chain. Such a path always counts.
+test('a retargeted link on the way to the Node version file is a verdict file, in both workflows', () => {
+  const cases = {
+    'a linked directory': {
+      file: 'cfg/.nvmrc',
+      setup: (d) => {
+        write('v22/.nvmrc', '22\n')(d);
+        write('v24/.nvmrc', '24\n')(d);
+        symlinkSync('v22', join(d, 'cfg'));
+      },
+      change: (d) => {
+        rmSync(join(d, 'cfg'));
+        symlinkSync('v24', join(d, 'cfg'));
+      },
+    },
+    'the middle link of a chain': {
+      file: 'l1',
+      setup: (d) => {
+        write('a.txt', '22\n')(d);
+        write('b.txt', '24\n')(d);
+        symlinkSync('a.txt', join(d, 'l2'));
+        symlinkSync('l2', join(d, 'l1'));
+      },
+      change: (d) => {
+        rmSync(join(d, 'l2'));
+        symlinkSync('b.txt', join(d, 'l2'));
+      },
+    },
+  };
+  for (const [name, c] of Object.entries(cases)) {
+    for (const wf of WORKFLOWS) {
+      const dir = mkdtempSync(join(tmpdir(), 'verdict-chain-'));
+      try {
+        git(dir, 'init', '-q', '-b', 'main');
+        write('package.json', JSON.stringify(MANIFEST))(dir);
+        c.setup(dir);
+        git(dir, 'add', '-A');
+        git(dir, 'commit', '-q', '-m', 'baseline');
+        c.change(dir);
+        git(dir, 'add', '-A');
+        git(dir, 'commit', '-q', '-m', 'retarget');
+        assert.equal(verdict(wf, dir, { NODE_VERSION_FILE: c.file }), 0, `${wf}, ${name}: the version moved`);
+        assert.equal(verdict(wf, dir, {}), 1, `${wf}, ${name}: with no file named, nothing is a verdict file`);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  }
+});
+
+test('a plain Node version file that did not change is still not a verdict file', () => {
+  for (const wf of WORKFLOWS) {
+    const dir = repoWith(write('docs.md', 'a change that decides no verdict\n'));
+    try {
+      assert.equal(verdict(wf, dir, { NODE_VERSION_FILE: '.nvmrc' }), 1, wf);
+      assert.equal(verdict(wf, dir, { NODE_VERSION_FILE: './.nvmrc' }), 1, `${wf}: a leading ./`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+// git quotes a name with a non-ASCII character unless told not to, and the quoted text never equals the path.
+test('a changed Node version file with a non-ASCII name is a verdict file, in both workflows', () => {
+  for (const wf of WORKFLOWS) {
+    const dir = repoWith(write('versões/.nvmrc', '24\n'));
+    try {
+      assert.equal(verdict(wf, dir, { NODE_VERSION_FILE: 'versões/.nvmrc' }), 0, wf);
+      assert.equal(verdict(wf, dir, { INVENTORY_EXEMPT: 'versões/.nvmrc' }), 0, `${wf}: the inventory file`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
 /** Runs node-lib-ci's "Detect source changes" step as written, in a repository, and returns its outputs. */
 function detect(dir, env) {
   const step = workflowSteps('node-lib-ci.yml').find((s) => s.name === 'Detect source changes' && (s.run ?? '').includes('verdict-files.sh'));
