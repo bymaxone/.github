@@ -290,7 +290,7 @@ test('a run of a ref other than the default branch stays a cold run here', () =>
   assert.equal(env.DEFAULT_REF, 'refs/heads/${{ github.event.repository.default_branch }}');
 });
 
-// The per-PR job cannot know which Node version the library's mutation-full caller passes, and
+// The per-PR job cannot know which Node version, or which file naming it, the library's mutation-full caller passes, and
 // mutation-full takes no library or post-install setup at all, so a caller that sets up anything
 // other than the defaults is measured here.
 test('a caller with a setup of its own stays a cold run here', () => {
@@ -300,7 +300,7 @@ test('a caller with a setup of its own stays a cold run here', () => {
   const node = action.inputs['node-version'].default;
   assert.equal(
     step('Drop a baseline made under other verdict files').env.OWN_SETUP,
-    `\${{ inputs.node-version != '${node}' || inputs.library-repo != '' || inputs.post-install != '' }}`,
+    `\${{ inputs.node-version != '${node}' || inputs.node-version-file != '' || inputs.library-repo != '' || inputs.post-install != '' }}`,
   );
   const setups = Object.values(load('mutation-full.yml').jobs)
     .flatMap((job) => job.steps ?? [])
