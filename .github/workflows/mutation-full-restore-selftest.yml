@@ -9,6 +9,7 @@
 # prefix.
 name: mutation-full-restore-selftest
 
+# No concurrency group, so every run completes. A group would replace a pending run with a newer one (GitHub Docs, "Control the concurrency of workflows and jobs").
 on:
   pull_request:
     paths:
