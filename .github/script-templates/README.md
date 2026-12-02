@@ -80,7 +80,7 @@ Reports a spec that plants something on a prototype and does not put it back: an
 `.prototype` (`Object.prototype.polluted = 1`, `Foo.prototype['x'] = 1`), or `Object.defineProperty`,
 `Object.defineProperties`, `Object.assign`, `Reflect.defineProperty` or `Reflect.set` called on one. A plant stays for
 every later test in the same worker, so a later test passes or fails because of it. It is restored, and not reported, when
-the `finally` of the `try` holding it, or an `afterEach`, `afterAll` or `after` hook of the block holding it or of a block
+the `finally` of the `try` holding it or of a `try` that follows it in the same block, or an `afterEach`, `afterAll` or `after` hook of the block holding it or of a block
 around that one, assigns, deletes or defines the same prototype and property. It scans the specs under `src/` and
 `test/` (`*.spec.ts`, `*.test.ts`, `*.e2e-spec.ts`, `__tests__` and `test/` directories) and takes no configuration:
 `node scripts/check-prototype-restore.mjs [--root <dir>] [--json]`. It exits 0 whatever it finds, and 2 when the root has
