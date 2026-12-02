@@ -265,6 +265,7 @@ test('the plan hands the shards the baseline only after the verdict files were c
 test('a baseline is dropped when a verdict file changed since the commit it was made from', () => {
   const cases = {
     'a test helper': (d) => writeFileSync(join(d, 'test', 'helpers', 'setup.ts'), 'export const ok = false;\n'),
+    'the lockfile alone': (d) => writeFileSync(join(d, 'pnpm-lock.yaml'), 'lock: 2\n'),
     'tsconfig': (d) => writeFileSync(join(d, 'tsconfig.json'), '{"strict":true}'),
     'a dependency': (d) => writeFileSync(join(d, 'package.json'), JSON.stringify({ name: 'x', scripts: { build: 'tsc', mutation: 'stryker run' }, dependencies: { a: '2.0.0' } })),
     'the mutation script': (d) => writeFileSync(join(d, 'package.json'), JSON.stringify({ name: 'x', scripts: { build: 'tsc', mutation: 'stryker run --x' }, dependencies: { a: '1.0.0' } })),
@@ -306,12 +307,18 @@ test('a baseline is dropped when it cannot be tied to a commit that is here or c
   rmSync(dir, { recursive: true, force: true });
 });
 
-test('the verdict-file predicate is the one node-lib-ci uses, character for character', () => {
+test("the verdict-file predicate is node-lib-ci's, plus the one line that names the lockfile", () => {
   const lib = JSON.parse(
     execFileSync('ruby', ['-e', RUBY], { input: readFileSync(new URL('../../workflows/node-lib-ci.yml', import.meta.url), 'utf8'), encoding: 'utf8' }),
   );
   const heredoc = (script) => script.match(/<<'EOF'\n([\s\S]*?)\nEOF\n/)?.[1];
   const libScript = Object.values(lib.jobs).flatMap((j) => j.steps ?? []).map((s) => s.run ?? '').find((r) => r.includes('verdict-files.sh" <<'));
   assert.ok(libScript, 'node-lib-ci no longer writes verdict-files.sh');
-  assert.equal(heredoc(verdictsStep().run), heredoc(libScript));
+  const ours = heredoc(verdictsStep().run).split('\n');
+  // node-lib-ci does not look at pnpm-lock.yaml, so a lockfile-only change keeps a stale baseline there.
+  // Until it does, the two lists differ by exactly this line and nothing else.
+  const lockLine = "if grep -qxF 'pnpm-lock.yaml' <<<\"$names\"; then return 0; fi";
+  const extra = ours.filter((line) => line.trim() === lockLine);
+  assert.equal(extra.length, 1, 'the predicate names the lockfile exactly once');
+  assert.equal(ours.filter((line) => line.trim() !== lockLine).join('\n'), heredoc(libScript));
 });

@@ -426,8 +426,9 @@ jobs:
 
       # Stryker's incremental mode does not see a change of a test helper, the TypeScript configuration
       # or the dependencies, so verdicts reused across one are unsound. The comparison is with the commit
-      # the baseline was made from, read off its key, and the predicate is node-lib-ci's, character for
-      # character (a test holds the two equal). Anything that cannot be told, a key with no commit, a
+      # the baseline was made from, read off its key, and the predicate is node-lib-ci's plus one line that
+      # names the lockfile, which a resolved-dependency change moves without touching package.json (a
+      # test holds the two lists to exactly that difference). Anything that cannot be told, a key with no commit, a
       # commit that cannot be fetched, a working directory that is not the root, is a cold run.
       - name: Keep the baseline only if no verdict file changed since its commit
         id: verdicts
@@ -452,6 +453,7 @@ jobs:
             # --no-renames: a spec moved out of a measured directory must list where it was.
             names=$(git diff --no-renames --name-only "$1" "$2") || return 2
             if grep -qE '^(stryker\.config\.[a-z]+|jest[^/]*\.config\.[cm]?[jt]s|tsconfig[^/]*\.json|pnpm-workspace\.yaml|scripts/mutation-inventory[^/]*\.json|scripts/jest-[^/]*|\.github/workflows/(ci|mutation-full)\.yml)$' <<<"$names"; then return 0; fi
+            if grep -qxF 'pnpm-lock.yaml' <<<"$names"; then return 0; fi
             for path in "${INVENTORY_EXEMPT:-}" "${INVENTORY_JEST_CONFIG:-}"; do
               path="${path#./}"
               if [ -n "$path" ] && grep -qxF -- "$path" <<<"$names"; then return 0; fi
