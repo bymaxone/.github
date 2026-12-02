@@ -389,13 +389,12 @@ jobs:
   saves a cache: a pull request's ref cannot write a baseline the default branch reads.
 - **The gate** diffs the pull request's merge commit against its first parent over `gate-paths` (default: `mutation-full`'s
   `score-paths`). An unreadable diff, a missing parent, an empty list or a version file that does not resolve measures.
-- Other inputs: `shards` (default 3), `concurrency`, `timeout-minutes` (per shard, default 45), `break-threshold`,
-  `runtime-errors`, `runtime-errors-exempt`, `inventory` and its three companions, `node-version`, `node-version-file`,
-  `stryker-config`, `scope` (a name for a second call in one run). Outputs: `run` and `baseline`.
+- Every other input and the outputs are documented, with their defaults, in the `workflow_call` block of
+  [`mutation-pr.yml`](.github/workflows/mutation-pr.yml).
 - Cancelling a superseded run is the caller's: put `concurrency: { group: ..., cancel-in-progress: true }` on the calling job.
 
-[`mutation-pr-selftest.yml`](.github/workflows/mutation-pr-selftest.yml) runs the reusable on every pull request that
-changes it (a docs-only call, a source call, a call with no baseline). Its failure paths are proved by
+[`mutation-pr-selftest.yml`](.github/workflows/mutation-pr-selftest.yml) calls the reusable on the pull requests its
+`paths` filter selects. What a live run cannot show is proved by
 [`mutation-pr.test.mjs`](.github/scripts/mutation-pr/mutation-pr.test.mjs), which runs the workflow's own scripts.
 
 ### 🧬 `mutation-full` inputs (cold mutation run)
