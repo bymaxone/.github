@@ -20,7 +20,8 @@
  *
  * With `--base <ref>` the baseline is also compared with the one at that revision, because the baseline in a
  * change is the change's own file and could otherwise admit the offender it adds: an entry the base did not
- * have fails. A base revision without a baseline file imposes nothing, which is the change that introduces it.
+ * have fails. A base revision without a baseline file counts as an empty baseline, so the change that
+ * introduces the file may list no entry; without `--base` nothing is compared.
  *
  * Plain Node with no dependencies.
  *
