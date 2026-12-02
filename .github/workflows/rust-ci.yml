@@ -206,7 +206,7 @@ jobs:
       - name: Refuse empty-directory placeholders
         run: |
           set -euo pipefail
-          found=$(git ls-files | grep -E '(^|/)\.(git)?keep$' || true)
+          found=$(git -c core.quotePath=false ls-files | grep -E '(^|/)\.(git)?keep$' || true)
           if [ -n "$found" ]; then
             echo "::error title=hygiene::placeholder files for empty directories do not belong in the tree; a directory exists when there is a real file to put in it."
             printf '%s\n' "$found"
@@ -410,7 +410,7 @@ jobs:
           # reads a match as a failure: grep exits at its first hit, git is still writing a
           # large diff, dies of SIGPIPE (141), and the step then reports "no source changes".
           # Captured, a git error fails the step instead of passing for an empty diff.
-          changed=$(git diff --name-only "$base" "$SHA")
+          changed=$(git -c core.quotePath=false diff --name-only "$base" "$SHA")
           if grep -qE -- "$SOURCE_GLOBS" <<<"$changed"; then
             echo "run=true" >> "$GITHUB_OUTPUT"; echo "Source changed — running mutation."
           else

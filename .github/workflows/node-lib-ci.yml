@@ -276,7 +276,7 @@ jobs:
       - name: Refuse empty-directory placeholders
         run: |
           set -euo pipefail
-          found=$(git ls-files | grep -E '(^|/)\.(git)?keep$' || true)
+          found=$(git -c core.quotePath=false ls-files | grep -E '(^|/)\.(git)?keep$' || true)
           if [ -n "$found" ]; then
             echo "::error title=hygiene::placeholder files for empty directories do not belong in the tree; a directory exists when there is a real file to put in it."
             printf '%s\n' "$found"
@@ -694,7 +694,7 @@ jobs:
           renames=()
           verdict=1
           if [ "$DISPATCH" = "true" ]; then renames=(--no-renames); fi
-          changed=$(git diff ${renames[@]+"${renames[@]}"} --name-only "$base" "$SHA")
+          changed=$(git -c core.quotePath=false diff ${renames[@]+"${renames[@]}"} --name-only "$base" "$SHA")
           if [ "$DISPATCH" = "true" ]; then
             verdict=0
             verdict_files_changed "$base" "$SHA" || verdict=$?
