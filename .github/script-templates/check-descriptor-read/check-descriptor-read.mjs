@@ -123,47 +123,66 @@ function aliasesOf(sf, name) {
   return found
 }
 
-/** Whether `node` names `hasOwnProperty`, which reads its receiver, unlike `hasOwn`, which ignores it. */
-function isOwnPropertyMethod(node) {
+/** The name a plain or dotted reference ends in, or undefined for any other expression. */
+function referenceName(node) {
   const target = unwrap(node)
-  if (ts.isIdentifier(target)) return target.text === 'hasOwnProperty'
-  return ts.isPropertyAccessExpression(target) && target.name.text === 'hasOwnProperty'
+  if (ts.isIdentifier(target)) return target.text
+  return ts.isPropertyAccessExpression(target) ? target.name.text : undefined
 }
 
-/** The names of `const` declarations whose initializer mentions `hasOwn` or `hasOwnProperty`. */
+/**
+ * Whether the value of `node`, called as `fn(d, 'key')` or `fn.call(d, 'key')`, asks whether `d`
+ * owns `key`. Only forms that leave the first argument free count: `hasOwn` bound to anything, and
+ * `hasOwnProperty` bound to nothing, pass; `hasOwnProperty.bind(other)` or any wrapper that fixes
+ * the object does not.
+ */
+function testsFirstArgument(node) {
+  const value = unwrap(node)
+  const name = referenceName(value)
+  if (name === 'hasOwn' || name === 'hasOwnProperty') return true
+  if (ts.isArrowFunction(value) || ts.isFunctionExpression(value)) return wrapsOwnTest(value)
+  if (!ts.isCallExpression(value)) return false
+  const callee = unwrap(value.expression)
+  if (ts.isPropertyAccessExpression(callee) && callee.name.text === 'bind') {
+    if (value.arguments.length !== 1) return false
+    const bound = referenceName(callee.expression)
+    return bound === 'hasOwn' || testsFirstArgument(value.arguments[0])
+  }
+  return value.arguments.some(testsFirstArgument)
+}
+
+/** Whether a function passes its own first parameter on as the object of an own-field test. */
+function wrapsOwnTest(fn) {
+  const first = fn.parameters[0]?.name
+  if (first === undefined || !ts.isIdentifier(first)) return false
+  let wraps = false
+  const visit = (node) => {
+    if (ts.isCallExpression(node)) {
+      const callee = unwrap(node.expression)
+      const viaCall = ts.isPropertyAccessExpression(callee) && callee.name.text === 'call'
+      const tester = viaCall ? callee.expression : callee
+      const subject = node.arguments[0]
+      const name = referenceName(tester)
+      if (
+        (name === 'hasOwn' || name === 'hasOwnProperty') &&
+        subject !== undefined &&
+        ts.isIdentifier(subject) &&
+        subject.text === first.text
+      )
+        wraps = true
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(fn.body)
+  return wraps
+}
+
+/** The names of `const` declarations whose initializer is an own-field test of its first argument. */
 function ownTestNames(sf) {
   const found = new Set()
-  const mentions = (node) => {
-    let seen = false
-    const visit = (child) => {
-      const name = ts.isIdentifier(child) ? child.text : undefined
-      if (name === 'hasOwn' || name === 'hasOwnProperty') seen = true
-      else ts.forEachChild(child, visit)
-    }
-    visit(node)
-    return seen
-  }
-  /** A `.bind(receiver)` whose receiver is not itself the test fixes what the helper asks about. */
-  const bindsOther = (node) => {
-    let other = false
-    const visit = (child) => {
-      if (
-        ts.isCallExpression(child) &&
-        ts.isPropertyAccessExpression(child.expression) &&
-        child.expression.name.text === 'bind' &&
-        isOwnPropertyMethod(child.expression.expression) &&
-        child.arguments.length > 0 &&
-        !mentions(child.arguments[0])
-      )
-        other = true
-      ts.forEachChild(child, visit)
-    }
-    visit(node)
-    return other
-  }
   const visit = (node) => {
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
-      if (mentions(node.initializer) && !bindsOther(node.initializer)) found.add(node.name.text)
+      if (testsFirstArgument(node.initializer)) found.add(node.name.text)
     }
     ts.forEachChild(node, visit)
   }
