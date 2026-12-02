@@ -266,11 +266,18 @@ const REGISTRARS = new Set([
 function chainRoot(node) {
   let current = unwrap(node)
   for (;;) {
-    if (ts.isCallExpression(current)) current = unwrap(current.expression)
+    if (ts.isCallExpression(current) || ts.isTaggedTemplateExpression(current))
+      current = unwrap(ts.isCallExpression(current) ? current.expression : current.tag)
     else if (ts.isPropertyAccessExpression(current) || ts.isElementAccessExpression(current))
       current = unwrap(current.expression)
     else return ts.isIdentifier(current) ? current.text : undefined
   }
+}
+
+/** Whether the registration call is a step that runs inside the test that holds it, such as `test.step(...)`. */
+function runsInline(callee) {
+  const target = unwrap(callee)
+  return ts.isPropertyAccessExpression(target) && target.name.text === 'step'
 }
 
 /** Whether the node is a function handed to a test registration, which the runner calls after the code around the registration has finished. */
@@ -279,7 +286,8 @@ function isRegisteredCallback(node) {
     (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) &&
     ts.isCallExpression(node.parent) &&
     node.parent.arguments.includes(node) &&
-    REGISTRARS.has(chainRoot(node.parent.expression))
+    REGISTRARS.has(chainRoot(node.parent.expression)) &&
+    !runsInline(node.parent.expression)
   )
 }
 

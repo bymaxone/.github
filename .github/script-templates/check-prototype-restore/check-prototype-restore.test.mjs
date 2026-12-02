@@ -124,6 +124,16 @@ describe('a plant on a prototype', () => {
     assert.deepEqual(found(text), [])
   })
 
+  /** A `test.step` callback runs inside the test that awaits it, so the `finally` around the step restores what the step plants; a tagged `it.each` template is still a registration. */
+  it('treats test.step as part of the running test and a tagged it.each as a registration', () => {
+    const step =
+      "test('a', async () => {\n  try {\n    await test.step('s', () => {\n      Object.prototype.x = 1\n    })\n  } finally {\n    delete Object.prototype.x\n  }\n})"
+    assert.deepEqual(found(step), [])
+    const tagged =
+      "try {\n  it.each`a`('x', () => {\n    Object.prototype.x = 1\n  })\n} finally {\n  delete Object.prototype.x\n}"
+    assert.deepEqual(found(tagged), [3])
+  })
+
   /** A suite callback holds its hooks, so a hook outside the function that holds the plant still restores it. */
   it('is not listed when a hook of the suite callback restores a plant made in a test', () => {
     const text =
