@@ -51,7 +51,7 @@ on:
       runtime-errors:
         description: >-
           What to do with a mutant that ended in a RuntimeError: `warn` lists it, `enforce` fails on
-          one that `runtime-errors-exempt` does not name, `off` skips the listing.
+          one that `runtime-errors-exempt` does not name.
         type: string
         default: warn
       runtime-errors-exempt:

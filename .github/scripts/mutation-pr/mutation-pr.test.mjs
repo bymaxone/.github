@@ -204,3 +204,13 @@ test('the shards run warm only from the baseline the plan named, and with the sl
   const restore = step('shard', (s) => s.name === 'Restore the baseline the plan found');
   assert.equal(restore.with.key, '${{ needs.plan.outputs.baseline }}', 'exactly the entry the plan found');
 });
+
+test('the runtime-errors input offers only the modes the scorer accepts', () => {
+  const offered = [...(doc.on ?? doc.true).workflow_call.inputs['runtime-errors'].description.matchAll(/`([a-z-]+)`/g)]
+    .map((m) => m[1])
+    .filter((w) => w !== 'runtime-errors-exempt')
+    .sort();
+  const score = readFileSync(new URL('../mutation-shards/score.mjs', import.meta.url), 'utf8');
+  const accepted = score.match(/runtime-errors must be (\w+) or (\w+),/).slice(1).sort();
+  assert.deepEqual(offered, accepted);
+});
