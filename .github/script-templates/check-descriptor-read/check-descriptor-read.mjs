@@ -361,19 +361,8 @@ export function descriptorReads(path, text) {
     for (;;) {
       const parent = current.parent
       if (ts.isBinaryExpression(parent) && parent.left === current) {
-        const kind = parent.operatorToken.kind
-        if (kind !== ts.SyntaxKind.EqualsToken) return false
-        // `{ a: d.value = 1 }` is a target with a default; the pattern around it is climbed.
-        const outer = parent.parent
-        const inPattern =
-          ts.isPropertyAssignment(outer) ||
-          ts.isShorthandPropertyAssignment(outer) ||
-          ts.isArrayLiteralExpression(outer) ||
-          ts.isSpreadElement(outer) ||
-          ts.isSpreadAssignment(outer)
-        if (!inPattern) return true
-        current = parent
-        continue
+        // The target of `=` is written, alone or with a default inside a pattern or a literal.
+        return parent.operatorToken.kind === ts.SyntaxKind.EqualsToken
       }
       if (
         (ts.isForOfStatement(parent) || ts.isForInStatement(parent)) &&

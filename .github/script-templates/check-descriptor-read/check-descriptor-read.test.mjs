@@ -294,7 +294,10 @@ describe('an own-field test of the field on the variable, in the same function',
       '({ a: [d.value] } = x)',
       '[...d.value] = x',
       'for (d.value of x) {}',
-      'd.value = 1'
+      'd.value = 1',
+      'g({ a: d.value = 1 })',
+      'x = [d.value = 1]',
+      '({ a: d.value = 1 } = x)'
     ])
       assert.deepEqual(found(`${head}${write}`), [], write)
     assert.deepEqual(found(`${head};({ value: d.value } = d)`), ["3 'value'"])
