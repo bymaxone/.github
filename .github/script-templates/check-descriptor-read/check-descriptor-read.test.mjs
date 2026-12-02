@@ -172,6 +172,35 @@ describe('an own-field test of the field on the variable, in the same function',
       assert.deepEqual(found(read(call), capture), ["2 'value'"], call)
   })
 
+  /** An alias of a captured test is the same test with the same calling convention, however long the chain and whether it is called, called through `.call` or bound. */
+  it('follows a chain of aliases of a captured own-field test', () => {
+    const read = (call) =>
+      `const d = Object.getOwnPropertyDescriptor(o, k)\nreturn ${call} ? d?.value : 0`
+    const direct = "own(d, 'value')"
+    const viaReceiver = "own.call(d, 'value')"
+    const viaFunction = "own.call(null, d, 'value')"
+    for (const [capture, call] of [
+      ['const hop = Object.prototype.hasOwnProperty\nconst own = hop', viaReceiver],
+      [
+        'const a = Object.prototype.hasOwnProperty\nconst b = a\nconst own = (b as object)',
+        viaReceiver
+      ],
+      ['const h = Object.hasOwn\nconst own = h', direct],
+      ['const h = Object.hasOwn\nconst own = h', viaFunction],
+      ['const a = Object.hasOwn\nconst b = a\nconst own = b!', viaFunction],
+      ['const w = (x: object, key: string) => Object.hasOwn(x, key)\nconst own = w', direct],
+      ['const h = Object.hasOwn\nconst own = h.bind(null)', direct]
+    ])
+      assert.deepEqual(found(read(call), capture), [], `${capture} ${call}`)
+    for (const [capture, call] of [
+      ['const hop = Object.prototype.hasOwnProperty\nconst own = hop', viaFunction],
+      ['const h = Object.hasOwn\nconst own = h', viaReceiver],
+      ['const hop = Object.prototype.hasOwnProperty\nconst own = hop.bind(o)', direct],
+      ['const other = (x: object) => x\nconst own = other', direct]
+    ])
+      assert.deepEqual(found(read(call), capture), ["2 'value'"], `${capture} ${call}`)
+  })
+
   /** `hasOwn` ignores its receiver, so binding it to any receiver is still an own-field test; only a bound `hasOwnProperty` asks about the receiver. */
   it('clears the read through a hasOwn bound to any receiver', () => {
     const body =

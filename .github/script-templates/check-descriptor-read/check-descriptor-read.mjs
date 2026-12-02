@@ -137,19 +137,24 @@ function referenceName(node) {
  * `hasOwnProperty` bound to nothing, pass; `hasOwnProperty.bind(other)` or any wrapper that fixes
  * the object does not.
  */
-function testsFirstArgument(node) {
+function testsFirstArgument(node, known = new Map()) {
   const value = unwrap(node)
   const name = referenceName(value)
   if (name === 'hasOwn' || name === 'hasOwnProperty') return true
+  if (ts.isIdentifier(value) && known.has(value.text)) return true
   if (ts.isArrowFunction(value) || ts.isFunctionExpression(value)) return wrapsOwnTest(value)
   if (!ts.isCallExpression(value)) return false
   const callee = unwrap(value.expression)
   if (ts.isPropertyAccessExpression(callee) && callee.name.text === 'bind') {
     if (value.arguments.length !== 1) return false
     const bound = referenceName(callee.expression)
-    return bound === 'hasOwn' || testsFirstArgument(value.arguments[0])
+    return (
+      bound === 'hasOwn' ||
+      known.get(bound) === 'function' ||
+      testsFirstArgument(value.arguments[0], known)
+    )
   }
-  return value.arguments.some(testsFirstArgument)
+  return value.arguments.some((argument) => testsFirstArgument(argument, known))
 }
 
 /** Whether `node` is, wrappers aside, the identifier `name`. */
@@ -192,11 +197,14 @@ function ownTestNames(sf) {
   const found = new Map()
   const visit = (node) => {
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
-      if (testsFirstArgument(node.initializer))
+      if (testsFirstArgument(node.initializer, found)) {
+        const source = unwrap(node.initializer)
         found.set(
           node.name.text,
-          referenceName(node.initializer) === 'hasOwnProperty' ? 'receiver' : 'function'
+          (ts.isIdentifier(source) && found.get(source.text)) ||
+            (referenceName(source) === 'hasOwnProperty' ? 'receiver' : 'function')
         )
+      }
     }
     ts.forEachChild(node, visit)
   }
