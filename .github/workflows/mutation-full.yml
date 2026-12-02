@@ -184,7 +184,7 @@ on:
           restore that names the same `path` (the path is part of the cache version, whatever the
           key), so a caller with several scopes restores one baseline per scope, one
           `actions/cache/restore` step each, with that scope's `working-directory/incremental-file`
-          as `path` and `stryker-incremental-` as `restore-keys`; see the README.
+          as `path`, and the selection-hash prefix then `stryker-incremental-` as `restore-keys`; see the README.
         type: string
         default: reports/stryker-incremental.json
       selection-files:
