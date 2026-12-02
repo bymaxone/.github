@@ -10,8 +10,8 @@
 # pass by being present.
 #
 # It executes code read from other repositories, which nobody reviewed here. So the job holds
-# `contents: read` and nothing else, references no secret, starts with harden-runner in audit mode, and runs
-# each library's check in a child process that gets an empty environment (no token), stubbed fetch and DNS,
+# `contents: read` and nothing else, references no secret, starts with harden-runner blocking egress to the hosts
+# it was seen to reach, and runs each library's check in a child process that gets an empty environment (no token), stubbed fetch and DNS,
 # a timeout, a network namespace of its own and the `nobody` user (see .github/scripts/link-gate/probe.mjs).
 #
 # Weekly, and on dispatch. It was dispatch-only until every library carried the patch, since scheduled
@@ -39,11 +39,21 @@ jobs:
     permissions:
       contents: read
     steps:
+      # Blocks egress to the hosts the job was seen to reach, read from the harden-runner reports of its
+      # real runs (.github/scripts/link-gate-egress/audited-hosts.json; a test keeps the list covering every
+      # host in them, bar cafe.github.com). cafe.github.com is gh's sampled telemetry, opted out above and
+      # not listed: the agent itself allows `*.github.com` in block mode, from GitHub's meta domains, so it is
+      # not blocked either. A host this list misses fails the run, visibly, and is added here.
       - name: Harden runner
-        # Egress is audited, not blocked: the report lists every host the job reached.
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
-          egress-policy: audit
+          egress-policy: block
+          allowed-endpoints: >
+            github.com:443
+            api.github.com:443
+            prod.app-api.stepsecurity.io:443
+            *.actions.githubusercontent.com:443
+            *.githubapp.com:443
 
       # A dispatch can be aimed at any ref; the matrix and the list are read from the checked-out ref, so
       # only the default branch's own are the ones to measure the libraries against.
