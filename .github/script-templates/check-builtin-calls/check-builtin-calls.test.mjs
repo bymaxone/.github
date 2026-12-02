@@ -76,12 +76,18 @@ describe('what is a finding', () => {
 
   /** A name no built-in has, a plain call and a property read are not calls of a built-in, so nothing is listed. */
   it('does not list a name no built-in prototype has, a plain call or a property read', () => {
-    assert.deepEqual(calls('service.fetchAll()\nrun()\nconst n = xs.length\nthis.logger.info(x)'), [])
+    assert.deepEqual(
+      calls('service.fetchAll()\nrun()\nconst n = xs.length\nthis.logger.info(x)'),
+      []
+    )
   })
 
   /** A call named only inside a type is not run, so it is not listed. */
   it('does not list a call written only in a type', () => {
-    assert.deepEqual(calls('type T = ReturnType<typeof Object.keys>\ninterface I { map(): void }'), [])
+    assert.deepEqual(
+      calls('type T = ReturnType<typeof Object.keys>\ninterface I { map(): void }'),
+      []
+    )
   })
 
   /** A lowercase global such as `console` is no static owner, so only a method name it shares with a prototype is listed. */
@@ -128,7 +134,10 @@ describe('exemptions', () => {
   /** The static grain is the global: one entry clears every call on it. */
   it('exempts a global as a whole, whatever it is called with', () => {
     const { findings } = judge(found, { ...none, statics: new Map([['Object', 'why']]) })
-    assert.deepEqual(findings.map((f) => f.name), ['map', 'map'])
+    assert.deepEqual(
+      findings.map((f) => f.name),
+      ['map', 'map']
+    )
   })
 
   /** The method grain is the name, everywhere without `files` and only in the listed files with them. */
@@ -137,16 +146,18 @@ describe('exemptions', () => {
       ...none,
       methods: new Map([['map', { reason: 'why', files: undefined }]])
     })
-    assert.deepEqual(everywhere.findings.map((f) => f.name), ['keys', 'values'])
+    assert.deepEqual(
+      everywhere.findings.map((f) => f.name),
+      ['keys', 'values']
+    )
     const scoped = judge(found, {
       ...none,
       methods: new Map([['map', { reason: 'why', files: ['src/a.ts'] }]])
     })
-    assert.deepEqual(scoped.findings.map((f) => `${f.path} ${f.name}`), [
-      'src/a.ts keys',
-      'src/a.ts values',
-      'src/b.ts map'
-    ])
+    assert.deepEqual(
+      scoped.findings.map((f) => `${f.path} ${f.name}`),
+      ['src/a.ts keys', 'src/a.ts values', 'src/b.ts map']
+    )
   })
 
   /** A static entry that no call matches is stale, so the list cannot outlive the code. */
@@ -230,7 +241,10 @@ describe('the command', () => {
     )
     assert.ok(rest.includes('src/a.ts:1 static Object.keys'))
     assert.ok(rest.includes('src/a.ts:2 method map'))
-    assert.match(done.out, /2 unlisted call\(s\) of 2 built-in call\(s\): 1 global\(s\) and 1 method name\(s\) to list; 0 stale/)
+    assert.match(
+      done.out,
+      /2 unlisted call\(s\) of 2 built-in call\(s\): 1 global\(s\) and 1 method name\(s\) to list; 0 stale/
+    )
   })
 
   /** Under `--strict` a listed call or a stale entry exits 1; once everything is exempt it exits 0, and without `--strict` a stale entry only reports. */
@@ -241,7 +255,10 @@ describe('the command', () => {
       ...exempt({ static: { Object: 'r' }, methods: { map: { reason: 'r' } } })
     }
     assert.equal(run(all, '--strict').status, 0)
-    const stale = { ...all, ...exempt({ static: { Object: 'r', JSON: 'r' }, methods: { map: { reason: 'r' } } }) }
+    const stale = {
+      ...all,
+      ...exempt({ static: { Object: 'r', JSON: 'r' }, methods: { map: { reason: 'r' } } })
+    }
     const done = run(stale, '--strict')
     assert.equal(done.status, 1)
     assert.match(done.out, /stale static exemption: JSON/)
@@ -267,7 +284,10 @@ describe('the command', () => {
     const done = run(source, '--json')
     const report = JSON.parse(done.out)
     assert.equal(report.node, process.version)
-    assert.deepEqual(report.findings.map((f) => f.name), ['keys', 'map'])
+    assert.deepEqual(
+      report.findings.map((f) => f.name),
+      ['keys', 'map']
+    )
     assert.equal(report.counts.methods, BUILT_INS.methods.size)
   })
 
@@ -284,7 +304,10 @@ describe('the command', () => {
     const clean = { 'src/a.ts': 'const a = 1\n' }
     const other = run({ ...clean, '.nvmrc': `${major + 1}\n` }, '--strict')
     assert.equal(other.status, 0)
-    assert.match(other.out, new RegExp(`warning: Node ${major} is running but \\.nvmrc pins ${major + 1}`))
+    assert.match(
+      other.out,
+      new RegExp(`warning: Node ${major} is running but \\.nvmrc pins ${major + 1}`)
+    )
     const same = run({ ...clean, '.nvmrc': `v${major}.1.0\n` }, '--strict')
     assert.doesNotMatch(same.out, /warning/)
   })

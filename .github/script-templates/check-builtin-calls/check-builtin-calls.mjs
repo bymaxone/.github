@@ -96,8 +96,7 @@ export function enumerateBuiltIns() {
   )
   const globals = new Set(
     Object.getOwnPropertyNames(globalThis).filter(
-      (name) =>
-        /^[A-Z]/.test(name) && ['object', 'function'].includes(typeof globalThis[name])
+      (name) => /^[A-Z]/.test(name) && ['object', 'function'].includes(typeof globalThis[name])
     )
   )
   return { methods, globals }
@@ -157,8 +156,12 @@ function walk(node, visit) {
  */
 function member(call) {
   const callee = bare(call.expression)
-  if (ts.isPropertyAccessExpression(callee)) return { owner: bare(callee.expression), name: callee.name.text }
-  if (ts.isElementAccessExpression(callee) && ts.isStringLiteralLike(bare(callee.argumentExpression)))
+  if (ts.isPropertyAccessExpression(callee))
+    return { owner: bare(callee.expression), name: callee.name.text }
+  if (
+    ts.isElementAccessExpression(callee) &&
+    ts.isStringLiteralLike(bare(callee.argumentExpression))
+  )
     return { owner: bare(callee.expression), name: bare(callee.argumentExpression).text }
   return undefined
 }
@@ -220,7 +223,10 @@ export function loadExemptions(path) {
   for (const [name, entry] of Object.entries(raw.methods ?? {})) {
     if (!object(entry)) fail(`method "${name}" must be an object with a reason.`)
     const files = entry.files
-    if (files !== undefined && (!Array.isArray(files) || !files.every((f) => typeof f === 'string')))
+    if (
+      files !== undefined &&
+      (!Array.isArray(files) || !files.every((f) => typeof f === 'string'))
+    )
       fail(`method "${name}": "files" must be an array of paths.`)
     methods.set(name, { reason: reason(entry.reason, `method "${name}"`), files })
   }
@@ -332,7 +338,9 @@ export function scan({ root, config }) {
     node: process.version,
     counts: { methods: builtIns.methods.size, globals: builtIns.globals.size, files: files.length },
     ...(pin !== undefined && pin.major !== major
-      ? { warning: `Node ${major} is running but ${pin.from} pins ${pin.major}; the lists below come from Node ${major}.` }
+      ? {
+          warning: `Node ${major} is running but ${pin.from} pins ${pin.major}; the lists below come from Node ${major}.`
+        }
       : {}),
     calls: calls.length,
     findings,
@@ -347,7 +355,9 @@ function lines(result) {
   ]
   if (result.warning) out.push(`warning: ${result.warning}`)
   for (const f of result.findings)
-    out.push(`${f.path}:${f.line} ${f.kind} ${f.kind === 'static' ? `${f.owner}.${f.name}` : f.name}`)
+    out.push(
+      `${f.path}:${f.line} ${f.kind} ${f.kind === 'static' ? `${f.owner}.${f.name}` : f.name}`
+    )
   for (const s of result.stale)
     out.push(`stale ${s.kind} exemption: ${s.name}${s.file ? ` in ${s.file}` : ''}`)
   const globals = new Set(result.findings.filter((f) => f.kind === 'static').map((f) => f.owner))
