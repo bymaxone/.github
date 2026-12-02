@@ -329,7 +329,7 @@ nothing, so it is callable from private repos (the template included) as-is.
 | ----------- | ------------------ | ---------------------------------------------------------------------------------------------- |
 | `scan-args` | `--recursive` `./` | newline-separated OSV-Scanner arguments; the default scans the whole checkout recursively      |
 
-The job **blocks** egress to the hosts it was seen to reach ([`audited-hosts.json`](.github/scripts/osv-egress/audited-hosts.json): `api.osv.dev`, `github.com` and the runner's own service hosts); a test keeps the list covering every host in those runs. A scan that needs a host outside it fails in the caller, visibly, and the host is added here. A `--scan-args` that points the scanner at another source (a private registry, say) is outside what was measured.
+The job **blocks** egress to the hosts it was seen to reach ([`audited-hosts.json`](.github/scripts/osv-egress/audited-hosts.json): `api.osv.dev`, `github.com` and the runner's own service hosts); a test keeps the list covering every host in those runs except `api.snapcraft.io`, the runner image's own traffic. A scan that needs a host outside it fails in the caller, visibly, and the host is added to the list. A `--scan-args` that points the scanner at another source (a private registry, say) is outside what was measured.
 
 ```yaml
 # .github/workflows/osv-scanner.yml
