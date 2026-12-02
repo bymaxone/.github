@@ -43,11 +43,16 @@ jobs:
       count: ${{ steps.plan.outputs.count }}
       matrix: ${{ steps.plan.outputs.matrix }}
     steps:
+      # Blocks egress to the hosts the job was seen to reach, read from the harden-runner reports of its real runs
+      # (.github/scripts/script-lint-egress/audited-hosts.json; a test keeps the list covering every host in them, bar
+      # the ones recorded there as not needed). A host this list misses fails the run, visibly, and is added here.
       - name: Harden runner
-        # Egress is audited, not blocked: the report lists every host the job reached.
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
-          egress-policy: audit
+          egress-policy: block
+          allowed-endpoints: >
+            github.com:443
+            prod.app-api.stepsecurity.io:443
 
       # Two commits: on a pull request the checkout is the merge commit, and its first parent is the base it is
       # compared with.
@@ -88,10 +93,18 @@ jobs:
       max-parallel: 4
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
+      # Blocks egress as the `plan` job does, with the hosts the library installs and lints reach (the package
+      # registry, and the API the checkouts use). Same fixture, same test.
       - name: Harden runner
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
-          egress-policy: audit
+          egress-policy: block
+          allowed-endpoints: >
+            github.com:443
+            api.github.com:443
+            registry.npmjs.org:443
+            prod.app-api.stepsecurity.io:443
+            *.actions.githubusercontent.com:443
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
