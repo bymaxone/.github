@@ -90,7 +90,8 @@ export function headerProblem(source) {
  *
  * @param {Map<string, string>} offenders Tracked specs without a valid header, with the reason.
  * @param {Set<string>} baseline Files the baseline lists.
- * @param {Set<string> | null} base Files the base revision's baseline lists, or `null` when it has none.
+ * @param {Set<string> | null} base Files the base revision's baseline lists, empty when that revision has no
+ *   baseline file; `null` when no `--base` was given.
  * @returns {string[]} One message per problem.
  */
 export function problemsOf(offenders, baseline, base) {
