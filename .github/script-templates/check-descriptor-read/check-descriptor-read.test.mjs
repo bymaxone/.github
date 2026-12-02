@@ -241,6 +241,28 @@ describe('an own-field test of the field on the variable, in the same function',
       assert.deepEqual(found(body, capture), ["2 'value'"], capture)
   })
 
+  /** A property name written as `'value'` or `['value']` is as static as `value`, in a destructuring of a descriptor and in a destructuring that captures a built-in; one computed at run time is not known and reports nothing. */
+  it('reads a quoted or computed literal property name in a destructuring like an identifier', () => {
+    const head = 'const d = Object.getOwnPropertyDescriptor(o, k)!\n'
+    assert.deepEqual(found(`${head}const { ['value']: v } = d\nreturn v`), ["2 'value'"])
+    assert.deepEqual(found(`${head}const { [('value')]: v } = d\nreturn v`), ["2 'value'"])
+    assert.deepEqual(found(`${head}const { 'value': v } = d\nreturn v`), ["2 'value'"])
+    assert.deepEqual(found(`${head}const { [k]: v } = d\nreturn v`), [])
+    assert.deepEqual(found(`${head}const { ['other']: v } = d\nreturn v`), [])
+    for (const capture of [
+      "const { 'getOwnPropertyDescriptor': descriptorOf } = Object",
+      "const { ['getOwnPropertyDescriptor']: descriptorOf } = Object"
+    ])
+      assert.deepEqual(found('return descriptorOf(o, k)?.value', capture), ["1 'value'"], capture)
+    const guarded = `${head}return own(d, 'value') ? d.value : 0`
+    for (const capture of [
+      "const { 'hasOwn': own } = Object",
+      "const { ['hasOwn']: own } = Object"
+    ])
+      assert.deepEqual(found(guarded, capture), [], capture)
+    assert.deepEqual(found(guarded, "const { 'keys': own } = Object"), ["2 'value'"])
+  })
+
   /** Only the uncurrying helpers of a hardened library return an own-field test, and only for an unbound `hasOwnProperty`; any other call may return anything, so what it is given clears nothing. */
   it('takes the result of a call as an own-field test only for an uncurrying helper', () => {
     const body =

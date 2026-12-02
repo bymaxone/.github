@@ -85,6 +85,16 @@ function memberName(node) {
   return key !== undefined && ts.isStringLiteralLike(key) ? key.text : undefined
 }
 
+/** The text of a property name written as an identifier, a string or `['string']`; anything computed at run time has none. */
+function propertyKey(name) {
+  if (name === undefined) return undefined
+  if (ts.isIdentifier(name)) return name.text
+  if (ts.isStringLiteralLike(name)) return name.text
+  if (!ts.isComputedPropertyName(name)) return undefined
+  const inner = unwrap(name.expression)
+  return ts.isStringLiteralLike(inner) ? inner.text : undefined
+}
+
 /** Whether an expression is `Object` or `Reflect`, bare or through `globalThis`. */
 function isRoot(node) {
   const root = unwrap(node)
@@ -111,8 +121,10 @@ function aliasesOf(sf, name) {
       if (ts.isIdentifier(node.name) && isBuiltin(node.initializer, name)) found.add(node.name.text)
       if (ts.isObjectBindingPattern(node.name) && isRoot(node.initializer)) {
         for (const element of node.name.elements) {
-          const key = element.propertyName ?? element.name
-          if (ts.isIdentifier(element.name) && ts.isIdentifier(key) && key.text === name) {
+          if (
+            ts.isIdentifier(element.name) &&
+            propertyKey(element.propertyName ?? element.name) === name
+          ) {
             found.add(element.name.text)
           }
         }
@@ -360,11 +372,9 @@ export function descriptorReads(path, text) {
       node.initializer !== undefined
     ) {
       for (const element of node.name.elements) {
-        const picked = element.dotDotDotToken ? undefined : (element.propertyName ?? element.name)
-        const name =
-          picked !== undefined && (ts.isIdentifier(picked) || ts.isStringLiteralLike(picked))
-            ? picked.text
-            : undefined
+        const name = element.dotDotDotToken
+          ? undefined
+          : propertyKey(element.propertyName ?? element.name)
         if (name !== undefined && FIELDS.has(name)) check(element, node.initializer, name)
       }
     }
