@@ -166,3 +166,18 @@ test('no job was removed or renamed', () => {
   for (const job of ['hygiene', 'test', 'mutation']) assert.ok(jobs[job], `${job} is gone`);
   assert.equal(jobs.mutation.name, 'mutation (cargo-mutants)');
 });
+
+test('the refusal says why the shards could not differ, and does not claim what a fixed shard contradicts', () => {
+  // `--shard 0/2` has no variable and is refused rightly, but every shard would run the same slice, not every mutant.
+  const r = plan(2, 'cargo mutants --shard 0/2');
+  assert.equal(r.status, 1, r.out);
+  assert.match(r.out, /so the shards could not differ/);
+  assert.doesNotMatch(r.out, /every mutant/);
+});
+
+test('the plan waits for the build and test job, so a failing build spends no runner on it', () => {
+  assert.deepEqual(jobs['mutation-plan'].needs, ['test']);
+  // The check name and the skip behaviour hold: the aggregate still runs always() and fails on a skipped plan.
+  assert.match(jobs.mutation.if, /^always\(\)/);
+  assert.deepEqual(jobs.mutation.needs, ['mutation-plan', 'mutation-shard']);
+});

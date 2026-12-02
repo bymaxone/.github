@@ -192,7 +192,7 @@ visibility-gated `security` job.
 | Input                   | Default         | Notes                                                                      |
 | ----------------------- | --------------- | -------------------------------------------------------------------------- |
 | `node-version`          | `24`            | not used when `node-version-file` is set                                   |
-| `node-version-file`     | `""`            | a file in the repository naming the Node version (`.nvmrc`, `.node-version`, `.tool-versions`, `package.json`); when set it wins over `node-version` wherever Node is set up, and with `mutation-dispatch` a change to it counts as a verdict file |
+| `node-version-file`     | `""`            | a file in the repository naming the Node version (`.nvmrc`, `.node-version`, `.tool-versions`, `package.json`); when set it wins over `node-version` wherever Node is set up, and with `mutation-dispatch` a change to it counts as a verdict file, and a path that goes through a symlink (the file, a link on the way to it, or a linked directory) always counts, since retargeting a link moves the version under a name git does not list; a path that is not a regular file inside the workspace makes the mutation job run, so the setup reports it instead of the job skipping quietly |
 | `library-repo`          | `""`            | sibling `file:` library to check out + build (usually empty for a library) |
 | `run-format-check`      | `true`          | `pnpm format:check`                                                        |
 | `unit-command`          | `pnpm test:cov` | the gated unit+coverage command (e.g. `pnpm test:cov:all`)                 |
@@ -283,12 +283,15 @@ with:
 The caller passes `--shard "$MUTATION_SHARD/$MUTATION_SHARDS"` itself; the workflow never adds it. At `1` the
 command, the trigger, the check name and the report name (`mutants-report`) are the same as before, and the two
 variables are only extra environment (`0` and `1`); the plan and the check run as small jobs of their own.
-A command with no `$MUTATION_SHARD` in its text is refused before any shard starts, since every shard
-would run every mutant. That is a check for the omission, not proof of use: a comment or a quoted string
-passes it, so make sure the command really passes the index to `--shard`. A count outside 1–8 is refused too. A failing shard does not stop the others,
-and each uploads its own report (`mutants-report-<k>`; a single shard keeps the name `mutants-report`).
+A command with no `$MUTATION_SHARD` in its text is refused before any shard starts, since the shards
+could not differ. That is a check for the omission, not proof of use: a comment or a quoted string passes
+it, so make sure the command really passes the index to `--shard`. A count outside 1–8 is refused too.
+A failing shard does not stop the others, and each uploads its own report (`mutants-report-<k>`;
+a single shard keeps the name `mutants-report`).
 The check callers require stays `mutation (cargo-mutants)`: it is a job of its own that fails unless
 every shard passed, so a missed mutant, a timeout or a failed shard in any of them fails the run.
+At `1` this differs from before in one case: when `build & test` fails, the check now fails, where it used
+to be skipped. A skipped required check reads as passing, so a failing build no longer shows a green gate.
 
 ### 🗓️ `peer-advisory-drift` inputs (publishable packages)
 
