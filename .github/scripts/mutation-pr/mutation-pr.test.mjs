@@ -261,6 +261,37 @@ test('a spec that imports from src and is merely moved is not flagged; nothing i
   rmSync(dir, { recursive: true, force: true });
 });
 
+test('a spec that imports the src barrel, with no trailing slash, reaches src and is not flagged', () => {
+  for (const line of ["import { a } from '../src';", 'import { a } from "src";', "const { a } = require('../../src');", "const a = await import('../src');"]) {
+    const dir = prWith((d) => writeFileSync(join(d, 'test', 'barrel.spec.ts'), `${line}\nit('x', () => a);\n`));
+    const r = flag(dir, { INVENTORY_MODE: 'enforce' });
+    assert.equal(r.status, 0, `${line}: ${r.stdout}`);
+    assert.doesNotMatch(r.stdout, /::(warning|error)/, line);
+    rmSync(dir, { recursive: true, force: true });
+  }
+  const dir = prWith((d) => writeFileSync(join(d, 'test', 'near.spec.ts'), "import { a } from '../source';\nit('x', () => a);\n"));
+  assert.match(flag(dir).stdout, /::warning/, 'a specifier that only starts with src is not src');
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('exempt entries are matched in the form --relative prints, relative to the working directory, as the inventory reads them', () => {
+  // The inventory resolves Jest's spec paths against the working directory, so an entry is `test/x.spec.ts`, not `pkg/test/x.spec.ts`.
+  for (const [entry, flagged] of [['test/x.spec.ts', false], ['pkg/test/x.spec.ts', true]]) {
+    const dir = prWith(
+      (d) => writeFileSync(join(d, 'pkg', 'test', 'x.spec.ts'), TEXT_SPEC),
+      (d) => {
+        mkdirSync(join(d, 'pkg', 'test'), { recursive: true });
+        mkdirSync(join(d, 'pkg', 'scripts'), { recursive: true });
+        writeFileSync(join(d, 'pkg', 'scripts', 'mutation-inventory.exempt.json'), JSON.stringify([{ file: entry, reason: 'reads src as text' }]));
+      },
+    );
+    const r = flag(join(dir, 'pkg'));
+    assert.equal(/::warning/.test(r.stdout), flagged, `${entry}: ${r.stdout}`);
+    if (flagged) assert.match(r.stdout, /::warning title=mutation-pr::test\/x\.spec\.ts /, 'the name is printed working-directory-relative');
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a non-ASCII spec name is read and reported as written', () => {
   const dir = prWith((d) => writeFileSync(join(d, 'test', 'versões.spec.ts'), TEXT_SPEC));
   assert.match(flag(dir).stdout, /test\/versões\.spec\.ts/);
