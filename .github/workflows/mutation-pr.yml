@@ -449,7 +449,7 @@ jobs:
               optionalDependencies, scripts: ((.scripts // {}) | with_entries(select(.key | startswith("mutation"))))}' <<<"$text" || return 2
           }
           verdict_files_changed() {
-            local names old new path
+            local names old new path root
             # --no-renames: a spec moved out of a measured directory must list where it was.
             names=$(git diff --no-renames --name-only "$1" "$2") || return 2
             if grep -qE '^(stryker\.config\.[a-z]+|jest[^/]*\.config\.[cm]?[jt]s|tsconfig[^/]*\.json|pnpm-workspace\.yaml|scripts/mutation-inventory[^/]*\.json|scripts/jest-[^/]*|\.github/workflows/(ci|mutation-full)\.yml)$' <<<"$names"; then return 0; fi
@@ -458,6 +458,14 @@ jobs:
               path="${path#./}"
               if [ -n "$path" ] && grep -qxF -- "$path" <<<"$names"; then return 0; fi
             done
+            # A link to the version file counts by the file it points to as well: moving the target moves the version.
+            if [ -n "${NODE_VERSION_FILE:-}" ]; then
+              path=$(realpath -e -- "$NODE_VERSION_FILE" 2>/dev/null || true)
+              root=$(pwd -P)
+              case "$path" in
+                "$root"/*) if grep -qxF -- "${path#"$root"/}" <<<"$names"; then return 0; fi ;;
+              esac
+            fi
             # Setup files, helpers and fixtures of the tests: everything under test/ but specs and documents.
             local support
             support=$(grep -E '^test/' <<<"$names" | grep -vE '(\.(spec|e2e-spec|test)\.[cm]?[jt]sx?|\.md)$' || true)
