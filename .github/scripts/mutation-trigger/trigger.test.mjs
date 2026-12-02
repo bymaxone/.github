@@ -219,6 +219,18 @@ test('a baseline of the full run is read by the commit in its key', () => {
   assert.equal(baselineAfter([sourceChange], (first) => `stryker-incremental-${first}-full-123-1`), 'kept');
 });
 
+// A full run now saves `stryker-incremental-<hash of the selection files>-<sha>-full-...`: the hash is
+// 64 hex characters in front of the commit. The gate must read the commit after it, or every push
+// after a full run would find no baseline and run cold.
+test('a baseline of the full run is read by the commit after the selection-files hash in its key', () => {
+  const hash = 'a'.repeat(64);
+  assert.equal(baselineAfter([sourceChange], (first) => `stryker-incremental-${hash}-${first}-full-123-1`), 'kept');
+  assert.equal(baselineAfter([sourceChange], (first) => `stryker-incremental-${hash}-${first}-full-api-123-1`), 'kept');
+  assert.equal(baselineAfter([configChange], (first) => `stryker-incremental-${hash}-${first}-full-123-1`), 'dropped');
+  assert.equal(baselineAfter([sourceChange], () => `stryker-incremental-${hash}-${'f'.repeat(40)}-full-123-1`), 'dropped');
+  assert.equal(baselineAfter([sourceChange], () => `stryker-incremental-${hash}`), 'dropped');
+});
+
 test('a push that changes a verdict file runs cold', () => {
   assert.equal(baselineAfter([configChange]), 'dropped');
 });

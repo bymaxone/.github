@@ -362,8 +362,93 @@ test('the full run saves its baseline under a key the per-push job never takes',
   assert.equal(saves.length, 2, 'the single job and the aggregate job each save');
   for (const step of saves) {
     const [, key] = step.match(/\n +key: (.+)/);
-    assert.equal(key, `${perPushKey}-full\${{ steps.paths.outputs.suffix }}-\${{ github.run_id }}-\${{ github.run_attempt }}`);
+    // The commit key of the per-push job, with the hash of the selection files in front of the commit.
+    assert.equal(key, perPushKey.replace('stryker-incremental-', 'stryker-incremental-\${{ steps.selection.outputs.hash }}-') + '-full\${{ steps.paths.outputs.suffix }}-\${{ github.run_id }}-\${{ github.run_attempt }}');
     assert.ok(key.startsWith(restorePrefix), 'the per-push restore prefix matches it');
+  }
+});
+
+// The thin caller's restore reads `stryker-incremental-<hash>-`, and the hash is that of this list, in this
+// order: `hashFiles` over the same patterns in another order is another hash. Pinned as a fixture rather than
+// read from the other repository at test time; it is the restore prefix of bymaxone/bymax-one at cf72a39,
+// .github/workflows/ci.yml lines 55 and 628.
+const TEMPLATE_RESTORE_PREFIX = "stryker-incremental-${{ hashFiles('stryker.config.json', 'jest.stryker.config.ts', 'jest.config.ts') }}-";
+
+/** The default of the `selection-files` input, as the lines it holds. */
+function selectionDefault() {
+  const [, body] = workflow.match(/\n {6}selection-files:\n(?: {8}.*\n)+? {8}type: string\n {8}default: \|-\n((?: {10}.*\n)+)/);
+  return body.split('\n').filter(Boolean).map((l) => l.slice(10));
+}
+
+test('the default selection files are the template list, newline-separated, in its order', () => {
+  const template = [...TEMPLATE_RESTORE_PREFIX.matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  assert.deepEqual(selectionDefault(), template);
+  assert.match(workflow, /\n {8}default: \|-\n {10}stryker\.config\.json\n {10}jest\.stryker\.config\.ts\n {10}jest\.config\.ts\n\npermissions:/, 'no trailing newline, which is a separate pattern line');
+});
+
+test('the full run saves under the template restore prefix, with the commit after the hash', () => {
+  const hashStep = stepsNamed('Hash the selection files');
+  assert.equal(hashStep.length, 2, 'the single job and the aggregate job each hash');
+  for (const step of hashStep) assert.match(step, /\n {10}SELECTION_HASH: \$\{\{ hashFiles\(inputs\.selection-files\) \}\}\n/);
+  for (const step of stepsNamed("Save the incremental baseline for the week's pushes")) {
+    const [, key] = step.match(/\n +key: (.+)/);
+    // The one list of the input, as the template calls hashFiles with it.
+    const list = selectionDefault().map((f) => `'${f}'`).join(', ');
+    const asTemplate = key.replace('${{ steps.selection.outputs.hash }}', `\${{ hashFiles(${list}) }}`);
+    assert.ok(asTemplate.startsWith(TEMPLATE_RESTORE_PREFIX), asTemplate);
+    // The commit follows the hash, as the gate of the per-push job reads it.
+    assert.match(key, /^stryker-incremental-\$\{\{ steps\.selection\.outputs\.hash \}\}-\$\{\{ github\.sha \}\}-full/);
+  }
+});
+
+test('the selection files are checked, then hashed, in the two jobs that save, with the same text', () => {
+  for (const name of ['Check the selection files', 'Hash the selection files']) {
+    const copies = stepsNamed(name);
+    assert.equal(copies.length, 2, name);
+    assert.equal(copies[1], copies[0]);
+  }
+  for (const id of ['full', 'aggregate']) {
+    const job = jobText(id);
+    const steps = [...job.matchAll(/^ {6}- (?:name: (.+)|uses: (\S+))$/gm)].map((m) => m[1] ?? m[2]);
+    const at = ['Check the working directory and the incremental file', 'Check the selection files', 'Hash the selection files', "Save the incremental baseline for the week's pushes"].map((n) => steps.indexOf(n));
+    assert.ok(at.every((i) => i >= 0), `${id}: all four steps exist`);
+    assert.deepEqual(at, [...at].sort((a, b) => a - b), `${id}: in that order`);
+  }
+  for (const id of ['plan', 'shard']) assert.doesNotMatch(jobText(id), /selection-files|selection\.outputs/, `${id} saves nothing and hashes nothing`);
+});
+
+test('the selection files check accepts a list inside the checkout and refuses the rest', () => {
+  const script = scriptOf(stepsNamed('Check the selection files')[0]);
+  const run = (value) => spawnSync('bash', ['-c', script], { encoding: 'utf8', env: { PATH: process.env.PATH, SELECTION_FILES: value } });
+  for (const value of [selectionDefault().join('\n'), 'a.json', 'a.json\n\n  b.ts\n', 'pkg/stryker.config.json\n!pkg/skip.json']) {
+    const r = run(value);
+    assert.equal(r.status, 0, `${JSON.stringify(value)}: ${r.stdout}${r.stderr}`);
+  }
+  const refused = ['', '  \n', '--follow-symbolic-links\na', '#comment\na', 'a\n/etc/passwd', 'a\n  /abs', 'a\n../b', 'a\nx/../../b', 'a\r\nb', 'a\u0001b'];
+  for (const value of refused) {
+    const r = run(value);
+    assert.equal(r.status, 1, `${JSON.stringify(value)}: ${r.stdout}`);
+    assert.match(r.stdout, /^::error title=mutation-full::selection-files /, JSON.stringify(value));
+    assert.equal(r.stdout.trim().split('\n').length, 1, 'one error line, the value is never echoed');
+  }
+});
+
+test('an empty hash fails the run and a hash is exported as is', () => {
+  const script = scriptOf(stepsNamed('Hash the selection files')[0]);
+  const root = mkdtempSync(join(tmpdir(), 'selection-hash-'));
+  try {
+    const out = join(root, 'out');
+    writeFileSync(out, '');
+    const run = (hash) => spawnSync('bash', ['-c', script], { encoding: 'utf8', env: { PATH: process.env.PATH, SELECTION_HASH: hash, GITHUB_OUTPUT: out } });
+    const empty = run('');
+    assert.equal(empty.status, 1);
+    assert.match(empty.stdout, /^::error title=mutation-full::none of the selection-files matches a file/);
+    assert.equal(readFileSync(out, 'utf8'), '', 'no key is exported for an empty hash');
+    const full = 'f'.repeat(64);
+    assert.equal(run(full).status, 0);
+    assert.equal(readFileSync(out, 'utf8'), `hash=${full}\n`);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });
 

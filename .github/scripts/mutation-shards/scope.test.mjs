@@ -53,7 +53,7 @@ function nameTemplates() {
   return { names, keys, patterns };
 }
 
-test('with no scope every artifact name, the shard pattern and the cache key are the text callers always had', () => {
+test('with no scope every artifact name and the shard pattern are the text callers always had, and the cache key adds only the selection-files hash', () => {
   const { names, keys, patterns } = nameTemplates();
   const bare = (t) => t.replaceAll(SUFFIX, '');
   assert.deepEqual(names.map(bare).sort(), [
@@ -62,8 +62,8 @@ test('with no scope every artifact name, the shard pattern and the cache key are
   ]);
   assert.deepEqual(patterns.map(bare), ['mutation-shard-+([0-9])?(-retry)']);
   assert.deepEqual(keys.map(bare), [
-    'stryker-incremental-${{ github.sha }}-full-${{ github.run_id }}-${{ github.run_attempt }}',
-    'stryker-incremental-${{ github.sha }}-full-${{ github.run_id }}-${{ github.run_attempt }}',
+    'stryker-incremental-${{ steps.selection.outputs.hash }}-${{ github.sha }}-full-${{ github.run_id }}-${{ github.run_attempt }}',
+    'stryker-incremental-${{ steps.selection.outputs.hash }}-${{ github.sha }}-full-${{ github.run_id }}-${{ github.run_attempt }}',
   ]);
 });
 
