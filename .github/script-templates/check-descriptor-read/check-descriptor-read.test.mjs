@@ -140,6 +140,24 @@ describe('an own-field test of the field on the variable, in the same function',
     assert.deepEqual(found(body, before), ["2 'value'"])
   })
 
+  /** `hasOwn` ignores its receiver, so binding it to any receiver is still an own-field test; only a bound `hasOwnProperty` asks about the receiver. */
+  it('clears the read through a hasOwn bound to any receiver', () => {
+    const body =
+      "const d = Object.getOwnPropertyDescriptor(o, k)\nreturn own(d, 'value') ? d?.value : 0"
+    for (const capture of [
+      'const own = Object.hasOwn.bind(Object)',
+      'const own = Object.hasOwn.bind(null)',
+      'const own = hasOwn.bind(undefined)'
+    ])
+      assert.deepEqual(found(body, capture), [], capture)
+    for (const capture of [
+      'const own = Object.prototype.hasOwnProperty.bind(o)',
+      'const own = hasOwnProperty.bind(o)',
+      'const own = ({}).hasOwnProperty.bind(o)'
+    ])
+      assert.deepEqual(found(body, capture), ["2 'value'"], capture)
+  })
+
   /** A test of `value` says nothing of `get`, and a test of one descriptor says nothing of another. */
   it('clears only the field it names, and only on that variable', () => {
     const head =

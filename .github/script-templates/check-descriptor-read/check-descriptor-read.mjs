@@ -123,6 +123,13 @@ function aliasesOf(sf, name) {
   return found
 }
 
+/** Whether `node` names `hasOwnProperty`, which reads its receiver, unlike `hasOwn`, which ignores it. */
+function isOwnPropertyMethod(node) {
+  const target = unwrap(node)
+  if (ts.isIdentifier(target)) return target.text === 'hasOwnProperty'
+  return ts.isPropertyAccessExpression(target) && target.name.text === 'hasOwnProperty'
+}
+
 /** The names of `const` declarations whose initializer mentions `hasOwn` or `hasOwnProperty`. */
 function ownTestNames(sf) {
   const found = new Set()
@@ -144,6 +151,7 @@ function ownTestNames(sf) {
         ts.isCallExpression(child) &&
         ts.isPropertyAccessExpression(child.expression) &&
         child.expression.name.text === 'bind' &&
+        isOwnPropertyMethod(child.expression.expression) &&
         child.arguments.length > 0 &&
         !mentions(child.arguments[0])
       )
