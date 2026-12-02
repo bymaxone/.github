@@ -47,6 +47,16 @@ on:
         description: Extended-regex of source paths whose change triggers mutation.
         type: string
         default: '^(crates/|src/|bindings/)'
+      mutation-shards:
+        description: >-
+          How many parallel shards the mutation run is split into, an integer from 1 to 8. `1` runs the
+          command once, as before. Above 1 every shard runs `mutation-command` with `MUTATION_SHARD` (its
+          0-based index) and `MUTATION_SHARDS` (this number) in the environment, and the command must
+          use them, for example `cargo mutants --shard "$MUTATION_SHARD/$MUTATION_SHARDS"`; a command
+          with no `$MUTATION_SHARD` in its text is refused, since every shard would run every mutant. That
+          is a check for the omission, not proof of use: a comment or a quoted string passes it.
+        type: number
+        default: 1
 
 concurrency:
   group: rust-ci-${{ github.workflow }}-${{ github.ref }}
@@ -317,17 +327,60 @@ jobs:
           MSRV_VERSION: ${{ inputs.msrv-version }}
         run: cargo "+$MSRV_VERSION" build --workspace --locked
 
-  mutation:
-    name: mutation (cargo-mutants)
+  # The shard count is checked before any runner is spent on it: a matrix built from an unchecked
+  # number would start jobs, or fail with an error that does not name the input.
+  mutation-plan:
+    name: mutation plan
+    # The same trigger as the run itself: a caller that does not run mutation is never asked about it.
+    if: >-
+      inputs.run-mutation &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+    steps:
+      - name: Plan the shards
+        id: plan
+        env:
+          SHARDS: ${{ inputs.mutation-shards }}
+          MUTATION_COMMAND: ${{ inputs.mutation-command }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$SHARDS" =~ ^[1-8]$ ]]; then
+            echo "::error title=rust-ci::mutation-shards must be an integer from 1 to 8."
+            exit 1
+          fi
+          # Above 1 the split is the caller's command: cargo-mutants shards only when told to. A command
+          # that ignores the index would run every mutant in every shard and report success, so it is refused.
+          # What is checked is the text: `$MUTATION_SHARD` as a variable, which the count `$MUTATION_SHARDS` and the
+          # bare word are not. Text cannot show the command uses it (a comment or a quoted string passes), so this
+          # catches the forgotten split and leaves a wrong one to the caller.
+          if [ "$SHARDS" -gt 1 ] && ! grep -qE -- '\$\{?MUTATION_SHARD([^A-Za-z0-9_]|$)' <<<"$MUTATION_COMMAND"; then
+            echo "::error title=rust-ci::mutation-shards is above 1 but mutation-command has no \$MUTATION_SHARD in it, so every shard would run every mutant. Pass --shard \"\$MUTATION_SHARD/\$MUTATION_SHARDS\"."
+            exit 1
+          fi
+          list=""
+          for ((i = 0; i < SHARDS; i++)); do list+="${i},"; done
+          echo "shards=[${list%,}]" >> "$GITHUB_OUTPUT"
+
+  mutation-shard:
+    name: mutation shard ${{ matrix.shard }}
     # The deepest gate. Never on PRs, never on a schedule — only on a push to the
     # default branch or a manual dispatch, and only when source changed.
-    needs: [test]
+    needs: [test, mutation-plan]
     if: >-
       inputs.run-mutation &&
       (github.event_name == 'workflow_dispatch' ||
        (github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)))
     runs-on: ubuntu-latest
     timeout-minutes: 240
+    # One failing shard must not hide the others: each reports its own mutants.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.mutation-plan.outputs.shards) }}
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
@@ -372,11 +425,49 @@ jobs:
           tool: cargo-mutants
       - name: Run mutation testing
         if: steps.changes.outputs.run == 'true'
+        env:
+          MUTATION_SHARD: ${{ matrix.shard }}
+          MUTATION_SHARDS: ${{ inputs.mutation-shards }}
         run: ${{ inputs.mutation-command }}
+      - name: Name the shard that failed
+        if: failure() && steps.changes.outputs.run == 'true'
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ inputs.mutation-shards }}
+        run: echo "::error title=rust-ci::mutation shard $SHARD of $SHARDS failed; its report is the artifact of that shard."
       - name: Upload the mutation report
         if: always() && steps.changes.outputs.run == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: mutants-report
+          # One shard keeps the name it always had; several need a name each, or the uploads collide.
+          name: ${{ inputs.mutation-shards == 1 && 'mutants-report' || format('mutants-report-{0}', matrix.shard) }}
           path: mutants.out/
           retention-days: 14
+
+  # The check this workflow has always reported as `mutation (cargo-mutants)`. A matrix names its jobs
+  # after the matrix, so the name a caller's ruleset requires is kept by a job that reads every shard.
+  mutation:
+    name: mutation (cargo-mutants)
+    needs: [mutation-plan, mutation-shard]
+    # `always()` so that a failed or cancelled shard reaches this job rather than skipping it, and a
+    # skipped check would pass a required-status rule.
+    if: >-
+      always() &&
+      inputs.run-mutation &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every shard must have passed
+        env:
+          PLAN: ${{ needs.mutation-plan.result }}
+          SHARDS: ${{ needs.mutation-shard.result }}
+        run: |
+          set -euo pipefail
+          # Both must be `success`: a plan that failed leaves every shard skipped, and skipped is not a pass.
+          if [ "$PLAN" != "success" ] || [ "$SHARDS" != "success" ]; then
+            echo "::error title=rust-ci::mutation plan '$PLAN', shards '$SHARDS', neither is 'success': a missed, timed-out or failed shard fails the run. The red 'mutation shard <k>' job names the shard."
+            exit 1
+          fi
+          echo "Every mutation shard passed."
