@@ -58,11 +58,12 @@ test('the file reads contents only, and every job has a timeout', () => {
   }
 });
 
-test('each job starts with harden-runner in audit mode and keeps no credential', () => {
+test('each job starts with harden-runner and keeps no credential; only hadolint blocks egress', () => {
   for (const name of Object.keys(jobs)) {
     const steps = stepsOf(name);
     assert.match(steps[0].uses, /^step-security\/harden-runner@[0-9a-f]{40}$/, name);
-    assert.equal(steps[0].with['egress-policy'], 'audit', name);
+    // `image` builds the caller's own Dockerfile, so the hosts it reaches are the caller's, not this workflow's.
+    assert.equal(steps[0].with['egress-policy'], name === 'hadolint' ? 'block' : 'audit', name);
     const checkout = steps.find((s) => String(s.uses).startsWith('actions/checkout@'));
     assert.equal(checkout.with['persist-credentials'], false, name);
   }
