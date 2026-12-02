@@ -241,6 +241,25 @@ describe('an own-field test of the field on the variable, in the same function',
       assert.deepEqual(found(body, capture), ["2 'value'"], capture)
   })
 
+  /** Only `Function.prototype.call` turns a receiver into an argument, so a `call` of another object, or a bare one, makes the bound function no own-field test. */
+  it('takes call.bind as turning the receiver into an argument only for Function.prototype.call', () => {
+    const body =
+      "const d = Object.getOwnPropertyDescriptor(o, k)\nreturn own(d, 'value') ? d?.value : 0"
+    const hop = 'Object.prototype.hasOwnProperty'
+    for (const capture of [
+      `const own = Function.prototype.call.bind(${hop})`,
+      `const own = (Function.prototype.call as Function).bind(${hop})`
+    ])
+      assert.deepEqual(found(body, capture), [], capture)
+    for (const capture of [
+      `const call = { call: () => false }\nconst own = call.call.bind(${hop})`,
+      `const own = x.call.bind(${hop})`,
+      `const own = call.bind(${hop})`,
+      `const own = Foo.prototype.call.bind(${hop})`
+    ])
+      assert.deepEqual(found(body, capture), ["2 'value'"], capture)
+  })
+
   /** `hasOwn` ignores its receiver, so binding it to any receiver is still an own-field test; only a bound `hasOwnProperty` asks about the receiver. */
   it('clears the read through a hasOwn bound to any receiver', () => {
     const body =

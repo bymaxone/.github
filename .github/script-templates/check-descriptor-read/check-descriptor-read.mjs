@@ -131,6 +131,19 @@ function referenceName(node) {
   return ts.isPropertyAccessExpression(target) ? target.name.text : undefined
 }
 
+/** Whether an expression is `Function.prototype.call`, the one `call` that runs its receiver on an object. */
+function isFunctionPrototypeCall(node) {
+  const target = unwrap(node)
+  if (!ts.isPropertyAccessExpression(target) || target.name.text !== 'call') return false
+  const prototype = unwrap(target.expression)
+  return (
+    ts.isPropertyAccessExpression(prototype) &&
+    prototype.name.text === 'prototype' &&
+    ts.isIdentifier(unwrap(prototype.expression)) &&
+    unwrap(prototype.expression).text === 'Function'
+  )
+}
+
 /**
  * How an expression, taken as an own-field test, is called: `function` when it takes the object as
  * its first argument (`hasOwn`, `hasOwnProperty` made a function by `.call.bind`, a wrapper, any
@@ -153,7 +166,7 @@ function kindOf(node, known = new Map()) {
     const bound = unwrap(callee.expression)
     if (kindOf(bound, known) === 'function') return 'function'
     // `call.bind(hasOwnProperty)` turns the receiver into the first argument.
-    return referenceName(bound) === 'call' && kindOf(value.arguments[0], known) === 'receiver'
+    return isFunctionPrototypeCall(bound) && kindOf(value.arguments[0], known) === 'receiver'
       ? 'function'
       : undefined
   }
