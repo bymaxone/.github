@@ -1,0 +1,724 @@
+# Reusable pull-request mutation gate: the sharded, incremental run, on a pull request.
+#
+# `mutation-full.yml` measures cold, on the default branch, and saves the baseline. This workflow is
+# its pull-request side: it reads that baseline and never writes one. A pull request that touches
+# nothing which can move the score runs nothing; one that does re-measures, in shards, from the
+# default branch's baseline, and is held to the break threshold on the merged score.
+#
+# Trigger: `pull_request` only. A `pull_request_target` or `push` call fails the `changes` job, so the
+# required check fails and nothing runs with the base repository's token on a head the author chose.
+#
+# The check to require is `mutation-pr-result`: one job that always runs and passes only when the
+# gate decided there was nothing to measure, or when every job it depends on succeeded. A skipped,
+# cancelled or failed shard therefore fails it; a path filter or a matrix cannot leave it unreported.
+# It is reported as `<caller job name: if set, else its id> / mutation-pr-result`, so the caller must
+# keep that name or id fixed (see the README).
+#
+# Every caller input reaches a shell through `env:`, never through an expression inside `run:`.
+name: mutation-pr
+
+on:
+  workflow_call:
+    inputs:
+      timeout-minutes:
+        description: >-
+          Wall-clock ceiling for one shard. A shard that hits it fails the gate, so set it to at least
+          1.5 times the slowest shard of a pull-request run.
+        type: number
+        default: 45
+      shards:
+        description: >-
+          How many shards the files are split into, by size. At least 1. The shards run in parallel
+          on separate runners, so more of them shortens the run and does not change its cost much.
+        type: number
+        default: 3
+      concurrency:
+        description: >-
+          Stryker workers per shard. `0` keeps the caller's configured value.
+        type: number
+        default: 0
+      stryker-config:
+        description: >-
+          The caller's Stryker configuration, read to find the files to mutate and written back,
+          with per-shard overrides, as each shard's own config.
+        type: string
+        default: stryker.config.json
+      break-threshold:
+        description: >-
+          Minimum merged mutation score. Empty takes `thresholds.break` from the Stryker configuration.
+        type: string
+        default: ''
+      runtime-errors:
+        description: >-
+          What to do with a mutant that ended in a RuntimeError: `warn` lists it, `enforce` fails on
+          one that `runtime-errors-exempt` does not name.
+        type: string
+        default: warn
+      runtime-errors-exempt:
+        description: >-
+          JSON file naming the RuntimeError mutants the run may leave. Absent at the default path
+          means none.
+        type: string
+        default: scripts/mutation-runtime-errors.exempt.json
+      inventory:
+        description: >-
+          What to do when the unit suite has a test the mutation run did not run: `warn`, `enforce`
+          or `off`. The same input as `mutation-full.yml`'s.
+        type: string
+        default: warn
+      inventory-exempt:
+        description: JSON file listing spec files the run may leave out, as `[{ "file", "reason" }]`.
+        type: string
+        default: scripts/mutation-inventory.exempt.json
+      inventory-jest-config:
+        description: The Jest configuration the inventory lists the unit suite with.
+        type: string
+        default: jest.config.ts
+      inventory-node-options:
+        description: Node options the inventory's Jest listing runs with.
+        type: string
+        default: ''
+      node-version:
+        description: Node.js version every job installs. Not used when `node-version-file` is set.
+        type: string
+        default: '24'
+      node-version-file:
+        description: >-
+          File, relative to the repository root, that names the Node.js version. When set it decides
+          the version. It must resolve inside the checkout, or the gate runs and the setup reports it.
+        type: string
+        default: ''
+      working-directory:
+        description: >-
+          Directory, inside the checkout, that holds the package to mutate; every path input except
+          `selection-files` is read from it. A relative path with no `..` and no pattern characters.
+          `.` is the repository root.
+        type: string
+        default: .
+      incremental-file:
+        description: >-
+          Where the baseline sits, relative to `working-directory`. It must be the file
+          `mutation-full.yml` saves, so the same value as that call's `incremental-file`.
+        type: string
+        default: reports/stryker-incremental.json
+      selection-files:
+        description: >-
+          The files that decide which verdicts the baseline may supply, one pattern per line,
+          relative to the repository root. It must be the same list `mutation-full.yml` hashes into
+          the key it saves under: the baseline is the newest one under that hash. A pull request with
+          no such baseline measures cold, and says so.
+        type: string
+        default: |-
+          stryker.config.json
+          jest.stryker.config.ts
+          jest.config.ts
+      gate-paths:
+        description: >-
+          Space-separated pathspecs that can move the score, relative to `working-directory`; `:/`
+          names a path from the repository root. A pull request whose merge commit changes none of
+          them, against its base, measures nothing and passes. The default is `mutation-full.yml`'s
+          `score-paths`. Any doubt (an unreadable diff, a missing parent) measures.
+        type: string
+        default: >-
+          src/ test/ package.json pnpm-lock.yaml :/pnpm-lock.yaml stryker.config.json jest.config.ts
+          jest.stryker.config.ts jest.coverage.config.ts tsconfig.json tsconfig.jest.json
+      scope:
+        description: >-
+          Names this call among several in one workflow run, as a suffix on the artifacts it uploads.
+          Lowercase letters, digits and `-`, at most 40 characters. Empty keeps the names.
+        type: string
+        default: ''
+    outputs:
+      run:
+        description: '`true` when the pull request changed something that can move the score, so the shards ran.'
+        value: ${{ jobs.changes.outputs.run }}
+      baseline:
+        description: >-
+          The key of the default branch's baseline the shards started from, or empty when they
+          measured cold. Empty too when nothing ran.
+        value: ${{ jobs.plan.outputs.baseline }}
+
+permissions:
+  contents: read
+
+# gh 2.91.0 and later sends sampled telemetry to cafe.github.com; this is its documented opt-out.
+env:
+  GH_TELEMETRY: 'false'
+
+jobs:
+  changes:
+    name: Decide whether the score can have moved
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      run: ${{ steps.changed.outputs.run }}
+      prefix: ${{ steps.paths.outputs.prefix }}
+      incremental: ${{ steps.paths.outputs.incremental }}
+      suffix: ${{ steps.paths.outputs.suffix }}
+    steps:
+      - name: Refuse any event but a pull request
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != pull_request ]; then
+            echo "::error title=mutation-pr::mutation-pr runs on the pull_request event only; this is '$(printf '%s' "$EVENT" | tr -d '\000-\037\177' | cut -c1-60)'. pull_request_target would run the head's code with the base repository's token."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The merge commit and its two parents: the first is the base the pull request lands on.
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Check the working directory and the incremental file
+        id: paths
+        env:
+          WORKING_DIRECTORY: ${{ inputs.working-directory }}
+          INCREMENTAL_FILE: ${{ inputs.incremental-file }}
+          SCOPE: ${{ inputs.scope }}
+        # Both are caller input and both end up in a cache path, an artifact path and a command's
+        # working directory, so neither may reach outside the checkout or be read as a pattern.
+        run: |
+          set -euo pipefail
+          clean() { printf '%s' "$1" | tr -d '\000-\037\177' | cut -c1-200; }
+          fail() { echo "::error title=mutation-pr::$1"; exit 1; }
+          case "$WORKING_DIRECTORY$INCREMENTAL_FILE" in
+            *[[:cntrl:]]*) fail "working-directory or incremental-file holds a control character." ;;
+          esac
+          case "$WORKING_DIRECTORY" in
+            '') fail "working-directory is empty; use . for the repository root." ;;
+            /*) fail "working-directory '$(clean "$WORKING_DIRECTORY")' is absolute; it is a path inside the checkout." ;;
+            *[]*?[{}!]*|*@\(*|*+\(*) fail "working-directory '$(clean "$WORKING_DIRECTORY")' holds a character that is a pattern in a cache or artifact path." ;;
+          esac
+          case "/$WORKING_DIRECTORY/" in
+            */../*) fail "working-directory '$(clean "$WORKING_DIRECTORY")' has a '..' component." ;;
+          esac
+          workspace=$(realpath -e -- "$GITHUB_WORKSPACE")
+          resolved=$(realpath -e -- "$GITHUB_WORKSPACE/$WORKING_DIRECTORY" 2>/dev/null) ||
+            fail "working-directory '$(clean "$WORKING_DIRECTORY")' does not exist in the checkout."
+          [ -d "$resolved" ] || fail "working-directory '$(clean "$WORKING_DIRECTORY")' is not a directory."
+          case "$resolved/" in
+            "$workspace"/*) ;;
+            *) fail "working-directory '$(clean "$WORKING_DIRECTORY")' resolves outside the checkout." ;;
+          esac
+          prefix=
+          [ "$resolved" = "$workspace" ] || prefix="${resolved#"$workspace"/}/"
+
+          file="$INCREMENTAL_FILE"
+          while [ "${file#./}" != "$file" ]; do file="${file#./}"; done
+          case "$file" in
+            '' | */) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' does not name a file." ;;
+            /*) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' is absolute; it is a path inside the working directory." ;;
+            *[]*?[{}!]*|*@\(*|*+\(*) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' holds a character that is a pattern in a cache or artifact path." ;;
+          esac
+          case "/$file/" in
+            */../* | *//* | */./*) fail "incremental-file '$(clean "$INCREMENTAL_FILE")' has an empty, '.' or '..' component." ;;
+          esac
+          suffix=
+          if [ -n "$SCOPE" ]; then
+            case "$SCOPE" in
+              *[!a-z0-9-]*) fail "scope '$(clean "$SCOPE")' holds a character other than a lowercase letter, a digit or '-'." ;;
+            esac
+            [ "${#SCOPE}" -le 40 ] || fail "scope '$(clean "$SCOPE")' is longer than 40 characters."
+            suffix="-$SCOPE"
+          fi
+          {
+            echo "prefix=$prefix"
+            echo "incremental=$prefix$file"
+            echo "suffix=$suffix"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Check the selection files
+        # Before the hash: a first line `--...` makes `hashFiles` throw an option error, and a pattern
+        # outside the checkout is ignored by it, so neither would say what is wrong with the input.
+        env:
+          SELECTION_FILES: ${{ inputs.selection-files }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error title=mutation-pr::$1"; exit 1; }
+          first=${SELECTION_FILES%%$'\n'*}
+          case "$first" in
+            --* | '#'*) fail "selection-files starts with '--' or '#': the first line would be read as an option or a comment." ;;
+          esac
+          count=0
+          while IFS= read -r line || [ -n "$line" ]; do
+            case "$line" in
+              *[[:cntrl:]]*) fail "selection-files holds a control character." ;;
+            esac
+            line=${line#"${line%%[![:space:]]*}"}
+            [ -n "$line" ] || continue
+            count=$((count + 1))
+            case "$line" in
+              /*) fail "selection-files holds an absolute pattern; patterns are relative to the repository root." ;;
+            esac
+            case "/$line/" in
+              */../*) fail "selection-files holds a pattern with a '..' component; it must stay inside the checkout." ;;
+            esac
+          done <<<"$SELECTION_FILES"
+          [ "$count" -gt 0 ] || fail "selection-files names no file."
+
+      - name: Decide whether anything can have moved the score
+        id: changed
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          GATE_PATHS: ${{ inputs.gate-paths }}
+          NODE_VERSION_FILE: ${{ inputs.node-version-file }}
+        # Fail-closed: every path out of this step that is not "the diff is empty" says `run=true`.
+        # The diff is the pull request's merge commit against its first parent, which is the base the
+        # change lands on, so a base that moved after the branch was cut is not read as a change.
+        run: |
+          set -u
+          say() { echo "run=$1" >> "$GITHUB_OUTPUT"; echo "$2"; }
+          if ! git rev-parse --verify --quiet 'HEAD^1^{commit}' >/dev/null; then
+            say true "HEAD has no first parent to diff against; measuring."; exit 0
+          fi
+          if [ -z "${GATE_PATHS//[[:space:]]/}" ]; then
+            say true "gate-paths is empty; measuring."; exit 0
+          fi
+          read -r -a gate_paths <<< "${GATE_PATHS//$'\n'/ }"
+          # A wildcard pathspec has to match a whole file path, so a glob that names a directory also
+          # needs everything under it; `:` entries stay as written.
+          for path in "${gate_paths[@]}"; do
+            case "$path" in
+              :*) ;;
+              *[*?[]*) gate_paths+=("${path%/}/*") ;;
+            esac
+          done
+          if [ -n "$NODE_VERSION_FILE" ]; then
+            resolved=$(realpath -e -- "$GITHUB_WORKSPACE/$NODE_VERSION_FILE" 2>/dev/null || true)
+            case "/$NODE_VERSION_FILE/" in
+              //* | */../*) resolved= ;;
+            esac
+            workspace=$(realpath -e -- "$GITHUB_WORKSPACE" 2>/dev/null || true)
+            case "$resolved" in
+              "$workspace"/*) [ -f "$resolved" ] || resolved= ;;
+              *) resolved= ;;
+            esac
+            if [ -z "$resolved" ]; then
+              say true "node-version-file '$NODE_VERSION_FILE' is not a regular file inside the workspace; measuring, so the setup reports it."; exit 0
+            fi
+            # The version can move the score, so the file that names it counts, and the target of a symlink.
+            gate_paths+=(":(top,literal)${NODE_VERSION_FILE}")
+            target=${resolved#"$workspace"/}
+            [ "$target" = "$NODE_VERSION_FILE" ] || gate_paths+=(":(top,literal)${target}")
+          fi
+          rc=0
+          git diff --quiet 'HEAD^1' HEAD -- "${gate_paths[@]}" || rc=$?
+          case "$rc" in
+            0) say false "Nothing that can move the score changed against the base; nothing to measure." ;;
+            1) say true "Changed against the base:"; git diff --name-only 'HEAD^1' HEAD -- "${gate_paths[@]}" || true ;;
+            *) say true "The diff failed (exit $rc); measuring." ;;
+          esac
+
+  plan:
+    name: Plan mutation shards
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      baseline: ${{ steps.verdicts.outputs.baseline }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Hash the selection files
+        id: selection
+        working-directory: ${{ github.workspace }}
+        env:
+          SELECTION_HASH: ${{ hashFiles(inputs.selection-files) }}
+        # `hashFiles` is empty when no pattern matches, and an empty hash would make a key no baseline
+        # is saved under, so the gate would measure cold on every pull request and say nothing.
+        run: |
+          set -euo pipefail
+          if [ -z "$SELECTION_HASH" ]; then
+            echo "::error title=mutation-pr::none of the selection-files matches a file in the checkout; pass the files the mutation-full call hashes."
+            exit 1
+          fi
+          echo "hash=$SELECTION_HASH" >> "$GITHUB_OUTPUT"
+
+      - name: Require this workflow's own commit
+        # `job.workflow_*` names the reusable workflow's repository and commit. If it were ever
+        # empty, the tooling fetch below would read a branch's tarball instead of this commit's.
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          set -euo pipefail
+          if [ -z "$WORKFLOW_REPOSITORY" ] || ! printf '%s' "$WORKFLOW_SHA" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error title=mutation-pr::job.workflow_repository='$WORKFLOW_REPOSITORY' job.workflow_sha='$WORKFLOW_SHA' is not a repository and a commit."
+            exit 1
+          fi
+
+      - name: Fetch the shard tooling from this workflow's own commit
+        # Outside the workspace: the caller's own suite runs there, and a file of ours in the tree is
+        # a file its tests can count. The scripts are copied to a directory with no hidden component,
+        # because `upload-artifact` leaves hidden files out, and travel to the other jobs as an artifact.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error title=mutation-pr::$1"; exit 1; }
+          [ -n "$GH_TOKEN" ] || fail "There is no token to read the tooling with."
+          scratch="$RUNNER_TEMP/mutation-tooling-src"
+          archive="$RUNNER_TEMP/mutation-tooling.tar.gz"
+          tools="$RUNNER_TEMP/mutation-pr-tools"
+          rm -rf "$scratch" "$archive" "$tools"
+          mkdir -p "$scratch" "$tools"
+          status=$(curl --silent --show-error --location --output "$archive" --write-out '%{http_code}' \
+            --header "Authorization: Bearer $GH_TOKEN" --header 'Accept: application/vnd.github+json' \
+            --header 'X-GitHub-Api-Version: 2022-11-28' \
+            "https://api.github.com/repos/$WORKFLOW_REPOSITORY/tarball/$WORKFLOW_SHA")
+          [ "$status" = 200 ] || fail "Reading $WORKFLOW_REPOSITORY at $WORKFLOW_SHA answered HTTP $status."
+          top=$(tar -tzf "$archive" | sed -n 1p)
+          [[ "$top" =~ ^[^/]+-${WORKFLOW_SHA:0:7}/$ ]] || fail "The archive's top directory '$top' does not name commit ${WORKFLOW_SHA:0:7}."
+          tar -xzf "$archive" -C "$scratch" --strip-components=1 "${top}.github/scripts/mutation-shards"
+          for script in lib plan shard-config slice-report collect merge score; do
+            [ -f "$scratch/.github/scripts/mutation-shards/$script.mjs" ] || fail "$script.mjs is not in the tooling at $WORKFLOW_SHA."
+          done
+          cp "$scratch"/.github/scripts/mutation-shards/*.mjs "$tools"/
+          echo "MUTATION_TOOLS=$tools" >> "$GITHUB_ENV"
+
+      - uses: bymaxone/.github/.github/actions/setup-node-pnpm@v1
+        with:
+          node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
+
+      - name: Split the files into shards
+        id: plan
+        env:
+          SHARDS: ${{ inputs.shards }}
+          STRYKER_CONFIG: ${{ inputs.stryker-config }}
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          set -euo pipefail
+          node "$MUTATION_TOOLS/plan.mjs" \
+            --config "$STRYKER_CONFIG" --shards "$SHARDS" --out "$RUNNER_TEMP/mutation-plan" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Tooling commit: $WORKFLOW_SHA from $WORKFLOW_REPOSITORY" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Look for the default branch's baseline
+        id: baseline
+        # Read-only by construction: `actions/cache/restore` has no save, and nothing in this workflow
+        # saves. A pull request's ref can read the default branch's caches, not the reverse, so a
+        # baseline saved here would never reach the default branch's pushes either. `lookup-only`
+        # names the entry once, and the shards restore exactly that one, so they all start from the
+        # same baseline or all from none.
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ needs.changes.outputs.incremental }}
+          key: stryker-incremental-${{ steps.selection.outputs.hash }}-no-exact-key
+          restore-keys: stryker-incremental-${{ steps.selection.outputs.hash }}-
+          lookup-only: true
+
+      # Stryker's incremental mode does not see a change of a test helper, the TypeScript configuration
+      # or the dependencies, so verdicts reused across one are unsound. The comparison is with the commit
+      # the baseline was made from, read off its key, and the predicate is node-lib-ci's plus one line that
+      # names the lockfile, which a resolved-dependency change moves without touching package.json (a
+      # test holds the two lists to exactly that difference). Anything that cannot be told, a key with no commit, a
+      # commit that cannot be fetched, a working directory that is not the root, is a cold run.
+      - name: Keep the baseline only if no verdict file changed since its commit
+        id: verdicts
+        working-directory: ${{ github.workspace }}
+        env:
+          MATCHED: ${{ steps.baseline.outputs.cache-matched-key }}
+          PREFIX: ${{ needs.changes.outputs.prefix }}
+          INVENTORY_EXEMPT: ${{ inputs.inventory-exempt }}
+          INVENTORY_JEST_CONFIG: ${{ inputs.inventory-jest-config }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/verdict-files.sh" <<'EOF'
+          manifest_part() {
+            local text='{}'
+            if git cat-file -e "$1:package.json" 2>/dev/null; then text=$(git show "$1:package.json") || return 2; fi
+            jq -S -c '{jest, pnpm, overrides, resolutions, dependencies, devDependencies, peerDependencies,
+              optionalDependencies, scripts: ((.scripts // {}) | with_entries(select(.key | startswith("mutation"))))}' <<<"$text" || return 2
+          }
+          verdict_files_changed() {
+            local names old new path
+            # --no-renames: a spec moved out of a measured directory must list where it was.
+            names=$(git diff --no-renames --name-only "$1" "$2") || return 2
+            if grep -qE '^(stryker\.config\.[a-z]+|jest[^/]*\.config\.[cm]?[jt]s|tsconfig[^/]*\.json|pnpm-workspace\.yaml|scripts/mutation-inventory[^/]*\.json|scripts/jest-[^/]*|\.github/workflows/(ci|mutation-full)\.yml)$' <<<"$names"; then return 0; fi
+            if grep -qxF 'pnpm-lock.yaml' <<<"$names"; then return 0; fi
+            for path in "${INVENTORY_EXEMPT:-}" "${INVENTORY_JEST_CONFIG:-}"; do
+              path="${path#./}"
+              if [ -n "$path" ] && grep -qxF -- "$path" <<<"$names"; then return 0; fi
+            done
+            # Setup files, helpers and fixtures of the tests: everything under test/ but specs and documents.
+            local support
+            support=$(grep -E '^test/' <<<"$names" | grep -vE '(\.(spec|e2e-spec|test)\.[cm]?[jt]sx?|\.md)$' || true)
+            if [ -n "$support" ]; then return 0; fi
+            if ! grep -qx 'package\.json' <<<"$names"; then return 1; fi
+            old=$(manifest_part "$1") || return 2
+            new=$(manifest_part "$2") || return 2
+            [ "$old" != "$new" ]
+          }
+          EOF
+          . "$RUNNER_TEMP/verdict-files.sh"
+          keep=false
+          reason="no baseline"
+          if [ -n "$MATCHED" ]; then
+            from="${MATCHED#stryker-incremental-}"
+            if [[ "$from" =~ ^[0-9a-f]{64}-(.*)$ ]]; then from="${BASH_REMATCH[1]}"; fi
+            from="${from%%-*}"
+            reason="the baseline's key names no commit"
+            if [[ "$from" =~ ^[0-9a-f]{40}$ ]]; then
+              reason="the baseline's commit ${from:0:7} is not available here"
+              if ! git cat-file -e "${from}^{commit}" 2>/dev/null; then
+                auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
+                git -c "http.extraheader=AUTHORIZATION: basic $auth" fetch --quiet --no-tags --depth=1 origin "$from" 2>/dev/null || true
+              fi
+              if git cat-file -e "${from}^{commit}" 2>/dev/null; then
+                if [ -n "$PREFIX" ]; then
+                  reason="the working directory is not the repository root, where the verdict files are looked for"
+                else
+                  verdict=0
+                  verdict_files_changed "$from" HEAD || verdict=$?
+                  if [ "$verdict" -eq 1 ]; then keep=true
+                  elif [ "$verdict" -eq 0 ]; then reason="a verdict file changed since ${from:0:7}"
+                  else reason="it could not be told whether a verdict file changed since ${from:0:7}"; fi
+                fi
+              fi
+            fi
+          fi
+          if [ "$keep" = true ]; then
+            echo "baseline=$MATCHED" >> "$GITHUB_OUTPUT"
+          else
+            echo "baseline=" >> "$GITHUB_OUTPUT"
+            if [ -n "$MATCHED" ]; then
+              echo "::warning title=mutation-pr::Not using the baseline: $reason. The shards measure cold." | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+
+      - name: Say which baseline the shards start from
+        env:
+          MATCHED: ${{ steps.verdicts.outputs.baseline }}
+          FOUND: ${{ steps.baseline.outputs.cache-matched-key }}
+        run: |
+          set -euo pipefail
+          if [ -n "$MATCHED" ]; then
+            echo "Baseline: restoring the default branch's '$(printf '%s' "$MATCHED" | tr -d '\000-\037\177' | cut -c1-200)'; the shards re-run only what changed." | tee -a "$GITHUB_STEP_SUMMARY"
+          elif [ -z "$FOUND" ]; then
+            echo "::warning title=mutation-pr::No baseline under this selection hash: the shards measure cold. Run mutation-full on the default branch, with the same selection-files, to save one." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: mutation-pr-plan${{ needs.changes.outputs.suffix }}
+          path: ${{ runner.temp }}/mutation-plan/plan.json
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: mutation-pr-tools${{ needs.changes.outputs.suffix }}
+          path: ${{ runner.temp }}/mutation-pr-tools
+          if-no-files-found: error
+
+  shard:
+    name: Mutation shard
+    needs: [changes, plan]
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    strategy:
+      # One lost shard must not cancel the others, and the result job fails on it either way.
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: bymaxone/.github/.github/actions/setup-node-pnpm@v1
+        with:
+          node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mutation-pr-plan${{ needs.changes.outputs.suffix }}
+          path: ${{ runner.temp }}/mutation-plan
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mutation-pr-tools${{ needs.changes.outputs.suffix }}
+          path: ${{ runner.temp }}/mutation-pr-tools
+
+      - name: Restore the baseline the plan found
+        id: baseline
+        if: needs.plan.outputs.baseline != ''
+        # Restore only: this job has no step that saves a cache.
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ needs.changes.outputs.incremental }}
+          key: ${{ needs.plan.outputs.baseline }}
+          fail-on-cache-miss: false
+
+      - name: Run this shard
+        env:
+          SHARD: ${{ matrix.shard }}
+          CONCURRENCY: ${{ inputs.concurrency }}
+          STRYKER_CONFIG: ${{ inputs.stryker-config }}
+          INCREMENTAL_FILE: ${{ inputs.incremental-file }}
+          RESTORED: ${{ steps.baseline.outputs.cache-matched-key }}
+        # The shard config carries its slice, its own incremental and report files, and no break
+        # threshold: the caller's break is enforced once, on the merged score. With a baseline the
+        # shard's incremental file starts as a copy of it and the run is not forced, so Stryker
+        # re-runs only the mutants whose code or tests changed; without one it is a cold run.
+        run: |
+          set -euo pipefail
+          tools="$RUNNER_TEMP/mutation-pr-tools"
+          plan="$RUNNER_TEMP/mutation-plan/plan.json"
+          mkdir -p reports/mutation
+          warm=()
+          if [ -n "$RESTORED" ] && [ -f "$INCREMENTAL_FILE" ]; then
+            cp -- "$INCREMENTAL_FILE" "reports/stryker-shard-$SHARD.json"
+            warm=(--warm yes)
+            echo "- shard $SHARD: started from the baseline" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "- shard $SHARD: no baseline, cold run" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          node "$tools/shard-config.mjs" --config "$STRYKER_CONFIG" --plan "$plan" \
+            --index "$SHARD" --concurrency "$CONCURRENCY" ${warm[@]+"${warm[@]}"} --out ".stryker-shard-$SHARD.json"
+          pnpm exec stryker run ".stryker-shard-$SHARD.json"
+          # Stryker writes back every file the baseline held, not only the slice; the merge accepts
+          # only a shard's own files.
+          node "$tools/slice-report.mjs" --report "reports/stryker-shard-$SHARD.json" --plan "$plan" --index "$SHARD"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: mutation-shard-${{ matrix.shard }}${{ needs.changes.outputs.suffix }}
+          path: ${{ needs.changes.outputs.prefix }}reports/stryker-shard-${{ matrix.shard }}.json
+          if-no-files-found: error
+
+  aggregate:
+    name: Aggregate mutation shards
+    needs: [changes, plan, shard]
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: bymaxone/.github/.github/actions/setup-node-pnpm@v1
+        with:
+          node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mutation-pr-plan${{ needs.changes.outputs.suffix }}
+          path: ${{ runner.temp }}/mutation-plan
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mutation-pr-tools${{ needs.changes.outputs.suffix }}
+          path: ${{ runner.temp }}/mutation-pr-tools
+
+      # Exactly the name a shard uploads under, so another scope's shards are not downloaded here.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mutation-shard-+([0-9])${{ needs.changes.outputs.suffix }}
+          path: ${{ runner.temp }}/mutation-shards
+
+      - name: Merge the shard reports
+        env:
+          STRYKER_CONFIG: ${{ inputs.stryker-config }}
+          INCREMENTAL_FILE: ${{ inputs.incremental-file }}
+          SCOPE_SUFFIX: ${{ needs.changes.outputs.suffix }}
+        run: |
+          set -euo pipefail
+          tools="$RUNNER_TEMP/mutation-pr-tools"
+          listed=$(node "$tools/collect.mjs" --plan "$RUNNER_TEMP/mutation-plan/plan.json" --dir "$RUNNER_TEMP/mutation-shards" --suffix "$SCOPE_SUFFIX")
+          mapfile -t files <<< "$listed"
+          mkdir -p reports/mutation
+          mkdir -p -- "$(dirname -- "$INCREMENTAL_FILE")"
+          node "$tools/merge.mjs" --plan "$RUNNER_TEMP/mutation-plan/plan.json" --config "$STRYKER_CONFIG" \
+            --out "$INCREMENTAL_FILE" --shards "${files[@]}"
+
+      - name: Score the merged report and enforce the break threshold
+        env:
+          STRYKER_CONFIG: ${{ inputs.stryker-config }}
+          BREAK_THRESHOLD: ${{ inputs.break-threshold }}
+          INCREMENTAL_FILE: ${{ inputs.incremental-file }}
+          RUNTIME_ERRORS: ${{ inputs.runtime-errors }}
+          RUNTIME_ERRORS_EXEMPT: ${{ inputs.runtime-errors-exempt }}
+        run: |
+          set -euo pipefail
+          echo "### Mutation score" >> "$GITHUB_STEP_SUMMARY"
+          optional=()
+          [ "$RUNTIME_ERRORS_EXEMPT" = scripts/mutation-runtime-errors.exempt.json ] && optional=(--exempt-optional yes)
+          node "$RUNNER_TEMP/mutation-pr-tools/score.mjs" \
+            --report "$INCREMENTAL_FILE" --config "$STRYKER_CONFIG" --break "$BREAK_THRESHOLD" \
+            --runtime-errors "$RUNTIME_ERRORS" --exempt "$RUNTIME_ERRORS_EXEMPT" ${optional[@]+"${optional[@]}"}
+
+      - name: Check the mutation run ran every unit test
+        # On the MERGED report: a spec that ran in any shard counts as run.
+        if: inputs.inventory != 'off'
+        uses: bymaxone/.github/.github/actions/mutation-inventory@v1
+        with:
+          mode: ${{ inputs.inventory }}
+          exempt: ${{ inputs.inventory-exempt }}
+          jest-config: ${{ inputs.inventory-jest-config }}
+          node-options: ${{ inputs.inventory-node-options }}
+          report: ${{ inputs.incremental-file }}
+          working-directory: ${{ inputs.working-directory }}
+
+  # The one check to require. It always runs, and it passes only on a fact it can name: the gate
+  # decided nothing needed measuring, or every job that measures succeeded. Anything else (a failed,
+  # cancelled or skipped job, an event the gate refused) fails it, so a gap cannot read as a pass.
+  mutation-pr-result:
+    name: mutation-pr-result
+    needs: [changes, plan, shard, aggregate]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Pass only when the gate measured, or decided there was nothing to measure
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          RUN: ${{ needs.changes.outputs.run }}
+          PLAN: ${{ needs.plan.result }}
+          SHARD: ${{ needs.shard.result }}
+          AGGREGATE: ${{ needs.aggregate.result }}
+        run: |
+          set -u
+          fail() { echo "::error title=mutation-pr::$1"; exit 1; }
+          [ "$CHANGES" = success ] || fail "the change gate ended '$CHANGES', not 'success'."
+          case "$RUN" in
+            false) echo "Nothing that can move the score changed; nothing was measured."; exit 0 ;;
+            true) ;;
+            *) fail "the change gate answered '$RUN', not true or false." ;;
+          esac
+          [ "$PLAN" = success ] || fail "plan ended '$PLAN', not 'success'."
+          [ "$SHARD" = success ] || fail "the shards ended '$SHARD', not 'success'."
+          [ "$AGGREGATE" = success ] || fail "aggregate ended '$AGGREGATE', not 'success'."
+          echo "Every shard ran and the merged score passed."

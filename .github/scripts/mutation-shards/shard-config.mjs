@@ -1,13 +1,14 @@
 // Writes the Stryker config one shard runs with. Layer: CI tooling for mutation-full.yml.
 //
 //   node shard-config.mjs --config <caller config> --plan plan.json --index N --out <file>
-//                         [--concurrency C]
+//                         [--concurrency C] [--warm yes]
 //
 // Stryker's CLI takes no nested option (`--thresholds.break` is rejected), so every per-shard
 // override goes through a generated config instead. What a shard changes, and why:
 //   mutate          its own slice, a `[` written as `[[]` so Stryker matches it literally
-//   incremental +   a cold run that still writes its incremental file, which is what gets merged
-//   force
+//   incremental +   a cold run that still writes its incremental file, which is what gets merged;
+//   force           with `--warm yes` there is no `force`, so Stryker reuses the verdicts the file
+//                   already holds (the per-pull-request job restores a baseline into it)
 //   incrementalFile one file per shard, so shards never share state
 //   jsonReporter    one report per shard
 //   reporters       json plus clear-text: no html, which nothing downstream reads
@@ -17,11 +18,12 @@ import { writeFileSync, existsSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { encodeMutateEntry, loadStrykerConfig, parseArgs, readJson } from './lib.mjs';
 
-export function buildShardConfig(base, slice, index, concurrency) {
+export function buildShardConfig(base, slice, index, concurrency, warm = false) {
   const config = { ...base };
   config.mutate = slice.files.map(encodeMutateEntry);
   config.incremental = true;
-  config.force = true;
+  if (warm) delete config.force;
+  else config.force = true;
   config.incrementalFile = `reports/stryker-shard-${index}.json`;
   config.jsonReporter = { ...(base.jsonReporter ?? {}), fileName: `reports/mutation/shard-${index}.json` };
   config.reporters = ['json', 'clear-text'];
@@ -43,7 +45,8 @@ async function main() {
   if (!Number.isInteger(concurrency) || concurrency < 0) {
     throw new Error(`concurrency must be a non-negative integer, got '${args.concurrency}'.`);
   }
-  const config = buildShardConfig(await loadStrykerConfig(args.config), slice, index, concurrency);
+  if (args.warm !== undefined && args.warm !== 'yes') throw new Error(`warm must be yes when given, got '${args.warm}'.`);
+  const config = buildShardConfig(await loadStrykerConfig(args.config), slice, index, concurrency, args.warm === 'yes');
   writeFileSync(args.out, `${JSON.stringify(config, null, 2)}\n`);
   console.log(`Wrote ${args.out}: shard ${index}, ${slice.files.length} files.`);
 }

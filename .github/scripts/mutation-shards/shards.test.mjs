@@ -262,6 +262,17 @@ test('buildShardConfig removes only the break threshold and keeps the rest of th
   assert.equal(buildShardConfig(base, { files: [] }, 1, 0).concurrency, 4, '0 keeps the caller value');
 });
 
+test('a warm shard config drops `force` and keeps everything else a cold one sets', () => {
+  const base = { testRunner: 'jest', force: true, thresholds: { break: 100 } };
+  const cold = buildShardConfig(base, { files: ['src/a.ts'] }, 1, 0);
+  const warm = buildShardConfig(base, { files: ['src/a.ts'] }, 1, 0, true);
+  assert.equal(cold.force, true);
+  assert.equal('force' in warm, false, 'a caller `force` must not survive: it would make the run cold');
+  assert.equal(warm.incremental, true);
+  assert.equal(warm.incrementalFile, cold.incrementalFile);
+  assert.deepEqual({ ...warm, force: undefined }, { ...cold, force: undefined });
+});
+
 // Two shards that number their tests and mutants from 0, run the same spec, and cover it
 // differently: the ids collide, and only the names tell the tests apart.
 function shardReports() {
