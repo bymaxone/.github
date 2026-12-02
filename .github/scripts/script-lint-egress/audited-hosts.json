@@ -1,0 +1,26 @@
+{
+  "description": "Hosts the harden-runner agent logged in audit mode for real runs of script-template-lint.yml in this public repository, read from each job log's endpoint and DNS lines (collected on 2026-12-02). The runs are the sample, four pull-request runs that still hold the agent's report; a host's count is how many of the jobs with a report saw it. `plan` is the Plan job, `lint` the matrix job that checks out and installs one library. prod.app-api.stepsecurity.io is the agent's own endpoint: these reports do not log it, the same agent version's reports of link-gate-family.yml do (4 of 4), so both lists carry it. The two Azure blob hosts the lint job reached once each are left out on purpose: each was seen in 1 of 15 jobs, they are not the results host the agent allows on its own, and a wildcard over Azure storage would open every account; a library whose install needs one fails visibly and the measured host is raised then.",
+  "runs": [
+    { "repo": ".github", "run": 46854861990 },
+    { "repo": ".github", "run": 46851842628 },
+    { "repo": ".github", "run": 46830322633 },
+    { "repo": ".github", "run": 46797939210 }
+  ],
+  "jobs": {
+    "plan": {
+      "reports": 4,
+      "hosts": { "github.com": 4 }
+    },
+    "lint": {
+      "reports": 15,
+      "hosts": {
+        "api.github.com": 15,
+        "github.com": 15,
+        "md-hdd-crqsvcml1nmn.z47.blob.storage.azure.net": 1,
+        "registry.npmjs.org": 15,
+        "results-receiver.actions.githubusercontent.com": 5,
+        "umsansbjwdbpvvtvbjhg.blob.core.windows.net": 1
+      }
+    }
+  }
+}
