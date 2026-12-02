@@ -24,7 +24,7 @@ on:
         description: >-
           File, relative to the repository root, that names the Node.js version (`.nvmrc`,
           `.node-version`, `.tool-versions` or `package.json`). When set it decides the version
-          every job installs, and with `mutation-dispatch` a change to it counts as a verdict file.
+          wherever Node is set up, and with `mutation-dispatch` a change to it counts as a verdict file.
           `''`: `node-version` decides.
         type: string
         default: ''

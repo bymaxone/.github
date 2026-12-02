@@ -192,7 +192,7 @@ visibility-gated `security` job.
 | Input                   | Default         | Notes                                                                      |
 | ----------------------- | --------------- | -------------------------------------------------------------------------- |
 | `node-version`          | `24`            | not used when `node-version-file` is set                                   |
-| `node-version-file`     | `""`            | a file in the repository naming the Node version (`.nvmrc`, `.node-version`, `.tool-versions`, `package.json`); when set it wins over `node-version` in every job, and with `mutation-dispatch` a change to it counts as a verdict file |
+| `node-version-file`     | `""`            | a file in the repository naming the Node version (`.nvmrc`, `.node-version`, `.tool-versions`, `package.json`); when set it wins over `node-version` wherever Node is set up, and with `mutation-dispatch` a change to it counts as a verdict file |
 | `library-repo`          | `""`            | sibling `file:` library to check out + build (usually empty for a library) |
 | `run-format-check`      | `true`          | `pnpm format:check`                                                        |
 | `unit-command`          | `pnpm test:cov` | the gated unit+coverage command (e.g. `pnpm test:cov:all`)                 |
