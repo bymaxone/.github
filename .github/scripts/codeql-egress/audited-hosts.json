@@ -1,0 +1,214 @@
+{
+  "description": "Hosts the harden-runner agent logged in audit mode for real runs of the reusable codeql.yml (job Analyze, build-mode none) in public bymaxone libraries, read from each job log's post-step lines on 2026-12-02. Each host is a host an endpoint call or a DNS resolution named. A leg's runs are the sample; a host's count is how many of those runs saw it.",
+  "legs": {
+    "actions": {
+      "runs": [
+        {
+          "repo": "nest-auth",
+          "run": 46820475166
+        },
+        {
+          "repo": "nest-auth",
+          "run": 46827333128
+        },
+        {
+          "repo": "nest-auth",
+          "run": 46834407491
+        },
+        {
+          "repo": "nest-cache",
+          "run": 46701794556
+        },
+        {
+          "repo": "nest-cache",
+          "run": 46704912028
+        },
+        {
+          "repo": "nest-cache",
+          "run": 46834308686
+        },
+        {
+          "repo": "nest-config",
+          "run": 46799630442
+        },
+        {
+          "repo": "nest-config",
+          "run": 46803347305
+        },
+        {
+          "repo": "nest-config",
+          "run": 46803947491
+        },
+        {
+          "repo": "nest-core",
+          "run": 46829471837
+        },
+        {
+          "repo": "nest-core",
+          "run": 46832283080
+        },
+        {
+          "repo": "nest-logger",
+          "run": 46764257714
+        },
+        {
+          "repo": "nest-logger",
+          "run": 46765019816
+        },
+        {
+          "repo": "nest-logger",
+          "run": 46765742985
+        },
+        {
+          "repo": "nest-notification",
+          "run": 46825592065
+        },
+        {
+          "repo": "nest-notification",
+          "run": 46832811637
+        },
+        {
+          "repo": "nest-queue",
+          "run": 46570022736
+        },
+        {
+          "repo": "nest-queue",
+          "run": 46607697806
+        },
+        {
+          "repo": "nest-queue",
+          "run": 46608747099
+        }
+      ],
+      "hosts": {
+        "api.github.com": 19,
+        "api.snapcraft.io": 1,
+        "github.com": 19,
+        "hosted-compute-request-orchestrator-gccus02-01.githubapp.com": 1,
+        "hosted-compute-request-orchestrator-gccus02-02.githubapp.com": 1,
+        "hosted-compute-request-orchestrator-prod-eus-02.githubapp.com": 2,
+        "hosted-compute-request-orchestrator-prod-iad-02.githubapp.com": 1,
+        "hosted-compute-watchdog-gccus02-01.githubapp.com": 4,
+        "hosted-compute-watchdog-gccus02-02.githubapp.com": 5,
+        "hosted-compute-watchdog-prod-eus-01.githubapp.com": 2,
+        "hosted-compute-watchdog-prod-eus-02.githubapp.com": 4,
+        "prod.app-api.stepsecurity.io": 19,
+        "release-assets.githubusercontent.com": 18,
+        "results-receiver.actions.githubusercontent.com": 18,
+        "uploads.github.com": 8
+      }
+    },
+    "javascript-typescript": {
+      "runs": [
+        {
+          "repo": "nest-auth",
+          "run": 46820475166
+        },
+        {
+          "repo": "nest-auth",
+          "run": 46827333128
+        },
+        {
+          "repo": "nest-cache",
+          "run": 46701794556
+        },
+        {
+          "repo": "nest-cache",
+          "run": 46704912028
+        },
+        {
+          "repo": "nest-config",
+          "run": 46799630442
+        },
+        {
+          "repo": "nest-config",
+          "run": 46803347305
+        },
+        {
+          "repo": "nest-config",
+          "run": 46803947491
+        },
+        {
+          "repo": "nest-core",
+          "run": 46829471837
+        },
+        {
+          "repo": "nest-core",
+          "run": 46832283080
+        },
+        {
+          "repo": "nest-logger",
+          "run": 46764257714
+        },
+        {
+          "repo": "nest-logger",
+          "run": 46765019816
+        },
+        {
+          "repo": "nest-logger",
+          "run": 46765742985
+        },
+        {
+          "repo": "nest-notification",
+          "run": 46799094979
+        },
+        {
+          "repo": "nest-notification",
+          "run": 46825592065
+        },
+        {
+          "repo": "nest-notification",
+          "run": 46832811637
+        },
+        {
+          "repo": "nest-queue",
+          "run": 46570022736
+        },
+        {
+          "repo": "nest-queue",
+          "run": 46607697806
+        },
+        {
+          "repo": "nest-queue",
+          "run": 46608747099
+        }
+      ],
+      "hosts": {
+        "api.github.com": 18,
+        "api.snapcraft.io": 2,
+        "broker.actions.githubusercontent.com": 1,
+        "github.com": 18,
+        "hosted-compute-request-orchestrator-gccus02-01.githubapp.com": 1,
+        "hosted-compute-request-orchestrator-gccus02-02.githubapp.com": 1,
+        "hosted-compute-request-orchestrator-prod-eus-01.githubapp.com": 1,
+        "hosted-compute-request-orchestrator-prod-eus-02.githubapp.com": 1,
+        "hosted-compute-request-orchestrator-prod-iad-01.githubapp.com": 1,
+        "hosted-compute-request-orchestrator-prod-iad-02.githubapp.com": 2,
+        "hosted-compute-watchdog-gccus02-01.githubapp.com": 5,
+        "hosted-compute-watchdog-gccus02-02.githubapp.com": 3,
+        "hosted-compute-watchdog-prod-eus-01.githubapp.com": 1,
+        "hosted-compute-watchdog-prod-eus-02.githubapp.com": 2,
+        "hosted-compute-watchdog-prod-iad-01.githubapp.com": 1,
+        "hosted-compute-watchdog-prod-iad-02.githubapp.com": 1,
+        "prod.app-api.stepsecurity.io": 18,
+        "productionresultssa0.blob.core.windows.net": 2,
+        "productionresultssa1.blob.core.windows.net": 2,
+        "productionresultssa10.blob.core.windows.net": 1,
+        "productionresultssa11.blob.core.windows.net": 1,
+        "productionresultssa12.blob.core.windows.net": 2,
+        "productionresultssa13.blob.core.windows.net": 2,
+        "productionresultssa14.blob.core.windows.net": 3,
+        "productionresultssa19.blob.core.windows.net": 2,
+        "productionresultssa2.blob.core.windows.net": 2,
+        "productionresultssa3.blob.core.windows.net": 1,
+        "productionresultssa32.blob.core.windows.net": 1,
+        "productionresultssa5.blob.core.windows.net": 1,
+        "productionresultssa6.blob.core.windows.net": 2,
+        "release-assets.githubusercontent.com": 17,
+        "results-receiver.actions.githubusercontent.com": 18,
+        "run-actions-1-azure-eastus.actions.githubusercontent.com": 1,
+        "uploads.github.com": 9
+      }
+    }
+  }
+}

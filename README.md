@@ -644,8 +644,10 @@ must be explicit.)
 | `languages` | `["javascript-typescript","actions"]` | a JSON array of CodeQL languages, one job each |
 | `build-mode` | `none` | `none` suits interpreted languages; a compiled one needs `autobuild` or `manual` |
 | `queries` | _(empty: the default suite)_ | the query suite handed to the init action; a caller that omits `security-extended` where it ran before analyses less |
-| `harden-runner` | `true` | run `step-security/harden-runner` in egress-audit mode first |
+| `harden-runner` | `true` | run `step-security/harden-runner` first: it **blocks** egress with a fixed list on the `javascript-typescript` and `actions` legs when `build-mode` is `none`, and audits on every other leg or build mode |
 | `allow-private` | `false` | also analyse a private or internal repository; set it only where the repository has GitHub Code Security, since the SARIF upload is refused without it |
+
+The block list was read from harden-runner reports of real runs ([`audited-hosts.json`](.github/scripts/codeql-egress/audited-hosts.json)); a test keeps the list covering every host in them. A host the list misses fails the analysis in the caller, visibly; the leg then needs that host added here. A caller that runs its own build (`autobuild` or `manual`) is not blocked.
 
 On the `actions` leg the workflow adds `bymaxone` to the trusted owners of `actions/unpinned-tag`, so a caller's `@v1` reference to these reusables is not reported. [`codeql-selftest.yml`](.github/workflows/codeql-selftest.yml) proves it on a real analysis, with a third-party tag reference that is still reported.
 
