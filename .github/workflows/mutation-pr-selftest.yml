@@ -139,14 +139,22 @@ jobs:
           expect "measured result" "$MEASURED_RESULT" success
           expect "measured run" "$MEASURED_RUN" true
           # The measured call must have started from the default branch's baseline, not silently cold.
-          # It is cold on purpose when this pull request changes a file that decides the verdicts,
-          # and then the call has dropped the baseline as it should.
+          # It is cold on purpose when this pull request changes a file that decides the verdicts, and
+          # then the call has dropped the baseline as it should. Which files those are is not listed
+          # again here: the predicate the plan runs is read out of mutation-pr.yml and asked about this
+          # pull request's own change, so the two cannot disagree.
           if [ -z "$MEASURED_BASELINE" ]; then
-            changed=$(git diff --no-renames --name-only HEAD^1 HEAD)
-            if grep -qE '^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|stryker\.config\.[a-z]+|jest[^/]*\.config\.[cm]?[jt]s|tsconfig[^/]*\.json|test/)' <<<"$changed"; then
+            sed -n "/verdict-files.sh\" <<'EOF'/,/^ *EOF$/p" .github/workflows/mutation-pr.yml | sed '1d;$d' | sed 's/^ \{10\}//' > "$RUNNER_TEMP/verdict-files.sh"
+            . "$RUNNER_TEMP/verdict-files.sh"
+            verdict=0
+            verdict_files_changed HEAD^1 HEAD || verdict=$?
+            if [ "$verdict" = 0 ]; then
               echo "measured started cold because this pull request changes a verdict file."
-            else
+            elif [ "$verdict" = 1 ]; then
               echo "::error title=mutation-pr-selftest::measured started cold, but this pull request changes no verdict file; the baseline was not used."
+              bad=1
+            else
+              echo "::error title=mutation-pr-selftest::could not tell whether this pull request changes a verdict file."
               bad=1
             fi
           fi
