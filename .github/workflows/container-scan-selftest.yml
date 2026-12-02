@@ -1,0 +1,30 @@
+# Calls container-scan.yml on a fixture Dockerfile, so its Hadolint job runs under egress block on a hosted
+# runner: a host the job's allowed-endpoints list misses fails here, before a release moves `v1`.
+name: container-scan-selftest
+
+# No concurrency group, so every run completes.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/container-scan.yml
+      - .github/workflows/container-scan-selftest.yml
+      - .github/scripts/container-scan-egress/Dockerfile
+
+permissions:
+  contents: read
+
+# gh 2.91.0 and later sends sampled telemetry to cafe.github.com; this is its documented opt-out.
+env:
+  GH_TELEMETRY: 'false'
+
+jobs:
+  scan:
+    name: container-scan
+    permissions:
+      contents: read
+    uses: ./.github/workflows/container-scan.yml
+    with:
+      dockerfile: .github/scripts/container-scan-egress/Dockerfile
+      context: .github/scripts/container-scan-egress
+      expected-uid: '65532'

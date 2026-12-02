@@ -67,10 +67,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      # Blocks egress to the hosts this job was seen to reach (.github/scripts/container-scan-egress/audited-hosts.json,
+      # which a test keeps covered). The `image` job below stays in audit: it builds the caller's own Dockerfile, so the
+      # hosts it reaches belong to the caller's image, not to this workflow. A host this list misses fails the run, visibly.
       - name: Harden runner
         uses: step-security/harden-runner@b09bb98e06d4d774595224525879c09bc6e98c40 # v2.20.1
         with:
-          egress-policy: audit
+          egress-policy: block
+          allowed-endpoints: >
+            github.com:443
+            ghcr.io:443
+            pkg-containers.githubusercontent.com:443
+            *.actions.githubusercontent.com:443
+            prod.app-api.stepsecurity.io:443
 
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:

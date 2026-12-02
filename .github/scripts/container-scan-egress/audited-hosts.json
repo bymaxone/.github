@@ -1,0 +1,10 @@
+{
+  "description": "Hosts the harden-runner agent logged in audit mode for the Hadolint job of container-scan.yml, measured on the private caller's runs.",
+  "runs": 5,
+  "hosts": {
+    "ghcr.io": 5,
+    "github.com": 5,
+    "pkg-containers.githubusercontent.com": 5,
+    "results-receiver.actions.githubusercontent.com": 1
+  }
+}
