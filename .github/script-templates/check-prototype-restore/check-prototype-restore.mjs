@@ -246,18 +246,59 @@ function followedByRestoringTry(plant, child, scope, sf) {
   )
 }
 
-/** Whether a restore of the plant runs after it: a `finally` of an enclosing `try` or of a `try` that follows it in its block, or an after hook of an enclosing block. */
+/** The functions a test runner calls later than the code that registers them. */
+const REGISTRARS = new Set([
+  'it',
+  'test',
+  'describe',
+  'suite',
+  'specify',
+  'context',
+  'beforeEach',
+  'beforeAll',
+  'afterEach',
+  'afterAll',
+  'before',
+  'after'
+])
+
+/** The name a call chain starts from: `it` for `it(...)`, `it.only(...)` and `it.each(rows)(...)`. */
+function chainRoot(node) {
+  let current = unwrap(node)
+  for (;;) {
+    if (ts.isCallExpression(current)) current = unwrap(current.expression)
+    else if (ts.isPropertyAccessExpression(current) || ts.isElementAccessExpression(current))
+      current = unwrap(current.expression)
+    else return ts.isIdentifier(current) ? current.text : undefined
+  }
+}
+
+/** Whether the node is a function handed to a test registration, which the runner calls after the code around the registration has finished. */
+function isRegisteredCallback(node) {
+  return (
+    (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) &&
+    ts.isCallExpression(node.parent) &&
+    node.parent.arguments.includes(node) &&
+    REGISTRARS.has(chainRoot(node.parent.expression))
+  )
+}
+
+/** Whether a restore of the plant runs after it: a `finally` of an enclosing `try` or of a `try` that follows it in its block, or an after hook of an enclosing block. A `try` stops counting once the walk leaves a test registration's callback, since its `finally` runs when the test is registered and not when the test runs; a hook counts across such callbacks, because a suite callback holds its hooks. */
 function isRestored(plant, node, sf) {
+  let sameFunction = true
   for (let child = node, parent = node.parent; parent; child = parent, parent = parent.parent) {
-    if (
-      ts.isTryStatement(parent) &&
-      parent.finallyBlock !== undefined &&
-      restoresUnder(parent.finallyBlock, plant, sf)
-    ) {
-      return true
+    if (sameFunction) {
+      if (
+        ts.isTryStatement(parent) &&
+        parent.finallyBlock !== undefined &&
+        restoresUnder(parent.finallyBlock, plant, sf)
+      ) {
+        return true
+      }
+      if (followedByRestoringTry(plant, child, parent, sf)) return true
     }
-    if (followedByRestoringTry(plant, child, parent, sf)) return true
     if (hookBodies(parent).some((body) => restoresUnder(body, plant, sf))) return true
+    if (isRegisteredCallback(parent)) sameFunction = false
   }
   return false
 }

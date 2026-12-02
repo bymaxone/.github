@@ -107,6 +107,30 @@ describe('a plant on a prototype', () => {
     assert.deepEqual(found(text), [])
   })
 
+  /** A `finally` around where a test is registered runs before the test does, so it restores nothing the test plants; the same holds for a `try` that follows the registration. */
+  it('is still listed when the try only surrounds or follows the registration of the test', () => {
+    const around =
+      "try {\n  it('a', () => {\n    Object.prototype.x = 1\n  })\n} finally {\n  delete Object.prototype.x\n}"
+    assert.deepEqual(found(around), [3])
+    const after =
+      "it('a', () => {\n  Object.prototype.x = 1\n})\ntry {\n  it('b', () => {})\n} finally {\n  delete Object.prototype.x\n}"
+    assert.deepEqual(found(after), [2])
+  })
+
+  /** A callback that is not a test registration may run inside the `try` that follows it, so that `finally` still restores what the callback plants. */
+  it('is not listed when a plain callback plants and the test restores it in a finally', () => {
+    const text =
+      "it('a', async () => {\n  const spy = mock(() => {\n    Object.prototype.x = 1\n  })\n  try {\n    await run()\n  } finally {\n    delete Object.prototype.x\n  }\n})"
+    assert.deepEqual(found(text), [])
+  })
+
+  /** A suite callback holds its hooks, so a hook outside the function that holds the plant still restores it. */
+  it('is not listed when a hook of the suite callback restores a plant made in a test', () => {
+    const text =
+      "describe('d', () => {\n  afterEach(() => {\n    delete Object.prototype.x\n  })\n  it('a', () => {\n    Object.prototype.x = 1\n  })\n})"
+    assert.deepEqual(found(text), [])
+  })
+
   /** A restore that sits in the `try` body, or before the plant, does not run when the test fails. */
   it('is still listed when the restore is in the try body and not in a finally', () => {
     const body =
