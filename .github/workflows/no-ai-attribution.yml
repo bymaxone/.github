@@ -47,8 +47,9 @@ jobs:
         run: |
           set -euo pipefail
           fail() { echo "::error title=no-ai-attribution::$1"; exit 1; }
-          [ -n "$WORKFLOW_REPOSITORY" ] && printf '%s' "$WORKFLOW_SHA" | grep -Eq '^[0-9a-f]{40}$' \
-            || fail "job.workflow_repository='$WORKFLOW_REPOSITORY' job.workflow_sha='$WORKFLOW_SHA' is not a repository and a commit."
+          if [ -z "$WORKFLOW_REPOSITORY" ] || ! printf '%s' "$WORKFLOW_SHA" | grep -Eq '^[0-9a-f]{40}$'; then
+            fail "job.workflow_repository='$WORKFLOW_REPOSITORY' job.workflow_sha='$WORKFLOW_SHA' is not a repository and a commit."
+          fi
           dir="$RUNNER_TEMP/ai-attribution"
           archive="$RUNNER_TEMP/ai-attribution.tar.gz"
           rm -rf "$dir" "$archive"

@@ -359,10 +359,13 @@ jobs:
           fi
 
           BODY_FILE="$RUNNER_TEMP/issue-body.md"
+          # A backtick inside single quotes is what SC2016 reads as a command that will not run, so the
+          # markdown code span is written around a variable instead.
+          tick=$'\140'
           {
             printf '%s\n\n' "$DRIFT_REPORT"
             printf -- '---\n\n'
-            printf 'Detected by the scheduled `peer-advisory-drift` check ([run](%s)).\n' "$RUN_URL"
+            printf 'Detected by the scheduled %speer-advisory-drift%s check ([run](%s)).\n' "$tick" "$tick" "$RUN_URL"
             printf 'This issue is reopened and rewritten on every run, and closes itself once every range is clear.\n'
           } > "$BODY_FILE"
 

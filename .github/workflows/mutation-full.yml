@@ -288,9 +288,11 @@ jobs:
             [ "${#SCOPE}" -le 40 ] || fail "scope '$(clean "$SCOPE")' is longer than 40 characters."
             suffix="-$SCOPE"
           fi
-          echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
-          echo "incremental=$prefix$file" >> "$GITHUB_OUTPUT"
-          echo "suffix=$suffix" >> "$GITHUB_OUTPUT"
+          {
+            echo "prefix=$prefix"
+            echo "incremental=$prefix$file"
+            echo "suffix=$suffix"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Check the selection files
         # Before the hash: a first line `--...` makes `hashFiles` throw an option error, and a pattern
@@ -605,9 +607,11 @@ jobs:
             [ "${#SCOPE}" -le 40 ] || fail "scope '$(clean "$SCOPE")' is longer than 40 characters."
             suffix="-$SCOPE"
           fi
-          echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
-          echo "incremental=$prefix$file" >> "$GITHUB_OUTPUT"
-          echo "suffix=$suffix" >> "$GITHUB_OUTPUT"
+          {
+            echo "prefix=$prefix"
+            echo "incremental=$prefix$file"
+            echo "suffix=$suffix"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Decide whether anything can have moved the score
         id: changed
@@ -886,9 +890,11 @@ jobs:
             [ "${#SCOPE}" -le 40 ] || fail "scope '$(clean "$SCOPE")' is longer than 40 characters."
             suffix="-$SCOPE"
           fi
-          echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
-          echo "incremental=$prefix$file" >> "$GITHUB_OUTPUT"
-          echo "suffix=$suffix" >> "$GITHUB_OUTPUT"
+          {
+            echo "prefix=$prefix"
+            echo "incremental=$prefix$file"
+            echo "suffix=$suffix"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Require this workflow's own commit
         # `job.workflow_*` names the reusable workflow's repository and commit. If it were ever
@@ -1122,9 +1128,11 @@ jobs:
             [ "${#SCOPE}" -le 40 ] || fail "scope '$(clean "$SCOPE")' is longer than 40 characters."
             suffix="-$SCOPE"
           fi
-          echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
-          echo "incremental=$prefix$file" >> "$GITHUB_OUTPUT"
-          echo "suffix=$suffix" >> "$GITHUB_OUTPUT"
+          {
+            echo "prefix=$prefix"
+            echo "incremental=$prefix$file"
+            echo "suffix=$suffix"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Check the selection files
         # Before the hash: a first line `--...` makes `hashFiles` throw an option error, and a pattern
