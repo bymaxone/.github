@@ -98,7 +98,7 @@ running Node when the script runs, so the report prints the Node version and the
 the running major is not the one `.nvmrc` or `engines.node` pins: run it on the pinned Node. It is report-only and exits 0
 whatever it finds; `--strict` exits 1 while anything is listed or stale, and it exits 2 when the scan cannot run.
 `node scripts/check-builtin-calls.mjs [--root <dir>] [--config <path>] [--strict] [--json]`. The mutant side of Stryker's
-`stryMutAct_*()` conditionals is skipped, as in check-guard-shape. The scan is syntactic, with no receiver type, so a first
+`stryMutAct_*()` conditionals is skipped. The scan is syntactic, with no receiver type, so a first
 run is an inventory to size the exemption list, not a list of defects. It needs `typescript`; run its test with
 `node --test scripts/check-builtin-calls.test.mjs`. Its header lists the known limits.
 
