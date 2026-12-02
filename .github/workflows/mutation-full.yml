@@ -257,6 +257,16 @@ jobs:
         run: |
           echo "::warning title=Mutation concurrency::concurrency is $CONCURRENCY, but it is read only when shards is above 1. Set the workers in the Stryker config or in full-command instead."
 
+      - name: Warn that the runtime-error gate and the post-merge command are not read with one shard
+        # Only the sharded merge job scores a report and runs the command; the single job runs `full-command` as it is.
+        if: inputs.runtime-errors != 'warn' || inputs.post-merge-command != ''
+        working-directory: ${{ github.workspace }}
+        env:
+          RUNTIME_ERRORS: ${{ inputs.runtime-errors }}
+          POST_MERGE_COMMAND_SET: ${{ inputs.post-merge-command != '' }}
+        run: |
+          echo "::warning title=Mutation runtime errors::runtime-errors is '$RUNTIME_ERRORS' and post-merge-command set is $POST_MERGE_COMMAND_SET, but both are read only when shards is above 1; with one shard neither runs."
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

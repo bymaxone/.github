@@ -35,13 +35,13 @@ const TITLE_HINT = 'A test title may interpolate a value that a mutant changes (
 const RUNNER_ID = /^[^#]+\.[cm]?[jt]sx?#./s;
 
 /**
- * Keeps an unlisted killer id in the runner's `<file>#<name>` form exactly as written. It is refused only when it equals
- * an id of the joined numbering, where it would name another test instead of the one that killed the mutant.
+ * Keeps an unlisted killer id in the runner's `<file>#<name>` form exactly as written, when the part before the first
+ * `#` is a test file its shard lists. A Jest title that merely contains `x.ts#` has no such file before the `#`, so it
+ * stays refused. (An id of the merged numbering is a number, so it can never have this form.)
  */
-export function keepRunnerId(id, mergedIds) {
+export function keepRunnerId(id, listedFiles) {
   if (!RUNNER_ID.test(id)) return undefined;
-  if (mergedIds.has(id)) throw new Error(`Test id ${id} is not listed by its shard but equals an id of the merged numbering, so it would name another test.`);
-  return id;
+  return listedFiles.has(id.slice(0, id.indexOf('#'))) ? id : undefined;
 }
 
 const testKey = (t) => `${t.name}\u0000${t.location?.start?.line ?? ''}:${t.location?.start?.column ?? ''}`;
@@ -98,13 +98,12 @@ export function mergeReports(shardReports, plan, base) {
     return rows;
   };
 
-  const mergedIds = new Set(testIdMap.flatMap((map) => [...map.values()]));
   const remap = (i, ids, killers = false) => ids?.flatMap((id) => {
     const mapped = testIdMap[i].get(id);
     if (mapped !== undefined) return [mapped];
     const rows = rowsOf(i, String(id));
     if (rows.length === 0 && killers) {
-      const kept = keepRunnerId(String(id), mergedIds);
+      const kept = keepRunnerId(String(id), new Set(Object.keys(shardReports[i].testFiles ?? {})));
       if (kept !== undefined) return [kept];
     }
     if (rows.length === 0) throw new Error(`Shard ${i + 1} refers to test ${id}, which its testFiles do not list. ${TITLE_HINT}`);

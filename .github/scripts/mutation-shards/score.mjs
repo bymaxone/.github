@@ -7,7 +7,7 @@
 // Every RuntimeError mutant is listed (file:line:column, mutator) as a warning and in the step
 // summary, whatever the mode: Stryker leaves them out of the score's denominator, so a run that
 // errors on many mutants can score well while measuring little. `--runtime-errors enforce` fails
-// on any that `--exempt` does not name, as `[{ "file", "line", "column", "mutator", "reason" }]`;
+// on any that `--exempt` does not name, as `[{ "file", "line", "column", "mutator", "reason" }]`, one entry per mutant;
 // `warn` (the default) never fails on them. A missing exemption file is an empty list only with
 // `--exempt-optional`, since at a path the caller chose it is a typo.
 //
@@ -54,13 +54,21 @@ export function readExemptions(path, optional) {
   return list;
 }
 
-/** Splits the runtime errors into the ones an exemption names and the rest, and the exemptions that matched none. */
+/**
+ * Splits the runtime errors into the ones an exemption names and the rest, and the exemptions that matched none.
+ * An exemption is spent by the first mutant it matches: mutants that share a file, line, column and mutator (two
+ * ConditionalExpression mutants of one expression) need one entry each, so a second sibling is not exempted by the first's.
+ */
 export function judgeRuntimeErrors(errors, exemptions) {
   const same = (e, x) => e.file === x.file && e.line === x.line && e.column === x.column && e.mutator === x.mutator;
-  return {
-    unexempt: errors.filter((e) => !exemptions.some((x) => same(e, x))),
-    unused: exemptions.filter((x) => !errors.some((e) => same(e, x))),
-  };
+  const spent = exemptions.map(() => false);
+  const unexempt = [];
+  for (const e of errors) {
+    const at = exemptions.findIndex((x, i) => !spent[i] && same(e, x));
+    if (at === -1) unexempt.push(e);
+    else spent[at] = true;
+  }
+  return { unexempt, unused: exemptions.filter((_, i) => !spent[i]) };
 }
 
 async function main() {

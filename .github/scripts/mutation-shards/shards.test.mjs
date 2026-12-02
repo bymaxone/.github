@@ -412,6 +412,7 @@ test('the refusal of an id no listed test matches says that a title built from a
 test('mergeReports keeps a Vitest killer id that no listed test carries, as written', () => {
   const { one, two, plan } = shardReports();
   const id = 'src/routeMetadata.test.ts#every route > describes  as the rule says';
+  one.testFiles['src/routeMetadata.test.ts'] = { tests: [{ id: '5', name: 'every route > describes the rule', location: { start: { line: 3, column: 1 } } }] };
   one.files['a.ts'].mutants[0].killedBy = [id];
   const merged = mergeReports([one, two], plan, {});
   assert.deepEqual(merged.files['a.ts'].mutants[0].killedBy, [id]);
@@ -422,6 +423,7 @@ test('mergeReports keeps a Vitest killer id beside a listed one, and still maps 
   const t = (id, name, line) => ({ id, name, location: { start: { line, column: 1 } } });
   one.testFiles['x.spec.ts'] = { tests: [t('0', 'suite refuses the header cookie', 5), t('1', 'suite refuses the header host', 5)] };
   const id = 'src/x.test.ts#suite > refuses the header ';
+  one.testFiles['src/x.test.ts'] = { tests: [t('7', 'suite > refuses the header cookie', 9)] };
   one.files['a.ts'].mutants[0].killedBy = ['suite refuses the header %s', id];
   const merged = mergeReports([one, two], plan, {});
   const names = new Map();
@@ -445,11 +447,25 @@ test('an id that does not have the Vitest form is refused as before, so a typo i
   assert.throws(() => mergeReports([one, two], plan, {}), /refers to test #no file part/);
 });
 
-test('keepRunnerId refuses an id that equals an id of the joined numbering, and only then', () => {
-  const id = 'src/a.test.ts#name';
-  assert.equal(keepRunnerId(id, new Set(['0', '1'])), id);
-  assert.throws(() => keepRunnerId(id, new Set(['0', id])), /equals an id of the merged numbering/);
-  assert.equal(keepRunnerId('plain title', new Set(['plain title'])), undefined);
+test('keepRunnerId keeps an id only when the part before the # is a test file its shard lists', () => {
+  const files = new Set(['src/a.test.ts']);
+  assert.equal(keepRunnerId('src/a.test.ts#name', files), 'src/a.test.ts#name');
+  assert.equal(keepRunnerId('src/a.test.ts#a > b # c', files), 'src/a.test.ts#a > b # c');
+  assert.equal(keepRunnerId('src/other.test.ts#name', files), undefined);
+  assert.equal(keepRunnerId('plain title', files), undefined);
+});
+
+// A Jest title may contain `x.ts#` (a test about a file reference): it matches the Vitest form but names no test file.
+test('a Jest killer title that contains `x.ts#` is refused, because no listed test file stands before the #', () => {
+  const { one, two, plan } = shardReports();
+  one.files['a.ts'].mutants[0].killedBy = ['links to docs/x.ts#anchor in the output'];
+  assert.throws(() => mergeReports([one, two], plan, {}), /refers to test links to docs\/x\.ts#anchor in the output/);
+});
+
+test('a Vitest killer id whose file the shard does not list is refused', () => {
+  const { one, two, plan } = shardReports();
+  one.files['a.ts'].mutants[0].killedBy = ['src/unlisted.test.ts#name'];
+  assert.throws(() => mergeReports([one, two], plan, {}), /refers to test src\/unlisted\.test\.ts#name/);
 });
 
 test('mergeReports still refuses an unformatted title that no listed test matches', () => {

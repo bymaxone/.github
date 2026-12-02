@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { resolveFromCaller } from './lib.mjs';
 import { judgeRuntimeErrors, readExemptions, runtimeErrorsOf } from './score.mjs';
 
 const mutant = (status, line, column, mutatorName = 'StringLiteral') => ({ status, mutatorName, location: { start: { line, column } } });
@@ -60,16 +61,20 @@ function run(args) {
   const file = join(dir, 'merged.json');
   writeFileSync(file, JSON.stringify({ schemaVersion: '2', thresholds: { high: 80, low: 60 }, files: Object.fromEntries(Object.entries(report.files).map(([f, d]) => [f, { language: 'typescript', source: 'x', mutants: d.mutants.map((m, i) => ({ id: String(i), ...m, replacement: 'x' })) }])) }));
   const summary = join(dir, 'summary.md');
+  writeFileSync(join(dir, 'c.json'), '{}');
   const done = spawnSync('node', [new URL('./score.mjs', import.meta.url).pathname, '--report', file, '--config', join(dir, 'c.json'), ...args], {
     encoding: 'utf8',
+    cwd: ROOT,
     env: { ...process.env, GITHUB_STEP_SUMMARY: summary },
   });
   return { ...done, summary: (() => { try { return readFileSync(summary, 'utf8'); } catch { return ''; } })(), dir };
 }
-const ready = (() => { try { return spawnSync('node', ['-e', "require.resolve('mutation-testing-metrics')"], { cwd: new URL('../../../template-specs/', import.meta.url).pathname }).status === 0; } catch { return false; } })();
+const ROOT = new URL('../../../', import.meta.url).pathname;
+// CI has no package manager here: the repo-guards job unpacks the two pinned packages into the root node_modules, so
+// the test never skips there. A machine without them skips, and says so.
+const ready = (() => { try { resolveFromCaller('mutation-testing-metrics', ROOT); return true; } catch { return false; } })();
 
 test('the merged report: default passes and lists, enforce fails, an exempted set passes', { skip: !ready && 'mutation-testing-metrics is not installed here' }, () => {
-  const config = (dir) => writeFileSync(join(dir, 'c.json'), '{}');
   const all = JSON.stringify(runtimeErrorsOf(report).map((e) => ({ ...e, reason: 'measured' })));
   const first = run([]);
   assert.equal(first.status, 0, first.stderr);
@@ -79,12 +84,27 @@ test('the merged report: default passes and lists, enforce fails, an exempted se
   assert.equal(enforced.status, 1);
   assert.match(enforced.stderr, /3 runtime error mutant\(s\) are not named/);
   const dir = scratch();
-  config(dir);
   writeFileSync(join(dir, 'x.json'), all);
   const exempted = run(['--runtime-errors', 'enforce', '--exempt', join(dir, 'x.json')]);
   assert.equal(exempted.status, 0, exempted.stderr);
   assert.match(exempted.summary, /3 runtime|Runtime errors \(3, 0 not exempt\)/);
   assert.equal(run(['--runtime-errors', 'bogus']).status, 1);
+  const missing = run(['--runtime-errors', 'enforce', '--exempt', join(dir, 'none.json')]);
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /does not exist/);
+  const optional = run(['--runtime-errors', 'enforce', '--exempt', join(dir, 'none.json'), '--exempt-optional', 'yes']);
+  assert.match(optional.stderr, /3 runtime error mutant\(s\) are not named/);
+  assert.doesNotMatch(optional.stderr, /does not exist/);
+});
+
+test('an exemption is spent by one mutant: a second sibling at the same place stays unexempt and fails enforce', () => {
+  const same = { file: 'src/a.ts', line: 4, column: 7, mutator: 'StringLiteral' };
+  const { unexempt, unused } = judgeRuntimeErrors([same, { ...same }], [{ ...same, reason: 'one' }]);
+  assert.equal(unexempt.length, 1);
+  assert.equal(unused.length, 0);
+  assert.equal(judgeRuntimeErrors([same, { ...same }], [{ ...same, reason: 'a' }, { ...same, reason: 'b' }]).unexempt.length, 0);
+  // An entry that no mutant is left to spend is reported as unused, not silently absorbed.
+  assert.equal(judgeRuntimeErrors([same], [{ ...same, reason: 'a' }, { ...same, reason: 'b' }]).unused.length, 1);
 });
 
 test('mutation-full wires the three inputs with safe defaults, and the command goes through env and a command input', () => {
@@ -95,4 +115,6 @@ test('mutation-full wires the three inputs with safe defaults, and the command g
   assert.match(text, /if: inputs\.post-merge-command != ''\n(?:.*\n){0,6}?\s+env:\n\s+MUTATION_REPORT: \$\{\{ inputs\.incremental-file \}\}\n\s+run: \$\{\{ inputs\.post-merge-command \}\}/);
   // The default must keep today's behaviour: the listing is the only change, and the step takes the mode from the input.
   assert.match(text, /RUNTIME_ERRORS: \$\{\{ inputs\.runtime-errors \}\}/);
+  // With one shard no merge job runs: the two inputs that only the merge job reads must say so instead of doing nothing.
+  assert.match(text, /Warn that the runtime-error gate and the post-merge command are not read with one shard\n\s+# .*\n\s+if: inputs\.runtime-errors != 'warn' \|\| inputs\.post-merge-command != ''/);
 });
