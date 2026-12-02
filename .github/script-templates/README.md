@@ -63,6 +63,17 @@ needs `typescript`, and its spec a jest that matches `src/**/*.spec.ts`. Wire it
 `"check:descriptor-literals": "node scripts/check-descriptor-literals.mjs"` and run it in the CI job that runs the other
 `check:*` scripts, with `--base origin/<default branch>` on pull requests.
 
+## check-descriptor-read
+
+Reports a read of `value`, `get` or `set` off the result of `getOwnPropertyDescriptor` (`Object` or `Reflect`, or a
+name a `const` binds to either) that the same function does not test as an own field of that descriptor, for
+example with `Object.hasOwn(descriptor, 'value')`. A descriptor is an ordinary object, so a field the descriptor does
+not own resolves through `Object.prototype`, where a plant can supply it. It scans the shipped TypeScript under `src/` (not specs, tests
+or declaration files) and takes no configuration: `node scripts/check-descriptor-read.mjs [--root <dir>] [--json]`. The
+report is per field: a test of `value` does not clear a read of `get`. It exits 0 whatever it finds, and 2 when the
+root has no `src` directory. It needs `typescript` and carries no spec, so it gates nothing until a library adds one;
+run the test with `node --test scripts/check-descriptor-read.test.mjs`. Its header lists the known limits.
+
 ## check-guard-live-reads
 
 Reports, and never fails on, every place in the library's sources outside its guard module that reads a guarded

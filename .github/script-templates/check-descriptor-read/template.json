@@ -1,0 +1,6 @@
+{
+  "files": [
+    { "source": "check-descriptor-read.mjs", "target": "scripts/check-descriptor-read.mjs" },
+    { "source": "check-descriptor-read.test.mjs", "target": "scripts/check-descriptor-read.test.mjs" }
+  ]
+}
