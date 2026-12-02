@@ -150,7 +150,10 @@ function kindOf(node, known = new Map()) {
   const callee = unwrap(value.expression)
   if (ts.isPropertyAccessExpression(callee) && callee.name.text === 'bind') {
     if (value.arguments.length !== 1) return undefined
-    return kindOf(callee.expression, known) === 'function' || kindOf(value.arguments[0], known)
+    const bound = unwrap(callee.expression)
+    if (kindOf(bound, known) === 'function') return 'function'
+    // `call.bind(hasOwnProperty)` turns the receiver into the first argument.
+    return referenceName(bound) === 'call' && kindOf(value.arguments[0], known) === 'receiver'
       ? 'function'
       : undefined
   }

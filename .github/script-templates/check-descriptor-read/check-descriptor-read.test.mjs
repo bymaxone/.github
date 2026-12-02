@@ -220,6 +220,27 @@ describe('an own-field test of the field on the variable, in the same function',
       assert.deepEqual(found(body, capture), ["2 'value'"], capture)
   })
 
+  /** A bound function is an own-field test only when the bound function is one; what is bound as its receiver or as a function matters only for `call.bind`, which turns a receiver-style test into a first-argument one. */
+  it('classifies a bound function by what is bound, and by the argument only for call.bind', () => {
+    const body =
+      "const d = Object.getOwnPropertyDescriptor(o, k)\nreturn own(d, 'value') ? d?.value : 0"
+    const alias = 'const h = Object.hasOwn\nconst hop = Object.prototype.hasOwnProperty\n'
+    for (const capture of [
+      `${alias}const own = Function.prototype.call.bind(Object.prototype.hasOwnProperty)`,
+      `${alias}const own = Function.prototype.call.bind(hop)`,
+      `${alias}const own = Object.hasOwn.bind(Object.prototype.hasOwnProperty)`,
+      `${alias}const own = h.bind(null)`
+    ])
+      assert.deepEqual(found(body, capture), [], capture)
+    for (const capture of [
+      'const own = Object.prototype.hasOwnProperty.bind(Object.hasOwn)',
+      `${alias}const own = Object.prototype.hasOwnProperty.bind(h)`,
+      'const own = Object.prototype.hasOwnProperty.bind((x: object, key: string) => Object.hasOwn(x, key))',
+      'const own = Function.prototype.call.bind(Object.hasOwn)'
+    ])
+      assert.deepEqual(found(body, capture), ["2 'value'"], capture)
+  })
+
   /** `hasOwn` ignores its receiver, so binding it to any receiver is still an own-field test; only a bound `hasOwnProperty` asks about the receiver. */
   it('clears the read through a hasOwn bound to any receiver', () => {
     const body =
