@@ -55,10 +55,10 @@ const SPEC = /\.(?:spec|test|e2e-spec)\.tsx?$|(?:^|\/)(?:__tests__|test)\//
 const AFTER_HOOKS = new Set(['afterEach', 'afterAll', 'after'])
 
 /** The calls that define or set a property of their first argument, by the object that holds them. */
-const WRITERS = {
-  Object: new Set(['defineProperty', 'defineProperties', 'assign']),
-  Reflect: new Set(['defineProperty', 'set'])
-}
+const WRITERS = new Map([
+  ['Object', new Set(['defineProperty', 'defineProperties', 'assign'])],
+  ['Reflect', new Set(['defineProperty', 'set'])]
+])
 
 /** The writers that name the property they write as their second argument. */
 const KEYED = new Set(['defineProperty', 'set'])
@@ -162,7 +162,7 @@ function writeOf(node, sf) {
     if (
       ts.isPropertyAccessExpression(callee) &&
       ts.isIdentifier(unwrap(callee.expression)) &&
-      WRITERS[unwrap(callee.expression).text]?.has(callee.name.text) &&
+      WRITERS.get(unwrap(callee.expression).text)?.has(callee.name.text) &&
       node.arguments.length > 0 &&
       isPrototype(node.arguments[0])
     ) {

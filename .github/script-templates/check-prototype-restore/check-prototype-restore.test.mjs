@@ -100,6 +100,13 @@ describe('a plant on a prototype', () => {
     )
   })
 
+  /** A member call whose receiver is named like an inherited `Object.prototype` method (`hasOwnProperty.call`, `toString.call`) is an ordinary call and must not stop the scan. */
+  it('does not stop on a call through a name inherited from Object.prototype', () => {
+    const text =
+      "const { hasOwnProperty } = Object.prototype\nhasOwnProperty.call(o, 'x')\ntoString.call(1)\nconstructor.call(1)"
+    assert.deepEqual(found(text), [])
+  })
+
   /** A restore that sits in the `try` body, or before the plant, does not run when the test fails. */
   it('is still listed when the restore is in the try body and not in a finally', () => {
     const body =
