@@ -241,6 +241,25 @@ describe('an own-field test of the field on the variable, in the same function',
       assert.deepEqual(found(body, capture), ["2 'value'"], capture)
   })
 
+  /** A generator returns an iterator and an async function a promise, so a captured wrapper of either runs no test at its call and clears nothing, whether called directly or through a bind. */
+  it('does not take a generator or an async wrapper as an own-field test', () => {
+    const body =
+      "const d = Object.getOwnPropertyDescriptor(o, k)\nreturn own(d, 'value') ? d?.value : 0"
+    for (const capture of [
+      'const own = function* (a, b) { return Object.hasOwn(a, b) }',
+      'const own = async function (a, b) { return Object.hasOwn(a, b) }',
+      'const own = async (a, b) => Object.hasOwn(a, b)',
+      'const own = async function* (a, b) { return Object.hasOwn(a, b) }',
+      'const own = (function* (a, b) { return Object.hasOwn(a, b) }).bind(null)'
+    ])
+      assert.deepEqual(found(body, capture), ["2 'value'"], capture)
+    for (const capture of [
+      'const own = function (a, b) { return Object.hasOwn(a, b) }',
+      'const own = (a, b) => Object.hasOwn(a, b)'
+    ])
+      assert.deepEqual(found(body, capture), [], capture)
+  })
+
   /** Only `Function.prototype.call` turns a receiver into an argument, so a `call` of another object, or a bare one, makes the bound function no own-field test. */
   it('takes call.bind as turning the receiver into an argument only for Function.prototype.call', () => {
     const body =

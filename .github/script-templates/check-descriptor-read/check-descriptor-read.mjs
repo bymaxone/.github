@@ -131,6 +131,14 @@ function referenceName(node) {
   return ts.isPropertyAccessExpression(target) ? target.name.text : undefined
 }
 
+/** Whether calling a function leaves its body unrun: a generator returns an iterator and an async function a promise, so neither tests anything at the call. */
+function defersItsBody(fn) {
+  return (
+    fn.asteriskToken !== undefined ||
+    (ts.getCombinedModifierFlags(fn) & ts.ModifierFlags.Async) !== 0
+  )
+}
+
 /** Whether an expression is `Function.prototype.call`, the one `call` that runs its receiver on an object. */
 function isFunctionPrototypeCall(node) {
   const target = unwrap(node)
@@ -158,7 +166,7 @@ function kindOf(node, known = new Map()) {
   if (referenceName(value) === 'hasOwnProperty') return 'receiver'
   if (ts.isIdentifier(value)) return known.get(value.text)
   if (ts.isArrowFunction(value) || ts.isFunctionExpression(value))
-    return wrapsOwnTest(value, known) ? 'function' : undefined
+    return !defersItsBody(value) && wrapsOwnTest(value, known) ? 'function' : undefined
   if (!ts.isCallExpression(value)) return undefined
   const callee = unwrap(value.expression)
   if (ts.isPropertyAccessExpression(callee) && callee.name.text === 'bind') {
