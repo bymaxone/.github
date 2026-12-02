@@ -116,3 +116,21 @@ test('script-template-lint.yml: a template file with a non-ASCII name selects it
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// The placeholder refusal lists every tracked file and fails on a `.keep`; a quoted name ends in a quote, so the
+// pattern anchored at the end of the name never matched a `.keep` under a directory with a non-ASCII name.
+for (const workflow of ['node-lib-ci.yml', 'node-ci.yml', 'rust-ci.yml']) {
+  test(`${workflow}: the placeholder refusal sees a .keep under a non-ASCII directory, and an ASCII one`, () => {
+    const step = stepOf(workflow, "(^|/)\\.(git)?keep$");
+    assert.equal(step.name, 'Refuse empty-directory placeholders');
+    for (const [file, status] of [['ação/.keep', 1], ['docs/.gitkeep', 1], ['ação/real.md', 0]]) {
+      const dir = repoAdding(file);
+      try {
+        const r = spawnSync('bash', ['-c', step.run], { cwd: dir, env: { PATH: process.env.PATH, HOME: process.env.HOME }, encoding: 'utf8' });
+        assert.equal(r.status, status, `${file}: ${r.stdout}${r.stderr}`);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  });
+}
