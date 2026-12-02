@@ -363,6 +363,28 @@ describe('check-spec-headers', () => {
       expect(run(root, '{"files":["src/old.spec.ts"]}', '--base', 'HEAD').status).toBe(0)
     })
 
+    // Scenario: with `--base`, a base revision that has no baseline file, then a baseline listing a spec and an
+    // empty one. Expected: the listing fails, naming the spec, and the empty baseline passes. Why: a base
+    // without the file holds an empty baseline, so the change that introduces the file may list nothing.
+    it('treats a base revision without the baseline file as an empty baseline', () => {
+      const root = scratch({ 'src/old.spec.ts': HEADERLESS })
+      execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'base'], {
+        cwd: root,
+        env: ENV
+      })
+
+      const listed = run(root, '{"files":["src/old.spec.ts"]}', '--base', 'HEAD')
+
+      expect(listed.status).toBe(1)
+      expect(listed.output).toContain(
+        'src/old.spec.ts is on the baseline but the base revision does not have it'
+      )
+
+      writeFileSync(join(root, 'src/old.spec.ts'), GOOD)
+
+      expect(run(root, '{"files":[]}', '--base', 'HEAD').status).toBe(0)
+    })
+
     // Scenario: `--base` is the last argument, so it has no value. Expected: exit 2 naming the
     // option. Why: a truncated invocation must not read as "no base revision" and skip the widening check.
     it('refuses an option that has no value', () => {

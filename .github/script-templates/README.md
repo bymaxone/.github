@@ -159,6 +159,7 @@ a test body; only the callback of a `describe`-style grouping is a container. Sa
 in document order and a function within the limit is not counted, so adding a small function never renames an entry,
 while an offender that drops to the limit renumbers the same-named offenders after it. Wire it as
 `"check:function-length": "node scripts/check-function-length.mjs"`, with `--base origin/<default branch>` on pull requests.
+With `--base`, a revision without the baseline file counts as an empty baseline, so the change that introduces the file may list no entry.
 
 ## check-mutation-directives
 
@@ -265,7 +266,7 @@ Fails when a tracked spec does not open with a `/** */` block comment that says 
 words and names its layer (`@layer <layer>` opening its own line, or `Layer: <layer>.`), unless the spec is on a
 baseline that can only shrink (`scripts/spec-header-baseline.json`). A shebang line ahead of the comment is skipped.
 It is plain Node with no dependencies; the spec needs a jest that matches `src/**/*.spec.ts`. Wire it as
-`"check:spec-headers": "node scripts/check-spec-headers.mjs"`.
+`"check:spec-headers": "node scripts/check-spec-headers.mjs"`. With `--base`, a revision without the baseline file counts as an empty baseline, so the change that introduces the file may list no entry.
 
 ## stryker-scope
 
