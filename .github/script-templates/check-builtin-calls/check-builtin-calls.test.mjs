@@ -129,6 +129,20 @@ describe('what Stryker instrumented reads as', () => {
     assert.deepEqual(calls(`${text}\nxs.map(f)`), ['8 method map'])
   })
 
+  /** A function or variable of the library's own that only starts like a Stryker helper is source, so its calls are listed and not skipped as instrumentation. */
+  it('lists a call inside a declaration whose name only resembles a Stryker helper', () => {
+    assert.deepEqual(calls('function stryCov_user() { return Object.keys(x) }'), [
+      '1 static Object.keys'
+    ])
+    assert.deepEqual(calls('const stryMutAct_ = (o) => Object.keys(o)'), ['1 static Object.keys'])
+    assert.deepEqual(calls('function stryNS_9fa48x() { return Object.keys(x) }'), [
+      '1 static Object.keys'
+    ])
+    assert.deepEqual(calls('function mystryCov_9fa48() { return Object.keys(x) }'), [
+      '1 static Object.keys'
+    ])
+  })
+
   /** A literal key or an owner Stryker wrapped in its string switch and coverage comma is still the name the original asked for, so the call is listed and not dropped. */
   it('reads a member key and an owner under Stryker switches as the original', () => {
     assert.deepEqual(calls('xs[stryMutAct_9fa48("1") ? "" : (stryCov_9fa48("1"), "map")](f)'), [

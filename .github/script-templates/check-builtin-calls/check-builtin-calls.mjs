@@ -53,8 +53,8 @@ import { join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import ts from 'typescript'
 
-/** The helpers Stryker adds to an instrumented module. */
-const STRYKER = /^stry(?:MutAct|Cov|NS)_/
+/** The helpers Stryker adds to an instrumented module: its prefix and the hex id of the run, so a name of the library's own that only starts alike is source. */
+const STRYKER = /^stry(?:MutAct|Cov|NS)_[0-9a-f]+$/
 
 /** The built-ins whose prototype methods are listed. */
 const BUILT_INS = [
