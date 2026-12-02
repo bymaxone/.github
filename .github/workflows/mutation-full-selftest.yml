@@ -231,6 +231,30 @@ jobs:
           echo "Results only the merged file can reuse (single run's file records an unmatched test id): $extra"
           test "$(reused "$sreuse")" -eq "$(( $(reused "$creuse") + extra ))"
 
+
+      - name: A RuntimeError is listed, fails only in enforce mode, and passes when exempted
+        run: |
+          set -euo pipefail
+          # The fixture has no RuntimeError, so one is written into a copy of the merged report.
+          report="$RUNNER_TEMP/runtime-error.json"
+          exempt="$RUNNER_TEMP/runtime-error.exempt.json"
+          node -e '
+            const fs = require("fs");
+            const r = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + "/sharded/mutation.json", "utf8"));
+            const [file, data] = Object.entries(r.files)[0];
+            data.mutants[0].status = "RuntimeError";
+            const { start } = data.mutants[0].location;
+            fs.writeFileSync(process.env.RUNNER_TEMP + "/runtime-error.json", JSON.stringify(r));
+            fs.writeFileSync(process.env.RUNNER_TEMP + "/runtime-error.exempt.json", JSON.stringify([{ file, line: start.line, column: start.column, mutator: data.mutants[0].mutatorName, reason: "selftest" }]));
+          '
+          score() { node .github/scripts/mutation-shards/score.mjs --report "$report" --config stryker.config.json "$@"; }
+          score > "$RUNNER_TEMP/re-default.log"
+          grep -q '::warning title=Mutation runtime error::' "$RUNNER_TEMP/re-default.log"
+          if score --runtime-errors enforce > "$RUNNER_TEMP/re-enforce.log" 2>&1; then echo "enforce passed on an unexempted RuntimeError"; exit 1; fi
+          grep -q 'not named in the exemption file' "$RUNNER_TEMP/re-enforce.log"
+          score --runtime-errors enforce --exempt "$exempt" > "$RUNNER_TEMP/re-exempt.log"
+          grep -q '::warning title=Mutation runtime error::' "$RUNNER_TEMP/re-exempt.log"
+
   # Two things the fixture above cannot show: a path with a bracket, as a Next.js app has, reaches
   # Stryker as a pattern that matches it, and the inventory action reads a package that is in a
   # subdirectory. The package is written at run time, in a repository of its own inside the

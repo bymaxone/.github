@@ -342,11 +342,39 @@ jobs:
           mkdir -p node_modules/typescript
           tar -xzf "$tarball" -C node_modules/typescript --strip-components=1
 
+      # The runtime-error test scores a report with Stryker's own metrics library, as a caller's merge job
+      # does. Two packages, no other dependency: tarballs at exact versions, each checked against the sha512
+      # the registry publishes, unpacked where Node's resolution finds them. No package script runs.
+      - name: Fetch the mutation metrics libraries for the scoring test
+        env:
+          METRICS_VERSION: 3.7.3
+          METRICS_SHA512: B8QrP0ZomErzTPNlhrzKWPNBln+3afwBZPHv0Q7N8wZZTYxMptzb/Gdm3ExXVmioVYrtZAtsDs7W/T/b2AixOQ==
+          SCHEMA_SHA512: BHm3MYq+ckO+t5CtlG8zpqxc75rdJCkxVlE+fGuGJM3F7tNCQ/OW2N+TQVHN3BHsYa84+BFc6g3AwDYkUsw2MA==
+        run: |
+          set -euo pipefail
+          fetch() {
+            local package="$1" expected="$2" tarball="$RUNNER_TEMP/$1.tgz"
+            curl --fail --silent --show-error --location --proto '=https' --retry 3 --output "$tarball" \
+              "https://registry.npmjs.org/${package}/-/${package}-${METRICS_VERSION}.tgz"
+            actual=$(openssl dgst -sha512 -binary "$tarball" | openssl base64 -A)
+            if [ "$actual" != "$expected" ]; then
+              echo "::error title=${package}::the downloaded tarball does not match the pinned sha512"
+              exit 1
+            fi
+            mkdir -p "node_modules/${package}"
+            tar -xzf "$tarball" -C "node_modules/${package}" --strip-components=1
+          }
+          fetch mutation-testing-metrics "$METRICS_SHA512"
+          fetch mutation-testing-report-schema "$SCHEMA_SHA512"
+
       # The scripts use built-ins, plus the package fetched above. The step also holds the check that the
       # two copies of the "decide whether anything moved the score" step in mutation-full.yml are
       # identical, and the fixtures of the release-template family check, and the link-gate probe, whose
       # isolation test runs `unshare` and `setpriv` through the runner's passwordless sudo.
       - name: Run the tests
+        env:
+          # The scoring test fails, instead of skipping, when the step above did not leave the library in place.
+          MUTATION_METRICS_REQUIRED: '1'
         run: node --test '.github/scripts/*/*.test.mjs'
 
   # The `.spec.ts` guards the script templates carry run under Jest in the libraries. The job above runs the

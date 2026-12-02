@@ -29,7 +29,21 @@ const titlePattern = (title) =>
 // A symbol as the runner prints it: `Symbol()`. A description may hold one level of parentheses.
 const withoutSymbolDescriptions = (text) => text.replace(/Symbol\((?:[^()]|\([^()]*\))*\)/g, 'Symbol()');
 // Where the cause is a spec title built from a value of the code under test: a mutant changes the value, so the test's name changes with it.
-const TITLE_HINT = 'A test title may interpolate a value that a mutant changes (a string literal, a constant); use a fixed title for it.';
+const TITLE_HINT = 'A test title may interpolate a value that a mutant changes (a string literal, a constant); use a fixed title for it. A killer id in Vitest\'s `<file>#<name>` form is kept as written, so this is not the Vitest form.';
+// Vitest records a killer as `<spec file>#<full name>`, with the mutated value already in the name, so no listed test
+// carries that id. Stryker writes the same id into its own unsharded report, and the id names the same test there.
+const RUNNER_ID = /^[^#]+\.[cm]?[jt]sx?#./s;
+
+/**
+ * Keeps an unlisted killer id in the runner's `<file>#<name>` form exactly as written, when the part before the first
+ * `#` is a test file its shard lists. A Jest title that merely contains `x.ts#` has no such file before the `#`, so it
+ * stays refused. (An id of the merged numbering is a number, so it can never have this form.)
+ */
+export function keepRunnerId(id, listedFiles) {
+  if (!RUNNER_ID.test(id)) return undefined;
+  return listedFiles.has(id.slice(0, id.indexOf('#'))) ? id : undefined;
+}
+
 const testKey = (t) => `${t.name}\u0000${t.location?.start?.line ?? ''}:${t.location?.start?.column ?? ''}`;
 
 export function mergeReports(shardReports, plan, base) {
@@ -84,10 +98,14 @@ export function mergeReports(shardReports, plan, base) {
     return rows;
   };
 
-  const remap = (i, ids) => ids?.flatMap((id) => {
+  const remap = (i, ids, killers = false) => ids?.flatMap((id) => {
     const mapped = testIdMap[i].get(id);
     if (mapped !== undefined) return [mapped];
     const rows = rowsOf(i, String(id));
+    if (rows.length === 0 && killers) {
+      const kept = keepRunnerId(String(id), new Set(Object.keys(shardReports[i].testFiles ?? {})));
+      if (kept !== undefined) return [kept];
+    }
     if (rows.length === 0) throw new Error(`Shard ${i + 1} refers to test ${id}, which its testFiles do not list. ${TITLE_HINT}`);
     return rows;
   }).filter((id, at, all) => all.indexOf(id) === at);
@@ -103,7 +121,7 @@ export function mergeReports(shardReports, plan, base) {
         const merged = { ...m, id: String(nextMutant) };
         nextMutant += 1;
         if (m.coveredBy) merged.coveredBy = remap(i, m.coveredBy);
-        if (m.killedBy) merged.killedBy = remap(i, m.killedBy);
+        if (m.killedBy) merged.killedBy = remap(i, m.killedBy, true);
         if (m.testsCompleted !== undefined && Array.isArray(m.testsCompleted)) {
           merged.testsCompleted = remap(i, m.testsCompleted);
         }

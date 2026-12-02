@@ -386,7 +386,31 @@ out-of-memory restart of a worker as the target. With a checker configured, Stry
 | `incremental-file` | `reports/stryker-incremental.json` | where the cold run leaves Stryker's incremental file, relative to `working-directory`; it must be the `incrementalFile` of the caller's Stryker configuration. A per-push restore of that cache from a working directory other than the root has not been verified: check that the restore path of that job names the same file |
 | `selection-files` | `stryker.config.json`, `jest.stryker.config.ts`, `jest.config.ts` (one per line) | the files whose hash goes into the saved key, one pattern per line, relative to the repository root (`hashFiles` reads from the workspace root, not from `working-directory`). At least one pattern must match a file or the run fails before it starts; a pattern that is absolute, has a `..` component, or a first line starting with `--` or `#` is refused. A caller whose restore hashes other files passes the same list here |
 | `scope` | `''` | a name that lets one run call this workflow more than once (say, for two packages): it is appended as `-<scope>` to every artifact (`mutation-full`, `mutation-plan`, `mutation-shard-N` and its `-retry`) and to the baseline cache key, and the plan reads the previous weights from the report of the same scope. Lowercase letters, digits and hyphens, at most 40 characters; `retry` and `retry-…` are refused, because a scope `retry-x` would name the same artifact as the retry upload of scope `x`. Empty keeps every name as it has always been. Give each call in a run its own `working-directory` as well as its own scope: the per-push cache restore reads one fixed path, so only one scope's baseline can serve it |
+| `runtime-errors` | `warn` | with `shards` above 1, every RuntimeError mutant is listed (`file:line:column`, mutator) as a warning and in the job summary. Stryker leaves these out of the score's denominator, so a run that errors on many mutants can score well while measuring little. `warn` never fails on them; `enforce` fails the merge job on any that `runtime-errors-exempt` does not name |
+| `runtime-errors-exempt` | `scripts/mutation-runtime-errors.exempt.json` | the RuntimeError mutants `enforce` accepts, as `[{ "file", "line", "column", "mutator", "reason" }]`, one entry per mutant as the summary prints it (two mutants of one expression that share file, line, column and mutator need two entries; each entry exempts one); an entry that matches none is a warning, so a stale one gets removed. Absent at the default path means none; absent at a path you chose is an error |
+| `post-merge-command` | `""` | with `shards` above 1, a command run in the merge job after the merged report is scored and the inventory checked, before the baseline is saved; the report's path is in `MUTATION_REPORT`, relative to `working-directory`. A nonzero exit fails the job. It runs as a shell command: a literal, never event text |
 
+
+A caller with several scopes (one `working-directory` each) restores one baseline per scope. The cache
+version is a hash of the `path`, so an entry is found only by a restore that names the same path as the
+save, and a single restore cannot serve two packages:
+
+```yaml
+- name: Restore the auth baseline
+  uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+  with:
+    path: packages/auth/reports/stryker-incremental.json # the save's path, see below
+    key: stryker-incremental-${{ github.sha }}
+    restore-keys: |
+      stryker-incremental-
+```
+
+Repeat it with the other scope's path; each step finds only the entries saved under its own path. The path is the
+one the save uses: the working directory relative to the checkout, resolved, with no leading `./`, then
+`incremental-file` with its leading `./` removed. A caller with `working-directory: ./packages/auth` and
+`incremental-file: ./reports/stryker-incremental.json` restores `packages/auth/reports/stryker-incremental.json`,
+not `./packages/auth/./reports/stryker-incremental.json`; a restore that spells it differently finds nothing,
+and the run starts without a baseline.
 
 A file whose path holds `[` (a Next.js `app/[id]/page.js`) is run: the plan writes it into Stryker's
 `mutate` as `[[]`, because with Stryker 9.6.1 (measured) a plain `[id]` matches nothing and a backslash escape
