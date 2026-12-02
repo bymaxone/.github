@@ -454,7 +454,7 @@ out-of-memory restart of a worker as the target. With a checker configured, Stry
 | `concurrency`     | `0`                        | Stryker workers per shard; `0` keeps the caller's config. Size it to one runner   |
 | `stryker-config`  | `stryker.config.json`      | Read for `mutate`, and written back with per-shard overrides (a plain object)      |
 | `break-threshold` | _(config's `thresholds.break`)_ | Enforced once, on the merged score, because a shard scores only its slice    |
-| `inventory`       | `warn`                     | `warn`, `enforce` or `off`; compares the unit suite with the merged report        |
+| `inventory`       | `warn`                     | `warn`, `enforce` or `off`; compares the unit suite with the merged report, and in the `changes` job warns (or, under `enforce`, fails) on a spec the pull request added or moved that imports nothing from `src/` (a text check: `src/`, `@/` or `~/` in an import specifier counts; an exempt entry silences it) |
 | `full-command`    | `pnpm mutation:full`       | the command that runs the suite cold; it must delete the incremental file first, and runs as a shell command: a literal, never event text |
 | `score-paths`     | _(see the workflow)_ | pathspecs that can move the score; wider than the per-push glob on purpose (a changed test moves it too) |
 | `inventory-exempt` | `scripts/mutation-inventory.exempt.json` | spec files the run may leave out, as `[{ "file", "reason" }]` |

@@ -314,6 +314,47 @@ jobs:
             *) say true "The diff failed (exit $rc); measuring." ;;
           esac
 
+      - name: Flag added specs that import nothing from src
+        # A spec whose imports never reach src covers no mutant, so the mutation run never runs it and the
+        # inventory only finds it on the next cold run. This reads the specs the pull request added or moved
+        # (`AR`: a rename moves the path an exempt entry is matched on, and can drop the import), whether or not
+        # the gate measures. It is a text heuristic: an import specifier holding `src/`, or starting `@/` or `~/`,
+        # counts as reaching src; an alias spelled another way reads as no import, and an exempt entry silences it.
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          INVENTORY_MODE: ${{ inputs.inventory }}
+          INVENTORY_EXEMPT: ${{ inputs.inventory-exempt }}
+        run: |
+          set -u
+          [ "$INVENTORY_MODE" != off ] || exit 0
+          git rev-parse --verify --quiet 'HEAD^1^{commit}' >/dev/null || exit 0
+          added=$(git -c core.quotePath=false diff --name-only --diff-filter=AR --relative 'HEAD^1' HEAD) || exit 0
+          exempt=
+          if [ -f "$INVENTORY_EXEMPT" ] && exempt=$(jq -r '.[].file' "$INVENTORY_EXEMPT" 2>/dev/null); then :; else exempt=; fi
+          bad=0
+          while IFS= read -r file; do
+            [ -n "$file" ] || continue
+            case "$file" in
+              *.spec.[cm][jt]s | *.spec.[jt]s | *.spec.[jt]sx | *.test.[cm][jt]s | *.test.[jt]s | *.test.[jt]sx) ;;
+              *) continue ;;
+            esac
+            case "/$file" in
+              */src/*) continue ;;
+            esac
+            [ -f "$file" ] || continue
+            if grep -Eq "(from|require[(]|import[(]?)[[:space:]]*['\"][^'\"]*src/" "$file" ||
+              grep -Eq "(from|require[(]|import[(]?)[[:space:]]*['\"](@|~)/" "$file"; then continue; fi
+            if grep -Fxq -- "$file" <<<"$exempt"; then continue; fi
+            shown=$(printf '%s' "$file" | tr -d '\000-\037\177')
+            if [ "$INVENTORY_MODE" = enforce ]; then
+              echo "::error title=mutation-pr::$shown is a new or moved spec that imports nothing from src, so the mutation run never runs it. Import the code it tests, or list it in $INVENTORY_EXEMPT."
+              bad=1
+            else
+              echo "::warning title=mutation-pr::$shown is a new or moved spec that imports nothing from src, so the mutation run never runs it. Import the code it tests, or list it in $INVENTORY_EXEMPT."
+            fi
+          done <<<"$added"
+          exit "$bad"
+
   plan:
     name: Plan mutation shards
     needs: changes
