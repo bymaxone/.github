@@ -455,7 +455,7 @@ save, and a single restore cannot serve two packages:
     path: packages/auth/reports/stryker-incremental.json # the save's path, see below
     key: stryker-incremental-${{ github.sha }}
     restore-keys: |
-      stryker-incremental-${{ hashFiles('stryker.config.json', 'jest.config.ts') }}-
+      stryker-incremental-${{ hashFiles('stryker.config.json', 'jest.stryker.config.ts', 'jest.config.ts') }}-
       stryker-incremental-
 ```
 

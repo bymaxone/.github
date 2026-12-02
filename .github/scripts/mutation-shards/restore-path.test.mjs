@@ -123,3 +123,14 @@ test('the live restore selftest uses the README example inputs and the README sn
   assert.ok(selftest.includes(`          path: ${snippetPath}\n`), 'the restore job uses the README snippet path');
   assert.ok(selftest.includes(`[ "$SAVED_PATH" = "${snippetPath}" ]`), 'the assertion names the README path');
 });
+
+// The save hashes `selection-files` in the order given; a snippet that hashes fewer files, or the same ones in
+// another order, builds a prefix the save's key never has, and the fallback then takes any selection's baseline.
+test('the README snippet hashes the default selection-files, in order', () => {
+  const dflt = workflow.match(/^ {6}selection-files:\n(?: {8}.*\n)*? {8}default: \|-\n((?: {10}\S.*\n)+)/m);
+  assert.ok(dflt, 'mutation-full.yml gives selection-files a default');
+  const files = dflt[1].split('\n').filter(Boolean).map((l) => l.trim());
+  const hashed = restoreSection().match(/stryker-incremental-\$\{\{ hashFiles\(([^)]+)\) \}\}-/);
+  assert.ok(hashed, 'the snippet hashes selection files');
+  assert.deepEqual(hashed[1].split(',').map((a) => a.trim().replace(/^'|'$/g, '')), files);
+});

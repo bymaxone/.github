@@ -66,7 +66,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.paths.outputs.incremental }}
-          key: stryker-incremental-restore-selftest-${{ github.run_id }}-${{ github.run_attempt }}
+          key: restore-selftest-${{ github.run_id }}-${{ github.run_attempt }}
 
   restore:
     name: Restore it with the README snippet
@@ -86,9 +86,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: packages/auth/reports/stryker-incremental.json
-          key: stryker-incremental-restore-selftest-${{ github.sha }}
+          key: restore-selftest-${{ github.sha }}
           restore-keys: |
-            stryker-incremental-restore-selftest-${{ github.run_id }}-
+            restore-selftest-${{ github.run_id }}-
 
       # A different spelling of the same file is another path, hence another cache version.
       - name: Restore with a spelling the README warns against
@@ -96,9 +96,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ./packages/auth/./reports/stryker-incremental.json
-          key: stryker-incremental-restore-selftest-${{ github.sha }}
+          key: restore-selftest-${{ github.sha }}
           restore-keys: |
-            stryker-incremental-restore-selftest-${{ github.run_id }}-
+            restore-selftest-${{ github.run_id }}-
 
       - name: Assert what each restore found
         env:
