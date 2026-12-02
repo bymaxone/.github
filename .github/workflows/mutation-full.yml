@@ -68,6 +68,34 @@ on:
           at the default path means none.
         type: string
         default: scripts/mutation-inventory.exempt.json
+      runtime-errors:
+        description: >-
+          What to do with a RuntimeError mutant (one whose test run errored instead of killing or
+          missing it). Stryker leaves these out of the score's denominator, so a run that errors on
+          many mutants can score well while measuring little. Every one is listed, as a warning and
+          in the job summary, in either mode. `warn` (the default, so that adopting this release
+          turns nothing red) never fails on them; `enforce` fails the merge job on any that
+          `runtime-errors-exempt` does not name. Applies when `shards` is above 1, where the merged
+          report is scored.
+        type: string
+        default: warn
+      runtime-errors-exempt:
+        description: >-
+          JSON file naming the RuntimeError mutants `enforce` accepts, as `[{ "file", "line",
+          "column", "mutator", "reason" }]`, one entry per mutant, as the summary prints them. An
+          entry that matches no RuntimeError in the report is a warning, so a stale one gets
+          removed. Absent at the default path means none; absent at a path you chose is an error.
+        type: string
+        default: scripts/mutation-runtime-errors.exempt.json
+      post-merge-command:
+        description: >-
+          Command to run in the merge job after the merged report is scored and the inventory is
+          checked, before the baseline is saved. The report's path is in `MUTATION_REPORT`
+          (relative to `working-directory`). A nonzero exit fails the job. It runs as a shell
+          command: pass a literal, never text taken from an event (a PR title, a branch name).
+          Empty runs nothing.
+        type: string
+        default: ''
       inventory-jest-config:
         description: The library's unit Jest config, whose tests the mutation run must have run.
         type: string
@@ -152,7 +180,11 @@ on:
           It is the file the run saves to the cache and the one the inventory compares with, so it
           must be the `incrementalFile` of the caller's Stryker configuration. The per-push jobs
           restore only the default path, so a caller that changes it or the working directory
-          does not get the saved baseline back on its pushes.
+          does not get the saved baseline back on its pushes. A cache entry is found only by a
+          restore that names the same `path` (the path is part of the cache version, whatever the
+          key), so a caller with several scopes restores one baseline per scope, one
+          `actions/cache/restore` step each, with that scope's `working-directory/incremental-file`
+          as `path` and `stryker-incremental-` as `restore-keys`; see the README.
         type: string
         default: reports/stryker-incremental.json
       selection-files:
@@ -1267,15 +1299,22 @@ jobs:
           cp "$INCREMENTAL_FILE" reports/mutation/mutation.json
 
       - name: Score the merged report and enforce the break threshold
+        # Also lists every RuntimeError mutant, and with `runtime-errors: enforce` fails on one the
+        # exemption file does not name. An exemption file at the default path may be absent.
         env:
           STRYKER_CONFIG: ${{ inputs.stryker-config }}
           BREAK_THRESHOLD: ${{ inputs.break-threshold }}
           INCREMENTAL_FILE: ${{ inputs.incremental-file }}
+          RUNTIME_ERRORS: ${{ inputs.runtime-errors }}
+          RUNTIME_ERRORS_EXEMPT: ${{ inputs.runtime-errors-exempt }}
         run: |
           set -euo pipefail
           echo "### Mutation score" >> "$GITHUB_STEP_SUMMARY"
+          optional=()
+          [ "$RUNTIME_ERRORS_EXEMPT" = scripts/mutation-runtime-errors.exempt.json ] && optional=(--exempt-optional yes)
           node "$MUTATION_TOOLS/score.mjs" \
-            --report "$INCREMENTAL_FILE" --config "$STRYKER_CONFIG" --break "$BREAK_THRESHOLD"
+            --report "$INCREMENTAL_FILE" --config "$STRYKER_CONFIG" --break "$BREAK_THRESHOLD" \
+            --runtime-errors "$RUNTIME_ERRORS" --exempt "$RUNTIME_ERRORS_EXEMPT" "${optional[@]}"
 
       - name: Check the mutation run ran every unit test
         # On the MERGED report, and before the baseline is saved, for the reason the single job
@@ -1289,6 +1328,15 @@ jobs:
           node-options: ${{ inputs.inventory-node-options }}
           report: ${{ inputs.incremental-file }}
           working-directory: ${{ inputs.working-directory }}
+
+      - name: Run the caller's post-merge command
+        if: inputs.post-merge-command != ''
+        # The caller's own command, after the merge and before the baseline is saved: a nonzero exit
+        # fails the job, so a report it rejects never becomes the baseline. It has this job's
+        # permissions and no secret.
+        env:
+          MUTATION_REPORT: ${{ inputs.incremental-file }}
+        run: ${{ inputs.post-merge-command }}
 
       - name: Report time and CPU
         if: always()

@@ -1,0 +1,98 @@
+// Guards the RuntimeError listing and the fail mode of score.mjs, and their wiring in mutation-full.yml.
+// Layer: CI tooling.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { judgeRuntimeErrors, readExemptions, runtimeErrorsOf } from './score.mjs';
+
+const mutant = (status, line, column, mutatorName = 'StringLiteral') => ({ status, mutatorName, location: { start: { line, column } } });
+const report = {
+  files: {
+    'src/a.ts': { mutants: [mutant('Killed', 1, 1), mutant('RuntimeError', 4, 7), mutant('RuntimeError', 9, 2, 'BlockStatement')] },
+    'src/b.ts': { mutants: [mutant('Survived', 2, 2), mutant('RuntimeError', 5, 5)] },
+  },
+};
+const scratch = () => mkdtempSync(join(tmpdir(), 're-'));
+
+test('runtimeErrorsOf lists every RuntimeError mutant with its place and mutator, in report order', () => {
+  assert.deepEqual(runtimeErrorsOf(report), [
+    { file: 'src/a.ts', line: 4, column: 7, mutator: 'StringLiteral' },
+    { file: 'src/a.ts', line: 9, column: 2, mutator: 'BlockStatement' },
+    { file: 'src/b.ts', line: 5, column: 5, mutator: 'StringLiteral' },
+  ]);
+  assert.deepEqual(runtimeErrorsOf({}), []);
+});
+
+test('an exemption names one mutant exactly; the others stay, and an exemption that matches none is reported', () => {
+  const errors = runtimeErrorsOf(report);
+  const exempt = [
+    { file: 'src/a.ts', line: 4, column: 7, mutator: 'StringLiteral', reason: 'a' },
+    { file: 'src/a.ts', line: 9, column: 2, mutator: 'StringLiteral', reason: 'wrong mutator' },
+    { file: 'src/gone.ts', line: 1, column: 1, mutator: 'StringLiteral', reason: 'stale' },
+  ];
+  const { unexempt, unused } = judgeRuntimeErrors(errors, exempt);
+  assert.deepEqual(unexempt.map((e) => `${e.file}:${e.line}`), ['src/a.ts:9', 'src/b.ts:5']);
+  assert.deepEqual(unused.map((x) => x.file), ['src/a.ts', 'src/gone.ts']);
+});
+
+test('the exemption file: absent is empty only when optional, and an entry needs every field and a reason', () => {
+  const dir = scratch();
+  const missing = join(dir, 'none.json');
+  assert.deepEqual(readExemptions(missing, true), []);
+  assert.throws(() => readExemptions(missing, false), /does not exist/);
+  const write = (value) => {
+    const path = join(dir, 'e.json');
+    writeFileSync(path, JSON.stringify(value));
+    return path;
+  };
+  assert.throws(() => readExemptions(write({}), false), /JSON array/);
+  assert.throws(() => readExemptions(write([{ file: 'a', line: 1, column: 1, mutator: 'M', reason: ' ' }]), false), /entry 0/);
+  assert.throws(() => readExemptions(write([{ file: 'a', line: '1', column: 1, mutator: 'M', reason: 'r' }]), false), /entry 0/);
+  assert.equal(readExemptions(write([{ file: 'a', line: 1, column: 1, mutator: 'M', reason: 'r' }]), false).length, 1);
+});
+
+// The script end to end: the metrics library is Stryker's, so it is resolved from this repository's dependencies.
+function run(args) {
+  const dir = scratch();
+  const file = join(dir, 'merged.json');
+  writeFileSync(file, JSON.stringify({ schemaVersion: '2', thresholds: { high: 80, low: 60 }, files: Object.fromEntries(Object.entries(report.files).map(([f, d]) => [f, { language: 'typescript', source: 'x', mutants: d.mutants.map((m, i) => ({ id: String(i), ...m, replacement: 'x' })) }])) }));
+  const summary = join(dir, 'summary.md');
+  const done = spawnSync('node', [new URL('./score.mjs', import.meta.url).pathname, '--report', file, '--config', join(dir, 'c.json'), ...args], {
+    encoding: 'utf8',
+    env: { ...process.env, GITHUB_STEP_SUMMARY: summary },
+  });
+  return { ...done, summary: (() => { try { return readFileSync(summary, 'utf8'); } catch { return ''; } })(), dir };
+}
+const ready = (() => { try { return spawnSync('node', ['-e', "require.resolve('mutation-testing-metrics')"], { cwd: new URL('../../../template-specs/', import.meta.url).pathname }).status === 0; } catch { return false; } })();
+
+test('the merged report: default passes and lists, enforce fails, an exempted set passes', { skip: !ready && 'mutation-testing-metrics is not installed here' }, () => {
+  const config = (dir) => writeFileSync(join(dir, 'c.json'), '{}');
+  const all = JSON.stringify(runtimeErrorsOf(report).map((e) => ({ ...e, reason: 'measured' })));
+  const first = run([]);
+  assert.equal(first.status, 0, first.stderr);
+  assert.equal((first.stdout.match(/::warning title=Mutation runtime error::/g) ?? []).length, 3);
+  assert.match(first.summary, /Runtime errors \(3, 3 not exempt\)/);
+  const enforced = run(['--runtime-errors', 'enforce']);
+  assert.equal(enforced.status, 1);
+  assert.match(enforced.stderr, /3 runtime error mutant\(s\) are not named/);
+  const dir = scratch();
+  config(dir);
+  writeFileSync(join(dir, 'x.json'), all);
+  const exempted = run(['--runtime-errors', 'enforce', '--exempt', join(dir, 'x.json')]);
+  assert.equal(exempted.status, 0, exempted.stderr);
+  assert.match(exempted.summary, /3 runtime|Runtime errors \(3, 0 not exempt\)/);
+  assert.equal(run(['--runtime-errors', 'bogus']).status, 1);
+});
+
+test('mutation-full wires the three inputs with safe defaults, and the command goes through env and a command input', () => {
+  const text = readFileSync(new URL('../../workflows/mutation-full.yml', import.meta.url), 'utf8');
+  assert.match(text, /runtime-errors:\n(?:        .*\n)+?        default: warn\n/);
+  assert.match(text, /runtime-errors-exempt:\n(?:        .*\n)+?        default: scripts\/mutation-runtime-errors\.exempt\.json\n/);
+  assert.match(text, /post-merge-command:\n(?:        .*\n)+?        default: ''\n/);
+  assert.match(text, /if: inputs\.post-merge-command != ''\n(?:.*\n){0,6}?\s+env:\n\s+MUTATION_REPORT: \$\{\{ inputs\.incremental-file \}\}\n\s+run: \$\{\{ inputs\.post-merge-command \}\}/);
+  // The default must keep today's behaviour: the listing is the only change, and the step takes the mode from the input.
+  assert.match(text, /RUNTIME_ERRORS: \$\{\{ inputs\.runtime-errors \}\}/);
+});

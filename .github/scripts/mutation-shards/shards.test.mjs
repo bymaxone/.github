@@ -7,7 +7,7 @@ import { assertPlan, expandMutate, partition, planSummary, weightFunction, weigh
 import { chooseRun } from './weights-run.mjs';
 import { buildShardConfig } from './shard-config.mjs';
 import { encodeMutateEntry, holdsUnsafeGlob } from './lib.mjs';
-import { mergeReports } from './merge.mjs';
+import { keepRunnerId, mergeReports } from './merge.mjs';
 import { diff, index, unmatchedTestRefs } from './compare.mjs';
 import { collect } from './collect.mjs';
 import { chmodSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync, rmSync } from 'node:fs';
@@ -405,6 +405,51 @@ test('the refusal of an id no listed test matches says that a title built from a
   const { one, two, plan } = shardReports();
   one.files['a.ts'].mutants[0].killedBy = ['suite exposes the exact literal ""'];
   assert.throws(() => mergeReports([one, two], plan, {}), /do not list\. A test title may interpolate a value that a mutant changes/);
+});
+
+// Vitest records a killer as `<spec file>#<full name>` with the mutated value already in the name, so no listed test
+// carries that id; Stryker writes the same id into its own unsharded report. The merge keeps it as written.
+test('mergeReports keeps a Vitest killer id that no listed test carries, as written', () => {
+  const { one, two, plan } = shardReports();
+  const id = 'src/routeMetadata.test.ts#every route > describes  as the rule says';
+  one.files['a.ts'].mutants[0].killedBy = [id];
+  const merged = mergeReports([one, two], plan, {});
+  assert.deepEqual(merged.files['a.ts'].mutants[0].killedBy, [id]);
+});
+
+test('mergeReports keeps a Vitest killer id beside a listed one, and still maps a Jest it.each title to its rows', () => {
+  const { one, two, plan } = shardReports();
+  const t = (id, name, line) => ({ id, name, location: { start: { line, column: 1 } } });
+  one.testFiles['x.spec.ts'] = { tests: [t('0', 'suite refuses the header cookie', 5), t('1', 'suite refuses the header host', 5)] };
+  const id = 'src/x.test.ts#suite > refuses the header ';
+  one.files['a.ts'].mutants[0].killedBy = ['suite refuses the header %s', id];
+  const merged = mergeReports([one, two], plan, {});
+  const names = new Map();
+  for (const data of Object.values(merged.testFiles)) for (const x of data.tests) names.set(x.id, x.name);
+  const killers = merged.files['a.ts'].mutants[0].killedBy;
+  assert.ok(killers.includes(id));
+  assert.deepEqual(killers.filter((k) => k !== id).map((k) => names.get(k)).sort(), ['suite refuses the header cookie', 'suite refuses the header host']);
+});
+
+test('a Vitest killer id is kept only for a killer: an unlisted covering id in that form is still refused', () => {
+  const { one, two, plan } = shardReports();
+  one.files['a.ts'].mutants[0].coveredBy = ['src/a.test.ts#nothing lists this'];
+  assert.throws(() => mergeReports([one, two], plan, {}), /refers to test src\/a\.test\.ts#nothing lists this/);
+});
+
+test('an id that does not have the Vitest form is refused as before, so a typo in a title does not pass', () => {
+  const { one, two, plan } = shardReports();
+  one.files['a.ts'].mutants[0].killedBy = ['a.test.ts nothing lists this'];
+  assert.throws(() => mergeReports([one, two], plan, {}), /refers to test a\.test\.ts nothing lists this/);
+  one.files['a.ts'].mutants[0].killedBy = ['#no file part'];
+  assert.throws(() => mergeReports([one, two], plan, {}), /refers to test #no file part/);
+});
+
+test('keepRunnerId refuses an id that equals an id of the joined numbering, and only then', () => {
+  const id = 'src/a.test.ts#name';
+  assert.equal(keepRunnerId(id, new Set(['0', '1'])), id);
+  assert.throws(() => keepRunnerId(id, new Set(['0', id])), /equals an id of the merged numbering/);
+  assert.equal(keepRunnerId('plain title', new Set(['plain title'])), undefined);
 });
 
 test('mergeReports still refuses an unformatted title that no listed test matches', () => {

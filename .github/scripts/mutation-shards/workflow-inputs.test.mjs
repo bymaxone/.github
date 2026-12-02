@@ -19,7 +19,7 @@ const files = [
 
 // Inputs that are commands by design; a numeric input (`type: number`) cannot carry text.
 const COMMAND_INPUTS = new Set([
-  'unit-command', 'e2e-api-command', 'build-command', 'full-command', 'mutation-command', 'post-install',
+  'unit-command', 'e2e-api-command', 'build-command', 'full-command', 'post-merge-command', 'mutation-command', 'post-install',
   'coverage-fail-under',
 ]);
 // Expressions whose value is fixed by GitHub or by this workflow, not by an event's author. The
@@ -88,7 +88,7 @@ test('the inputs that are commands say so, and the ones that are values are chec
     ['workflows/node-ci.yml', ['unit-command', 'e2e-api-command', 'post-install']],
     ['workflows/node-lib-ci.yml', ['unit-command', 'build-command', 'post-install']],
     ['workflows/rust-ci.yml', ['mutation-command']],
-    ['workflows/mutation-full.yml', ['full-command']],
+    ['workflows/mutation-full.yml', ['full-command', 'post-merge-command']],
     ['actions/setup-node-pnpm/action.yml', ['post-install']],
   ]) {
     const text = read(file);
