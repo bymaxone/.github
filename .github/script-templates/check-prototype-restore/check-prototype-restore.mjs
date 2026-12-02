@@ -21,7 +21,9 @@
  * an after hook of that scope, names the same prototype, and is an assignment, a `delete` or `Reflect.deleteProperty`, or one of the
  * calls above on it. It names the same property when both write the property out; when either does not (a key
  * held in a variable, `defineProperties`, `assign`) the prototype alone is compared. A statement in such a
- * place is a restore and is never a plant itself.
+ * place is a restore and is never a plant itself. A `try` counts only where the plant runs when the `try` does: a `try` around the
+ * registration of a test (`it`, `test`, `describe`, a hook, with the modifiers `only`, `skip`, `each`, `serial` and the like) is not read as the
+ * restore of a plant made in the callback, since its `finally` has run before the test starts; a hook around it still is.
  *
  * Usage: node scripts/check-prototype-restore.mjs [--root <dir>] [--json]
  *
@@ -35,7 +37,10 @@
  * target, a replaced `.prototype` itself or an alias of the prototype held in a variable is not a plant
  * here, and a `delete` is a restore but never a plant. A restore that a helper function performs is not seen, nor is a hook handed a function by name (`afterEach(restoreAll)`):
  * only the statements written in the hook or the `finally` block are. Restoration through a mock library's
- * own reset (`jest.restoreAllMocks`) is not seen.
+ * own reset (`jest.restoreAllMocks`) is not seen. A call chain is a registration only when every word after the
+ * registrar is a known modifier or registrar, so a runner's other registration words (Vitest `skipIf`, `runIf`, `for`) are read as
+ * ordinary calls, and a `try` around them still counts as a restore; a function passed to `it.each(...)` itself is read as a
+ * registered callback.
  */
 
 import { readdirSync, readFileSync, realpathSync } from 'node:fs'
