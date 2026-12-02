@@ -1,0 +1,169 @@
+{
+  "description": "Hosts the harden-runner agent logged in audit mode for real runs of the reusable osv-scanner.yml (job 'scan / OSV vulnerability scan') in public bymaxone libraries, read from each job log's post-step lines (collected on 2026-12-02). Each host is a host an endpoint call or a DNS resolution named. The runs are the sample; a host's count is how many of those runs saw it. The scanner image is pulled from ghcr.io while the job is set up, before the Harden runner step, so ghcr.io does not appear.",
+  "runs": [
+    {
+      "repo": "icons",
+      "run": 45666297047
+    },
+    {
+      "repo": "icons",
+      "run": 46330784804
+    },
+    {
+      "repo": "icons",
+      "run": 46331028244
+    },
+    {
+      "repo": "nest-ai-tokens",
+      "run": 46719287383
+    },
+    {
+      "repo": "nest-ai-tokens",
+      "run": 46839332786
+    },
+    {
+      "repo": "nest-ai-tokens",
+      "run": 46841187926
+    },
+    {
+      "repo": "nest-auth",
+      "run": 46839736539
+    },
+    {
+      "repo": "nest-auth",
+      "run": 46842215562
+    },
+    {
+      "repo": "nest-auth",
+      "run": 46844040669
+    },
+    {
+      "repo": "nest-cache",
+      "run": 46834308592
+    },
+    {
+      "repo": "nest-cache",
+      "run": 46841577343
+    },
+    {
+      "repo": "nest-cache",
+      "run": 46842322706
+    },
+    {
+      "repo": "nest-config",
+      "run": 46799630426
+    },
+    {
+      "repo": "nest-config",
+      "run": 46803347352
+    },
+    {
+      "repo": "nest-config",
+      "run": 46803947488
+    },
+    {
+      "repo": "nest-core",
+      "run": 46832283224
+    },
+    {
+      "repo": "nest-core",
+      "run": 46834575112
+    },
+    {
+      "repo": "nest-logger",
+      "run": 46764258033
+    },
+    {
+      "repo": "nest-logger",
+      "run": 46765019848
+    },
+    {
+      "repo": "nest-logger",
+      "run": 46765743097
+    },
+    {
+      "repo": "nest-notification",
+      "run": 46799094873
+    },
+    {
+      "repo": "nest-notification",
+      "run": 46825592196
+    },
+    {
+      "repo": "nest-notification",
+      "run": 46832811497
+    },
+    {
+      "repo": "nest-queue",
+      "run": 46570022747
+    },
+    {
+      "repo": "nest-queue",
+      "run": 46607697974
+    },
+    {
+      "repo": "nest-queue",
+      "run": 46608747118
+    },
+    {
+      "repo": "nest-realtime",
+      "run": 46843227977
+    },
+    {
+      "repo": "nest-realtime",
+      "run": 46844313971
+    },
+    {
+      "repo": "nest-realtime",
+      "run": 46844442599
+    },
+    {
+      "repo": "nest-storage",
+      "run": 46834931886
+    },
+    {
+      "repo": "nest-storage",
+      "run": 46837459181
+    },
+    {
+      "repo": "nest-storage",
+      "run": 46838112216
+    },
+    {
+      "repo": "nest-subscription",
+      "run": 46609079715
+    },
+    {
+      "repo": "nest-subscription",
+      "run": 46703113281
+    },
+    {
+      "repo": "nest-subscription",
+      "run": 46704023673
+    },
+    {
+      "repo": "nest-telemetry",
+      "run": 46572927426
+    },
+    {
+      "repo": "nest-telemetry",
+      "run": 46702382243
+    },
+    {
+      "repo": "nest-telemetry",
+      "run": 46703563775
+    }
+  ],
+  "hosts": {
+    "api.osv.dev": 38,
+    "api.snapcraft.io": 4,
+    "github.com": 38,
+    "hosted-compute-watchdog-gccus02-01.githubapp.com": 1,
+    "hosted-compute-watchdog-gccus02-02.githubapp.com": 1,
+    "hosted-compute-watchdog-prod-eus-01.githubapp.com": 1,
+    "hosted-compute-watchdog-prod-eus-02.githubapp.com": 2,
+    "hosted-compute-watchdog-prod-iad-02.githubapp.com": 2,
+    "prod.app-api.stepsecurity.io": 38,
+    "results-receiver.actions.githubusercontent.com": 25
+  }
+}

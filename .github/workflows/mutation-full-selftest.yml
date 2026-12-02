@@ -142,7 +142,7 @@ jobs:
     if: github.event_name != 'pull_request'
     permissions:
       contents: read
-      actions: read # the plan job lists the last successful run
+      actions: read # the single job's baseline step runs `gh run list`
     uses: ./.github/workflows/mutation-full.yml
     with:
       scope: single
