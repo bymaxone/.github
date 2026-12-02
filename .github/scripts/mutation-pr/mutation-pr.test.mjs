@@ -323,17 +323,30 @@ test("the verdict-file predicate is node-lib-ci's, plus the one line that names 
   assert.equal(ours.filter((line) => line.trim() !== lockLine).join('\n'), heredoc(libScript));
 });
 
-test('the selftest accepts a cold measured call for every file the plan treats as a verdict file it can be triggered by', () => {
-  const doc = JSON.parse(
+test("the selftest excuses a cold measured call for exactly the triggering paths the plan drops the baseline for", () => {
+  const selftest = JSON.parse(
     execFileSync('ruby', ['-e', RUBY], { input: readFileSync(new URL('../../workflows/mutation-pr-selftest.yml', import.meta.url), 'utf8'), encoding: 'utf8' }),
   );
-  const run = Object.values(doc.jobs).flatMap((j) => j.steps ?? []).map((st) => st.run ?? '').find((r) => r.includes('MEASURED_BASELINE'));
-  assert.ok(run, 'the selftest no longer checks the measured baseline');
-  const pattern = run.match(/grep -qE '([^']+)' <<<"\$changed"/)?.[1];
-  assert.ok(pattern, 'the cold-start allowlist was not found');
-  // The selftest runs on a change to any of these and the plan drops the baseline for each of them,
-  // so a cold start there is the gate working and must not read as a failure.
-  for (const file of ['pnpm-lock.yaml', 'package.json', 'pnpm-workspace.yaml', 'stryker.config.json', 'jest.config.js', 'tsconfig.json', 'test/helper.ts']) {
-    assert.ok(new RegExp(pattern.replace(/^\^/, '^')).test(file), `${file} is not accepted as a reason to start cold`);
+  const run = Object.values(selftest.jobs).flatMap((j) => j.steps ?? []).map((st) => st.run ?? '').find((r) => r.includes('MEASURED_BASELINE'));
+  const pattern = run?.match(/grep -qE '([^']+)' <<<"\$changed"/)?.[1];
+  assert.ok(pattern, 'the cold-start allowlist was not found in the selftest');
+  const excused = new RegExp(pattern);
+  // Every path that triggers the selftest, by the workflow's own list: where the plan drops the baseline the
+  // measured call starts cold on purpose and the selftest must say so; where it keeps it, a cold start is a
+  // failure and the selftest must not excuse it.
+  const on = selftest.on ?? selftest.true;
+  const triggers = on.pull_request.paths.map((path) => path.replace('**', 'sample.txt'));
+  assert.ok(triggers.length >= 5, 'the selftest lists too few paths to say anything about them');
+  for (const path of triggers) {
+    const { dir, key } = repoWith((d) => {
+      mkdirSync(join(d, path, '..'), { recursive: true });
+      const body = path === 'package.json'
+        ? JSON.stringify({ name: 'x', scripts: { build: 'tsc', mutation: 'stryker run' }, dependencies: { a: '2.0.0' } })
+        : `changed ${path}\n`;
+      writeFileSync(join(d, path), body);
+    });
+    const dropped = plan(dir, { MATCHED: key }).outputs.baseline === '';
+    rmSync(dir, { recursive: true, force: true });
+    assert.equal(excused.test(path), dropped, `${path}: the plan ${dropped ? 'drops' : 'keeps'} the baseline but the selftest ${excused.test(path) ? 'excuses' : 'does not excuse'} a cold start`);
   }
 });
