@@ -165,6 +165,7 @@ function wrapsOwnTest(fn) {
   if (!object || !key || !ts.isIdentifier(object) || !ts.isIdentifier(key)) return false
   let wraps = false
   const visit = (node) => {
+    if (ts.isFunctionLike(node)) return
     if (ts.isCallExpression(node)) {
       const callee = unwrap(node.expression)
       const viaCall = ts.isPropertyAccessExpression(callee) && callee.name.text === 'call'
@@ -182,12 +183,20 @@ function wrapsOwnTest(fn) {
   return wraps
 }
 
-/** The names of `const` declarations whose initializer is an own-field test of its first argument. */
+/**
+ * The names of `const` declarations whose initializer is an own-field test of its first argument,
+ * with how `.call` reaches the object: `receiver` for an unbound `hasOwnProperty`, which takes it as
+ * `this`, and `function` for everything else, which takes it as its first argument.
+ */
 function ownTestNames(sf) {
-  const found = new Set()
+  const found = new Map()
   const visit = (node) => {
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
-      if (testsFirstArgument(node.initializer)) found.add(node.name.text)
+      if (testsFirstArgument(node.initializer))
+        found.set(
+          node.name.text,
+          referenceName(node.initializer) === 'hasOwnProperty' ? 'receiver' : 'function'
+        )
     }
     ts.forEachChild(node, visit)
   }
@@ -246,16 +255,24 @@ export function descriptorReads(path, text) {
     }
     if (ts.isCallExpression(node)) {
       const callee = unwrap(node.expression)
-      const [subject, key] = node.arguments
       const direct =
         isBuiltin(callee, 'hasOwn') ||
         (ts.isIdentifier(callee) && (hasOwnAliases.has(callee.text) || testers.has(callee.text)))
-      const through =
-        ts.isPropertyAccessExpression(callee) &&
-        callee.name.text === 'call' &&
-        (memberName(unwrap(callee.expression)) === 'hasOwnProperty' ||
-          (ts.isIdentifier(unwrap(callee.expression)) &&
-            testers.has(unwrap(callee.expression).text)))
+      const target =
+        ts.isPropertyAccessExpression(callee) && callee.name.text === 'call'
+          ? unwrap(callee.expression)
+          : undefined
+      const isReceiver =
+        target !== undefined &&
+        (memberName(target) === 'hasOwnProperty' ||
+          (ts.isIdentifier(target) && testers.get(target.text) === 'receiver'))
+      const isFunction =
+        target !== undefined &&
+        !isReceiver &&
+        (isBuiltin(target, 'hasOwn') ||
+          (ts.isIdentifier(target) && (hasOwnAliases.has(target.text) || testers.has(target.text))))
+      const [subject, key] = isFunction ? node.arguments.slice(1) : node.arguments
+      const through = isReceiver || isFunction
       if (
         (direct || through) &&
         subject !== undefined &&

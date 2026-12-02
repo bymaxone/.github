@@ -140,6 +140,38 @@ describe('an own-field test of the field on the variable, in the same function',
     assert.deepEqual(found(body, before), ["2 'value'"])
   })
 
+  /** A wrapper that only returns a function never runs the test, so its truthy result clears nothing; a function nested in a wrapper is not the wrapper's own test. */
+  it('does not clear a read through a wrapper that returns a function holding the test', () => {
+    const body =
+      "const d = Object.getOwnPropertyDescriptor(o, k)\nreturn own(d, 'value') ? d?.value : 0"
+    for (const capture of [
+      'const own = (x: object, key: string) => () => Object.hasOwn(x, key)',
+      'const own = (x: object, key: string) => { const t = () => Object.hasOwn(x, key); return t }'
+    ])
+      assert.deepEqual(found(body, capture), ["2 'value'"], capture)
+  })
+
+  /** `.call` hands the object over as the receiver of an unbound `hasOwnProperty` and as the first argument after the receiver for `hasOwn` and a wrapper. */
+  it('reads the object of a captured test through `.call` by its calling convention', () => {
+    const read = (call) =>
+      `const d = Object.getOwnPropertyDescriptor(o, k)\nreturn ${call} ? d?.value : 0`
+    for (const [capture, call] of [
+      ['const own = Object.hasOwn', "own.call(null, d, 'value')"],
+      [
+        'const own = (x: object, key: string) => Object.hasOwn(x, key)',
+        "own.call(null, d, 'value')"
+      ],
+      ['const own = Object.prototype.hasOwnProperty', "own.call(d, 'value')"]
+    ])
+      assert.deepEqual(found(read(call), capture), [], call)
+    for (const [capture, call] of [
+      ['const own = Object.hasOwn', "own.call(d, 'value')"],
+      ['const own = (x: object, key: string) => Object.hasOwn(x, key)', "own.call(d, 'value')"],
+      ['const own = Object.prototype.hasOwnProperty', "own.call(null, d, 'value')"]
+    ])
+      assert.deepEqual(found(read(call), capture), ["2 'value'"], call)
+  })
+
   /** `hasOwn` ignores its receiver, so binding it to any receiver is still an own-field test; only a bound `hasOwnProperty` asks about the receiver. */
   it('clears the read through a hasOwn bound to any receiver', () => {
     const body =
