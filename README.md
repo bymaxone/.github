@@ -392,7 +392,9 @@ jobs:
   none found, the shards measure cold and the run says so (a warning, and an empty `baseline` output). Nothing here
   saves a cache: a pull request's ref cannot write a baseline the default branch reads. The baseline is used only if no
   verdict file changed between its commit (read off the key) and the merge commit; the step
-  `Keep the baseline only if no verdict file changed since its commit` holds the list. Otherwise, and when the commit cannot be fetched or `working-directory` is not the root, the shards
+  `Keep the baseline only if no verdict file changed since its commit` holds the list; it includes `pnpm-lock.yaml`
+  and the file `node-version-file` names. Put that file in `selection-files` as well, so the baseline `mutation-full`
+  saves is keyed to it too. Otherwise, and when the commit cannot be fetched or `working-directory` is not the root, the shards
   measure cold and the run says why.
 - **The gate** diffs the pull request's merge commit against its first parent over `gate-paths` (default: `mutation-full`'s
   `score-paths`). An unreadable diff, a missing parent, an empty list or a version file that does not resolve measures.

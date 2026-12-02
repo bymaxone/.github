@@ -307,46 +307,48 @@ test('a baseline is dropped when it cannot be tied to a commit that is here or c
   rmSync(dir, { recursive: true, force: true });
 });
 
-test("the verdict-file predicate is node-lib-ci's, plus the one line that names the lockfile", () => {
-  const lib = JSON.parse(
-    execFileSync('ruby', ['-e', RUBY], { input: readFileSync(new URL('../../workflows/node-lib-ci.yml', import.meta.url), 'utf8'), encoding: 'utf8' }),
-  );
-  const heredoc = (script) => script.match(/<<'EOF'\n([\s\S]*?)\nEOF\n/)?.[1];
-  const libScript = Object.values(lib.jobs).flatMap((j) => j.steps ?? []).map((s) => s.run ?? '').find((r) => r.includes('verdict-files.sh" <<'));
-  assert.ok(libScript, 'node-lib-ci no longer writes verdict-files.sh');
-  const ours = heredoc(verdictsStep().run).split('\n');
-  // node-lib-ci does not look at pnpm-lock.yaml, so a lockfile-only change keeps a stale baseline there.
-  // Until it does, the two lists differ by exactly this line and nothing else.
-  const lockLine = "if grep -qxF 'pnpm-lock.yaml' <<<\"$names\"; then return 0; fi";
-  const extra = ours.filter((line) => line.trim() === lockLine);
-  assert.equal(extra.length, 1, 'the predicate names the lockfile exactly once');
-  assert.equal(ours.filter((line) => line.trim() !== lockLine).join('\n'), heredoc(libScript));
+test('the plan passes the caller\'s Node version file to the predicate, so a change to only that file drops the baseline', () => {
+  assert.equal(verdictsStep().env.NODE_VERSION_FILE, '${{ inputs.node-version-file }}');
+  const { dir, key } = repoWith((d) => writeFileSync(join(d, '.nvmrc'), '24\n'));
+  assert.equal(plan(dir, { MATCHED: key, NODE_VERSION_FILE: '.nvmrc' }).outputs.baseline, '', 'the file is named');
+  assert.equal(plan(dir, { MATCHED: key, NODE_VERSION_FILE: '' }).outputs.baseline, key, 'no file is named: an unrelated file');
+  rmSync(dir, { recursive: true, force: true });
 });
 
-test("the selftest excuses a cold measured call for exactly the triggering paths the plan drops the baseline for", () => {
+// The selftest runs the real predicate on its own pull request's change instead of listing the files again, so
+// it excuses a cold measured call exactly where the plan drops the baseline. Run here as written, for every
+// path that triggers the selftest and for the manifest changes the plan tells apart.
+test('the selftest excuses a cold measured call exactly where the plan drops the baseline', () => {
   const selftest = JSON.parse(
     execFileSync('ruby', ['-e', RUBY], { input: readFileSync(new URL('../../workflows/mutation-pr-selftest.yml', import.meta.url), 'utf8'), encoding: 'utf8' }),
   );
-  const run = Object.values(selftest.jobs).flatMap((j) => j.steps ?? []).map((st) => st.run ?? '').find((r) => r.includes('MEASURED_BASELINE'));
-  const pattern = run?.match(/grep -qE '([^']+)' <<<"\$changed"/)?.[1];
-  assert.ok(pattern, 'the cold-start allowlist was not found in the selftest');
-  const excused = new RegExp(pattern);
-  // Every path that triggers the selftest, by the workflow's own list: where the plan drops the baseline the
-  // measured call starts cold on purpose and the selftest must say so; where it keeps it, a cold start is a
-  // failure and the selftest must not excuse it.
+  const assertion = Object.values(selftest.jobs).flatMap((j) => j.steps ?? []).find((st) => (st.run ?? '').includes('MEASURED_BASELINE'));
+  assert.ok(assertion, 'the selftest no longer checks the measured baseline');
+  const real = readFileSync(new URL('../../workflows/mutation-pr.yml', import.meta.url), 'utf8');
+  const manifest = (patch) => (d) => writeFileSync(join(d, 'package.json'), JSON.stringify({ name: 'x', version: '1.0.0', scripts: { build: 'tsc', mutation: 'stryker run' }, dependencies: { a: '1.0.0' }, ...patch }));
   const on = selftest.on ?? selftest.true;
-  const triggers = on.pull_request.paths.map((path) => path.replace('**', 'sample.txt'));
-  assert.ok(triggers.length >= 5, 'the selftest lists too few paths to say anything about them');
-  for (const path of triggers) {
-    const { dir, key } = repoWith((d) => {
+  const cases = Object.fromEntries(on.pull_request.paths.map((path) => [path.replace('**', 'sample.txt'), null]));
+  assert.ok(Object.keys(cases).length >= 5, 'the selftest lists too few paths to say anything about them');
+  for (const path of Object.keys(cases)) {
+    cases[path] = (d) => {
       mkdirSync(join(d, path, '..'), { recursive: true });
-      const body = path === 'package.json'
-        ? JSON.stringify({ name: 'x', scripts: { build: 'tsc', mutation: 'stryker run' }, dependencies: { a: '2.0.0' } })
-        : `changed ${path}\n`;
-      writeFileSync(join(d, path), body);
+      if (path === 'package.json') manifest({ dependencies: { a: '2.0.0' } })(d);
+      else writeFileSync(join(d, path), `changed ${path}\n`);
+    };
+  }
+  cases['package.json: the version only'] = manifest({ version: '2.0.0' });
+  cases['package.json: the build script only'] = manifest({ scripts: { build: 'tsc -b', mutation: 'stryker run' } });
+  for (const [name, change] of Object.entries(cases)) {
+    const { dir, key } = repoWith((d) => {
+      mkdirSync(join(d, '.github', 'workflows'), { recursive: true });
+      writeFileSync(join(d, '.github', 'workflows', 'mutation-pr.yml'), real);
+      change(d);
     });
     const dropped = plan(dir, { MATCHED: key }).outputs.baseline === '';
+    const env = { RUNNER_TEMP: mkdtempSync(join(tmpdir(), 'mpr-st-')), DOCS_RESULT: 'success', DOCS_RUN: 'false', MEASURED_RESULT: 'success', MEASURED_RUN: 'true', MEASURED_BASELINE: '', COLD_RESULT: 'success', COLD_RUN: 'true', COLD_BASELINE: '' };
+    const excused = run(assertion.run, env, dir).status === 0;
+    rmSync(env.RUNNER_TEMP, { recursive: true, force: true });
     rmSync(dir, { recursive: true, force: true });
-    assert.equal(excused.test(path), dropped, `${path}: the plan ${dropped ? 'drops' : 'keeps'} the baseline but the selftest ${excused.test(path) ? 'excuses' : 'does not excuse'} a cold start`);
+    assert.equal(excused, dropped, `${name}: the plan ${dropped ? 'drops' : 'keeps'} the baseline but the selftest ${excused ? 'excuses' : 'does not excuse'} a cold start`);
   }
 });

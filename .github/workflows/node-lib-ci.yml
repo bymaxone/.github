@@ -605,7 +605,7 @@ jobs:
           set -euo pipefail
           # Whether a file that decides what mutation measures, or how it is judged, differs
           # between two commits: 0 yes, 1 no, 2 it could not be told. The caller's globs do not
-          # reach this list, and the two inventory files the caller names join it. The step that
+          # reach this list, and the two inventory files and the Node version file the caller names join it. The step that
           # drops a stale baseline reads it too.
           cat > "$RUNNER_TEMP/verdict-files.sh" <<'EOF'
           manifest_part() {
@@ -619,7 +619,8 @@ jobs:
             # --no-renames: a spec moved out of a measured directory must list where it was.
             names=$(git diff --no-renames --name-only "$1" "$2") || return 2
             if grep -qE '^(stryker\.config\.[a-z]+|jest[^/]*\.config\.[cm]?[jt]s|tsconfig[^/]*\.json|pnpm-workspace\.yaml|scripts/mutation-inventory[^/]*\.json|scripts/jest-[^/]*|\.github/workflows/(ci|mutation-full)\.yml)$' <<<"$names"; then return 0; fi
-            for path in "${INVENTORY_EXEMPT:-}" "${INVENTORY_JEST_CONFIG:-}"; do
+            if grep -qxF 'pnpm-lock.yaml' <<<"$names"; then return 0; fi
+            for path in "${INVENTORY_EXEMPT:-}" "${INVENTORY_JEST_CONFIG:-}" "${NODE_VERSION_FILE:-}"; do
               path="${path#./}"
               if [ -n "$path" ] && grep -qxF -- "$path" <<<"$names"; then return 0; fi
             done
