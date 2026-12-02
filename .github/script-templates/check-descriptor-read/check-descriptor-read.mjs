@@ -366,16 +366,36 @@ export function descriptorReads(path, text) {
         ? memberName(node)
         : undefined
     if (key !== undefined && FIELDS.has(key) && !isAssigned(node)) check(node, node.expression, key)
+    const picked = (element, subject, name) => {
+      if (name !== undefined && FIELDS.has(name)) check(element, subject, name)
+    }
+    // `const { value } = d` and a parameter `({ value } = d)` pick fields out of the descriptor.
     if (
-      ts.isVariableDeclaration(node) &&
+      (ts.isVariableDeclaration(node) || ts.isParameter(node)) &&
       ts.isObjectBindingPattern(node.name) &&
       node.initializer !== undefined
     ) {
       for (const element of node.name.elements) {
-        const name = element.dotDotDotToken
-          ? undefined
-          : propertyKey(element.propertyName ?? element.name)
-        if (name !== undefined && FIELDS.has(name)) check(element, node.initializer, name)
+        picked(
+          element,
+          node.initializer,
+          element.dotDotDotToken ? undefined : propertyKey(element.propertyName ?? element.name)
+        )
+      }
+    }
+    // `({ value } = d)` assigns the picked fields to variables that already exist.
+    if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      ts.isObjectLiteralExpression(node.left)
+    ) {
+      for (const property of node.left.properties) {
+        const name = ts.isShorthandPropertyAssignment(property)
+          ? property.name.text
+          : ts.isPropertyAssignment(property)
+            ? propertyKey(property.name)
+            : undefined
+        picked(property, node.right, name)
       }
     }
     ts.forEachChild(node, visit)

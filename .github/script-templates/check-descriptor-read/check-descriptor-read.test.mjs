@@ -263,6 +263,29 @@ describe('an own-field test of the field on the variable, in the same function',
     assert.deepEqual(found(guarded, "const { 'keys': own } = Object"), ["2 'value'"])
   })
 
+  /** A field picked out of a descriptor reads it whether the pattern declares a variable, assigns to existing ones or is a parameter with the descriptor as its default; a field that is not a descriptor field, a name computed at run time and a rest pick nothing, and a test before the pick clears it. */
+  it('reports a field picked by a destructuring assignment or a parameter default', () => {
+    const head = 'const d = Object.getOwnPropertyDescriptor(o, k)!\n'
+    for (const pick of [
+      'let value\n;({ value } = d)',
+      'let v\n;({ value: v } = d)',
+      "let v\n;({ 'value': v } = d)",
+      "let v\n;({ ['value']: v } = d)",
+      'let v\n;({ value: v = 1 } = d)'
+    ])
+      assert.deepEqual(found(`${head}${pick}`), ["3 'value'"], pick)
+    for (const pick of ['({ value } = d) => value', '({ value: v } = d) => v'])
+      assert.deepEqual(found(`${head}const g = ${pick}`), ["2 'value'"], pick)
+    for (const pick of [
+      'let v\n;({ other: v } = d)',
+      'let v\n;({ [k]: v } = d)',
+      'let r\n;({ ...r } = d)',
+      'const g = ({ value }: PropertyDescriptor) => value'
+    ])
+      assert.deepEqual(found(`${head}${pick}`), [], pick)
+    assert.deepEqual(found(`${head}let value\nif (Object.hasOwn(d, 'value')) ({ value } = d)`), [])
+  })
+
   /** Only the uncurrying helpers of a hardened library return an own-field test, and only for an unbound `hasOwnProperty`; any other call may return anything, so what it is given clears nothing. */
   it('takes the result of a call as an own-field test only for an uncurrying helper', () => {
     const body =
