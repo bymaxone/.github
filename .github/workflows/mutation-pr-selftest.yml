@@ -8,7 +8,8 @@
 # Three calls, each under its own scope so a run can hold them all:
 #   docs-only  gate-paths that this pull request does not touch: nothing is measured, the result passes.
 #   measured   gate-paths this pull request always touches (the files that trigger this workflow): the
-#              shards run, the merged score passes the break threshold, the result passes.
+#              shards run from the default branch's baseline (asserted below), the merged score
+#              passes the break threshold, the result passes.
 #   cold       the same, with a selection hash no baseline was saved under: it measures cold and says so.
 #
 # What a live run cannot show is a failing shard making `mutation-pr-result` fail, because a reusable
@@ -114,12 +115,18 @@ jobs:
     timeout-minutes: 5
     permissions: {}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
       - name: Check each call's outcome
         env:
           DOCS_RESULT: ${{ needs.docs-only.result }}
           DOCS_RUN: ${{ needs.docs-only.outputs.run }}
           MEASURED_RESULT: ${{ needs.measured.result }}
           MEASURED_RUN: ${{ needs.measured.outputs.run }}
+          MEASURED_BASELINE: ${{ needs.measured.outputs.baseline }}
           COLD_RESULT: ${{ needs.cold.result }}
           COLD_RUN: ${{ needs.cold.outputs.run }}
           COLD_BASELINE: ${{ needs.cold.outputs.baseline }}
@@ -131,6 +138,17 @@ jobs:
           expect "docs-only run" "$DOCS_RUN" false
           expect "measured result" "$MEASURED_RESULT" success
           expect "measured run" "$MEASURED_RUN" true
+          # The measured call must have started from the default branch's baseline, not silently cold.
+          # It is cold on purpose when this pull request changes a file that decides the verdicts,
+          # and then the call has dropped the baseline as it should.
+          if [ -z "$MEASURED_BASELINE" ]; then
+            if git diff --no-renames --name-only HEAD^1 HEAD | grep -qE '^(package\.json|pnpm-workspace\.yaml|stryker\.config\.[a-z]+|jest[^/]*\.config\.[cm]?[jt]s|tsconfig[^/]*\.json|test/)'; then
+              echo "measured started cold because this pull request changes a verdict file."
+            else
+              echo "::error title=mutation-pr-selftest::measured started cold, but this pull request changes no verdict file; the baseline was not used."
+              bad=1
+            fi
+          fi
           expect "cold result" "$COLD_RESULT" success
           expect "cold run" "$COLD_RUN" true
           expect "cold baseline" "$COLD_BASELINE" ''

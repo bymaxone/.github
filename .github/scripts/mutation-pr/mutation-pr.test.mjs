@@ -214,3 +214,104 @@ test('the runtime-errors input offers only the modes the scorer accepts', () => 
   const accepted = score.match(/runtime-errors must be (\w+) or (\w+),/).slice(1).sort();
   assert.deepEqual(offered, accepted);
 });
+
+// A warm shard reuses the baseline's verdicts, and Stryker's incremental mode does not see a change of a
+// test helper, the TypeScript configuration or the dependencies. The plan decides whether the baseline
+// may be used, from the files that changed between the commit it was made from and this merge commit.
+const KEY_HASH = 'a'.repeat(64);
+const verdictsStep = () => step('plan', (s) => s.id === 'verdicts');
+
+function git(cwd, ...args) {
+  return execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' }).trim();
+}
+
+/** A repository with a baseline commit, then a merge commit that applies `change`; returns the baseline's key. */
+function repoWith(change) {
+  const dir = mkdtempSync(join(tmpdir(), 'mpr-verdicts-'));
+  git(dir, 'init', '-q', '-b', 'main');
+  mkdirSync(join(dir, 'test', 'helpers'), { recursive: true });
+  mkdirSync(join(dir, 'src'), { recursive: true });
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'x', scripts: { build: 'tsc', mutation: 'stryker run' }, dependencies: { a: '1.0.0' } }));
+  writeFileSync(join(dir, 'tsconfig.json'), '{}');
+  writeFileSync(join(dir, 'pnpm-lock.yaml'), 'lock: 1\n');
+  writeFileSync(join(dir, 'test', 'helpers', 'setup.ts'), 'export const ok = true;\n');
+  writeFileSync(join(dir, 'test', 'a.spec.ts'), 'it("a", () => {});\n');
+  writeFileSync(join(dir, 'src', 'a.ts'), 'export const a = 1;\n');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'baseline');
+  const base = git(dir, 'rev-parse', 'HEAD');
+  change(dir);
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'pull request');
+  return { dir, key: `stryker-incremental-${KEY_HASH}-${base}-full-1-1` };
+}
+
+function plan(dir, env) {
+  const tmp = mkdtempSync(join(tmpdir(), 'mpr-tmp-'));
+  const summary = join(tmp, 'summary');
+  writeFileSync(summary, '');
+  const r = run(verdictsStep().run, { RUNNER_TEMP: tmp, GITHUB_STEP_SUMMARY: summary, SERVER_URL: 'https://github.com', GH_TOKEN: 't', PREFIX: '', INVENTORY_EXEMPT: 'scripts/mutation-inventory.exempt.json', INVENTORY_JEST_CONFIG: 'jest.config.ts', ...env }, dir);
+  rmSync(tmp, { recursive: true, force: true });
+  return r;
+}
+
+test('the plan hands the shards the baseline only after the verdict files were compared', () => {
+  const baseline = doc.jobs.plan.outputs.baseline;
+  assert.ok(verdictsStep(), 'the plan job has no step that compares the verdict files, so a changed test helper still gets the baseline');
+  assert.match(baseline, /steps\.verdicts\.outputs\.baseline/);
+  assert.doesNotMatch(baseline, /cache-matched-key/);
+});
+
+test('a baseline is dropped when a verdict file changed since the commit it was made from', () => {
+  const cases = {
+    'a test helper': (d) => writeFileSync(join(d, 'test', 'helpers', 'setup.ts'), 'export const ok = false;\n'),
+    'tsconfig': (d) => writeFileSync(join(d, 'tsconfig.json'), '{"strict":true}'),
+    'a dependency': (d) => writeFileSync(join(d, 'package.json'), JSON.stringify({ name: 'x', scripts: { build: 'tsc', mutation: 'stryker run' }, dependencies: { a: '2.0.0' } })),
+    'the mutation script': (d) => writeFileSync(join(d, 'package.json'), JSON.stringify({ name: 'x', scripts: { build: 'tsc', mutation: 'stryker run --x' }, dependencies: { a: '1.0.0' } })),
+  };
+  for (const [name, change] of Object.entries(cases)) {
+    const { dir, key } = repoWith(change);
+    const r = plan(dir, { MATCHED: key });
+    assert.equal(r.outputs.baseline, '', `${name}: ${r.stdout}`);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a baseline is kept when only source, a spec or a script that is not mutation changed', () => {
+  const cases = {
+    'a source file': (d) => writeFileSync(join(d, 'src', 'a.ts'), 'export const a = 2;\n'),
+    'a spec': (d) => writeFileSync(join(d, 'test', 'a.spec.ts'), 'it("a", () => { 1; });\n'),
+    'the build script': (d) => writeFileSync(join(d, 'package.json'), JSON.stringify({ name: 'x', scripts: { build: 'tsc -b', mutation: 'stryker run' }, dependencies: { a: '1.0.0' } })),
+  };
+  for (const [name, change] of Object.entries(cases)) {
+    const { dir, key } = repoWith(change);
+    const r = plan(dir, { MATCHED: key });
+    assert.equal(r.outputs.baseline, key, `${name}: ${r.stdout}`);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a baseline is dropped when it cannot be tied to a commit that is here or can be told apart', () => {
+  const { dir, key } = repoWith((d) => writeFileSync(join(d, 'src', 'a.ts'), 'export const a = 2;\n'));
+  const cases = {
+    'no baseline': { MATCHED: '' },
+    'a key without a commit': { MATCHED: `stryker-incremental-${KEY_HASH}-nothing` },
+    'a commit nobody has': { MATCHED: `stryker-incremental-${KEY_HASH}-${'b'.repeat(40)}-full-1-1` },
+    'a working directory that is not the root': { MATCHED: key, PREFIX: 'packages/auth/' },
+  };
+  for (const [name, env] of Object.entries(cases)) {
+    const r = plan(dir, env);
+    assert.equal(r.outputs.baseline, '', `${name}: ${r.stdout}`);
+  }
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('the verdict-file predicate is the one node-lib-ci uses, character for character', () => {
+  const lib = JSON.parse(
+    execFileSync('ruby', ['-e', RUBY], { input: readFileSync(new URL('../../workflows/node-lib-ci.yml', import.meta.url), 'utf8'), encoding: 'utf8' }),
+  );
+  const heredoc = (script) => script.match(/<<'EOF'\n([\s\S]*?)\nEOF\n/)?.[1];
+  const libScript = Object.values(lib.jobs).flatMap((j) => j.steps ?? []).map((s) => s.run ?? '').find((r) => r.includes('verdict-files.sh" <<'));
+  assert.ok(libScript, 'node-lib-ci no longer writes verdict-files.sh');
+  assert.equal(heredoc(verdictsStep().run), heredoc(libScript));
+});

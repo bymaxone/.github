@@ -11,8 +11,8 @@
 # The check to require is `mutation-pr-result`: one job that always runs and passes only when the
 # gate decided there was nothing to measure, or when every job it depends on succeeded. A skipped,
 # cancelled or failed shard therefore fails it; a path filter or a matrix cannot leave it unreported.
-# It is reported as `<caller job id> / mutation-pr-result`, so the caller must give its calling job
-# a fixed id (see the README).
+# It is reported as `<caller job name: if set, else its id> / mutation-pr-result`, so the caller must
+# keep that name or id fixed (see the README).
 #
 # Every caller input reaches a shell through `env:`, never through an expression inside `run:`.
 name: mutation-pr
@@ -327,7 +327,7 @@ jobs:
         working-directory: ${{ inputs.working-directory }}
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
-      baseline: ${{ steps.baseline.outputs.cache-matched-key }}
+      baseline: ${{ steps.verdicts.outputs.baseline }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -424,14 +424,93 @@ jobs:
           restore-keys: stryker-incremental-${{ steps.selection.outputs.hash }}-
           lookup-only: true
 
-      - name: Say which baseline the shards start from
+      # Stryker's incremental mode does not see a change of a test helper, the TypeScript configuration
+      # or the dependencies, so verdicts reused across one are unsound. The comparison is with the commit
+      # the baseline was made from, read off its key, and the predicate is node-lib-ci's, character for
+      # character (a test holds the two equal). Anything that cannot be told, a key with no commit, a
+      # commit that cannot be fetched, a working directory that is not the root, is a cold run.
+      - name: Keep the baseline only if no verdict file changed since its commit
+        id: verdicts
+        working-directory: ${{ github.workspace }}
         env:
           MATCHED: ${{ steps.baseline.outputs.cache-matched-key }}
+          PREFIX: ${{ needs.changes.outputs.prefix }}
+          INVENTORY_EXEMPT: ${{ inputs.inventory-exempt }}
+          INVENTORY_JEST_CONFIG: ${{ inputs.inventory-jest-config }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/verdict-files.sh" <<'EOF'
+          manifest_part() {
+            local text='{}'
+            if git cat-file -e "$1:package.json" 2>/dev/null; then text=$(git show "$1:package.json") || return 2; fi
+            jq -S -c '{jest, pnpm, overrides, resolutions, dependencies, devDependencies, peerDependencies,
+              optionalDependencies, scripts: ((.scripts // {}) | with_entries(select(.key | startswith("mutation"))))}' <<<"$text" || return 2
+          }
+          verdict_files_changed() {
+            local names old new path
+            # --no-renames: a spec moved out of a measured directory must list where it was.
+            names=$(git diff --no-renames --name-only "$1" "$2") || return 2
+            if grep -qE '^(stryker\.config\.[a-z]+|jest[^/]*\.config\.[cm]?[jt]s|tsconfig[^/]*\.json|pnpm-workspace\.yaml|scripts/mutation-inventory[^/]*\.json|scripts/jest-[^/]*|\.github/workflows/(ci|mutation-full)\.yml)$' <<<"$names"; then return 0; fi
+            for path in "${INVENTORY_EXEMPT:-}" "${INVENTORY_JEST_CONFIG:-}"; do
+              path="${path#./}"
+              if [ -n "$path" ] && grep -qxF -- "$path" <<<"$names"; then return 0; fi
+            done
+            # Setup files, helpers and fixtures of the tests: everything under test/ but specs and documents.
+            local support
+            support=$(grep -E '^test/' <<<"$names" | grep -vE '(\.(spec|e2e-spec|test)\.[cm]?[jt]sx?|\.md)$' || true)
+            if [ -n "$support" ]; then return 0; fi
+            if ! grep -qx 'package\.json' <<<"$names"; then return 1; fi
+            old=$(manifest_part "$1") || return 2
+            new=$(manifest_part "$2") || return 2
+            [ "$old" != "$new" ]
+          }
+          EOF
+          . "$RUNNER_TEMP/verdict-files.sh"
+          keep=false
+          reason="no baseline"
+          if [ -n "$MATCHED" ]; then
+            from="${MATCHED#stryker-incremental-}"
+            if [[ "$from" =~ ^[0-9a-f]{64}-(.*)$ ]]; then from="${BASH_REMATCH[1]}"; fi
+            from="${from%%-*}"
+            reason="the baseline's key names no commit"
+            if [[ "$from" =~ ^[0-9a-f]{40}$ ]]; then
+              reason="the baseline's commit ${from:0:7} is not available here"
+              if ! git cat-file -e "${from}^{commit}" 2>/dev/null; then
+                auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
+                git -c "http.extraheader=AUTHORIZATION: basic $auth" fetch --quiet --no-tags --depth=1 origin "$from" 2>/dev/null || true
+              fi
+              if git cat-file -e "${from}^{commit}" 2>/dev/null; then
+                if [ -n "$PREFIX" ]; then
+                  reason="the working directory is not the repository root, where the verdict files are looked for"
+                else
+                  verdict=0
+                  verdict_files_changed "$from" HEAD || verdict=$?
+                  if [ "$verdict" -eq 1 ]; then keep=true
+                  elif [ "$verdict" -eq 0 ]; then reason="a verdict file changed since ${from:0:7}"
+                  else reason="it could not be told whether a verdict file changed since ${from:0:7}"; fi
+                fi
+              fi
+            fi
+          fi
+          if [ "$keep" = true ]; then
+            echo "baseline=$MATCHED" >> "$GITHUB_OUTPUT"
+          else
+            echo "baseline=" >> "$GITHUB_OUTPUT"
+            if [ -n "$MATCHED" ]; then
+              echo "::warning title=mutation-pr::Not using the baseline: $reason. The shards measure cold." | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+
+      - name: Say which baseline the shards start from
+        env:
+          MATCHED: ${{ steps.verdicts.outputs.baseline }}
+          FOUND: ${{ steps.baseline.outputs.cache-matched-key }}
         run: |
           set -euo pipefail
           if [ -n "$MATCHED" ]; then
             echo "Baseline: restoring the default branch's '$(printf '%s' "$MATCHED" | tr -d '\000-\037\177' | cut -c1-200)'; the shards re-run only what changed." | tee -a "$GITHUB_STEP_SUMMARY"
-          else
+          elif [ -z "$FOUND" ]; then
             echo "::warning title=mutation-pr::No baseline under this selection hash: the shards measure cold. Run mutation-full on the default branch, with the same selection-files, to save one." | tee -a "$GITHUB_STEP_SUMMARY"
           fi
 

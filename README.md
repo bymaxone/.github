@@ -364,9 +364,13 @@ on:
   pull_request:
 
 jobs:
-  # The job id below is part of the required check's name: the check is `mutation-pr / mutation-pr-result`.
-  # Keep it fixed. A renamed id renames the check, and a ruleset that requires the old name then waits forever.
+  # The required check is `<this job's name: if set, else its id> / mutation-pr-result`: here
+  # `mutation-pr / mutation-pr-result`, since no `name:` is set. Keep the name (or the id) fixed. Renaming it
+  # renames the check, and a ruleset that requires the old name then waits forever.
   mutation-pr:
+    concurrency:
+      group: mutation-pr-${{ github.ref }}
+      cancel-in-progress: true
     permissions:
       contents: read
     uses: bymaxone/.github/.github/workflows/mutation-pr.yml@v1
@@ -379,19 +383,23 @@ jobs:
 
 - **Trigger: `pull_request` only.** Any other event (`pull_request_target`, `push`, a dispatch) fails the first job,
   and so `mutation-pr-result`. `pull_request_target` would run the head's code with the base repository's token.
-- **The check to require** is `mutation-pr-result`, reported as `<calling job id> / mutation-pr-result`. It always runs,
+- **The check to require** is `mutation-pr-result`, reported as `<calling job's name: if it sets one, else its id> / mutation-pr-result` (a job named "Docs-only pull request" reports `Docs-only pull request / mutation-pr-result`). It always runs,
   and passes only when the change gate found nothing to measure, or when `plan`, every shard and `aggregate` all
   succeeded. A shard that failed, was cancelled or was skipped fails it. Adding it to a ruleset is a repository-settings
   change the owner makes; the workflow does not depend on it to measure.
 - **The baseline** is the newest cache the default branch saved under `stryker-incremental-<hash of selection-files>-`.
   `selection-files`, `working-directory` and `incremental-file` must match the `mutation-full` call that saves it. With
   none found, the shards measure cold and the run says so (a warning, and an empty `baseline` output). Nothing here
-  saves a cache: a pull request's ref cannot write a baseline the default branch reads.
+  saves a cache: a pull request's ref cannot write a baseline the default branch reads. The baseline is used only if no
+  verdict file changed between its commit (read off the key) and the merge commit: `tsconfig*`, the Jest and Stryker
+  configuration, a test helper under `test/`, or the dependencies and Jest settings in `package.json` (the same list
+  `node-lib-ci` uses). Otherwise, and when the commit cannot be fetched or `working-directory` is not the root, the shards
+  measure cold and the run says why.
 - **The gate** diffs the pull request's merge commit against its first parent over `gate-paths` (default: `mutation-full`'s
   `score-paths`). An unreadable diff, a missing parent, an empty list or a version file that does not resolve measures.
 - Every other input and the outputs are documented, with their defaults, in the `workflow_call` block of
   [`mutation-pr.yml`](.github/workflows/mutation-pr.yml).
-- Cancelling a superseded run is the caller's: put `concurrency: { group: ..., cancel-in-progress: true }` on the calling job.
+- Cancelling a superseded run is the caller's: the snippet's `concurrency` block on the calling job does it.
 
 [`mutation-pr-selftest.yml`](.github/workflows/mutation-pr-selftest.yml) calls the reusable on the pull requests its
 `paths` filter selects. What a live run cannot show is proved by
