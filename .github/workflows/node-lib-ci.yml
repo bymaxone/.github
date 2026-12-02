@@ -694,7 +694,7 @@ jobs:
           renames=()
           verdict=1
           if [ "$DISPATCH" = "true" ]; then renames=(--no-renames); fi
-          changed=$(git diff ${renames[@]+"${renames[@]}"} --name-only "$base" "$SHA")
+          changed=$(git -c core.quotePath=false diff ${renames[@]+"${renames[@]}"} --name-only "$base" "$SHA")
           if [ "$DISPATCH" = "true" ]; then
             verdict=0
             verdict_files_changed "$base" "$SHA" || verdict=$?
