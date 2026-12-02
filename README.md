@@ -455,10 +455,14 @@ save, and a single restore cannot serve two packages:
     path: packages/auth/reports/stryker-incremental.json # the save's path, see below
     key: stryker-incremental-${{ github.sha }}
     restore-keys: |
+      stryker-incremental-${{ hashFiles('stryker.config.json', 'jest.config.ts') }}-
       stryker-incremental-
 ```
 
-Repeat it with the other scope's path; each step finds only the entries saved under its own path. The path is the
+Repeat it with the other scope's path; each step finds only the entries saved under its own path. Pass to `hashFiles`
+the same patterns as `selection-files`: the save puts that hash first in its key, so the first restore key takes this
+selection's baseline. A restore without the hash, the second key, takes the newest baseline saved under that path
+whichever selection it was measured on, which may be another selection. The path is the
 one the save uses: the working directory relative to the checkout, resolved, with no leading `./`, then
 `incremental-file` with its leading `./` removed. A caller with `working-directory: ./packages/auth` and
 `incremental-file: ./reports/stryker-incremental.json` restores `packages/auth/reports/stryker-incremental.json`,

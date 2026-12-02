@@ -1,0 +1,116 @@
+# Proves the restore side of a `mutation-full` baseline in a live run: the path the real path step
+# computes for a non-root working directory is the path the README's restore snippet names, and a
+# restore of that spelling finds the entry a save under it wrote.
+#
+# `mutation-full.yml` refuses any ref but the default branch, so it cannot be called here. The step
+# that computes the save path is read out of that file and run as written; the save and the restore
+# then use the real cache actions on that path, within one run. The cache entry is keyed to this
+# run, so no entry another run or branch could read is left under the generic `stryker-incremental-`
+# prefix.
+name: mutation-full-restore-selftest
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/mutation-full.yml
+      - .github/workflows/mutation-full-restore-selftest.yml
+
+permissions:
+  contents: read
+
+# gh 2.91.0 and later sends sampled telemetry to cafe.github.com; this is its documented opt-out.
+env:
+  GH_TELEMETRY: 'false'
+
+jobs:
+  save:
+    name: Save a baseline from a non-root working directory
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      path: ${{ steps.paths.outputs.incremental }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Compute the save path with the step mutation-full runs
+        id: paths
+        env:
+          WORKING_DIRECTORY: ./packages/auth
+          INCREMENTAL_FILE: ./reports/stryker-incremental.json
+          SCOPE: ''
+        run: |
+          set -euo pipefail
+          mkdir -p packages/auth
+          awk '
+            /^      - name: Check the working directory and the incremental file$/ { on = 1; next }
+            on && /^      - / { exit }
+            on && /^        run: \|$/ { body = 1; next }
+            body { print substr($0, 11) }
+          ' .github/workflows/mutation-full.yml > "$RUNNER_TEMP/paths-step.sh"
+          [ -s "$RUNNER_TEMP/paths-step.sh" ] || { echo "::error title=mutation-full-restore-selftest::the path step was not found in mutation-full.yml."; exit 1; }
+          bash "$RUNNER_TEMP/paths-step.sh"
+
+      - name: Write the baseline where the step says
+        env:
+          INCREMENTAL: ${{ steps.paths.outputs.incremental }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$(dirname "$INCREMENTAL")"
+          printf '{"selftest":"%s"}\n' "$GITHUB_RUN_ID" > "$INCREMENTAL"
+
+      - name: Save it as mutation-full does
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.paths.outputs.incremental }}
+          key: stryker-incremental-restore-selftest-${{ github.run_id }}-${{ github.run_attempt }}
+
+  restore:
+    name: Restore it with the README snippet
+    needs: save
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The README snippet, with the one value that makes this run's entry the only one it can take.
+      - name: Restore the auth baseline
+        id: restore
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packages/auth/reports/stryker-incremental.json
+          key: stryker-incremental-restore-selftest-${{ github.sha }}
+          restore-keys: |
+            stryker-incremental-restore-selftest-${{ github.run_id }}-
+
+      # A different spelling of the same file is another path, hence another cache version.
+      - name: Restore with a spelling the README warns against
+        id: misspelled
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ./packages/auth/./reports/stryker-incremental.json
+          key: stryker-incremental-restore-selftest-${{ github.sha }}
+          restore-keys: |
+            stryker-incremental-restore-selftest-${{ github.run_id }}-
+
+      - name: Assert what each restore found
+        env:
+          SAVED_PATH: ${{ needs.save.outputs.path }}
+          HIT: ${{ steps.restore.outputs.cache-matched-key != '' }}
+          MISSPELLED_HIT: ${{ steps.misspelled.outputs.cache-matched-key != '' }}
+        run: |
+          set -u
+          bad=0
+          [ "$SAVED_PATH" = "packages/auth/reports/stryker-incremental.json" ] || { echo "::error title=mutation-full-restore-selftest::the step saved '$SAVED_PATH', not the path the README restores."; bad=1; }
+          [ "$HIT" = true ] || { echo "::error title=mutation-full-restore-selftest::the README's restore path found no entry."; bad=1; }
+          [ -f packages/auth/reports/stryker-incremental.json ] || { echo "::error title=mutation-full-restore-selftest::the restore left no file at the README's path."; bad=1; }
+          [ "$MISSPELLED_HIT" = false ] || { echo "::error title=mutation-full-restore-selftest::a differently spelled path found the entry; the README says it does not."; bad=1; }
+          [ "$bad" = 0 ] || exit 1
+          echo "The README's path restored the saved baseline; the misspelled one found nothing."
