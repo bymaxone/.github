@@ -122,25 +122,25 @@ describe('what Stryker instrumented reads as', () => {
       '  var ns = stryNS_9fa48()',
       '  function cover() { cover.apply(null, arguments) }',
       '}',
-      'const stryMutAct_9fa49 = (id) => Object.keys(id)',
+      'function stryMutAct_9fa48(id) { return Object.keys(id) }',
       'export const x = 1'
     ].join('\n')
     assert.deepEqual(calls(text), [])
     assert.deepEqual(calls(`${text}\nxs.map(f)`), ['8 method map'])
   })
 
-  /** A function or variable of the library's own that only starts like a Stryker helper is source, so its calls are listed and not skipped as instrumentation. */
-  it('lists a call inside a declaration whose name only resembles a Stryker helper', () => {
-    assert.deepEqual(calls('function stryCov_user() { return Object.keys(x) }'), [
-      '1 static Object.keys'
-    ])
-    assert.deepEqual(calls('const stryMutAct_ = (o) => Object.keys(o)'), ['1 static Object.keys'])
-    assert.deepEqual(calls('function stryNS_9fa48x() { return Object.keys(x) }'), [
-      '1 static Object.keys'
-    ])
-    assert.deepEqual(calls('function mystryCov_9fa48() { return Object.keys(x) }'), [
-      '1 static Object.keys'
-    ])
+  /** Only the functions Stryker declares at the top of a module are skipped, so anything of the library's own that is nested, is a variable, or only starts alike is source and its calls are listed. */
+  it('lists a call inside a declaration that is not one of the helpers Stryker adds', () => {
+    const own = [
+      'function stryCov_user() { return Object.keys(x) }',
+      'function stryNS_9fa48x() { return Object.keys(x) }',
+      'function mystryCov_9fa48() { return Object.keys(x) }',
+      'function stryCov_() { return Object.keys(x) }',
+      'const stryMutAct_9fa48 = (o) => Object.keys(o)',
+      'function outer() { function stryCov_9fa48() { return Object.keys(x) } }',
+      'class A { stryCov_9fa48() { return Object.keys(x) } }'
+    ]
+    for (const text of own) assert.deepEqual(calls(text), ['1 static Object.keys'], text)
   })
 
   /** A literal key or an owner Stryker wrapped in its string switch and coverage comma is still the name the original asked for, so the call is listed and not dropped. */

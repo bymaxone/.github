@@ -138,9 +138,19 @@ function isStryker(node) {
   )
 }
 
+/** Whether a node is one of the three functions Stryker declares at the top of an instrumented module. */
+function isHelperDeclaration(node) {
+  return (
+    ts.isFunctionDeclaration(node) &&
+    ts.isSourceFile(node.parent) &&
+    node.name !== undefined &&
+    STRYKER.test(node.name.text)
+  )
+}
+
 /**
  * Visits a node and its descendants as the original source had them: types are skipped, and so are
- * Stryker's helper declarations and calls and the mutant side of each of its switches.
+ * Stryker's helper functions and calls and the mutant side of each of its switches.
  *
  * @param {import('typescript').Node} node
  * @param {(node: import('typescript').Node) => void} visit
@@ -149,13 +159,7 @@ function walk(node, visit) {
   if (ts.isTypeNode(node) && !ts.isExpressionWithTypeArguments(node)) return
   if (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)) return
   if (isStryker(node)) return
-  if (
-    (ts.isFunctionDeclaration(node) || ts.isVariableDeclaration(node)) &&
-    node.name &&
-    ts.isIdentifier(node.name) &&
-    STRYKER.test(node.name.text)
-  )
-    return
+  if (isHelperDeclaration(node)) return
   if (ts.isConditionalExpression(node) && isStryker(bare(node.condition))) {
     walk(node.whenFalse, visit)
     return
