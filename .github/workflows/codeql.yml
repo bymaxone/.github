@@ -145,7 +145,22 @@ jobs:
         if: ${{ inputs['harden-runner'] }}
         uses: step-security/harden-runner@bf7454d06d71f1098171f2acdf0cd4708d7b5920 # v2.20.0
         with:
-          egress-policy: audit
+          # Blocked only where the hosts were read from real runs: the `javascript-typescript` and
+          # `actions` legs with `build-mode: none`, which fetches nothing of the caller's. Any other
+          # leg, or a build the caller runs, reaches hosts no log here lists, so it stays on audit.
+          # `.github/scripts/codeql-egress/audited-hosts.json` holds those runs and the test beside it
+          # checks the list below against them. `api.snapcraft.io` is left out on purpose: it is the
+          # runner image's own traffic, in 3 of 37 runs, and blocking it fails no step.
+          egress-policy: ${{ (inputs['build-mode'] == 'none' && (matrix.language == 'javascript-typescript' || matrix.language == 'actions')) && 'block' || 'audit' }}
+          allowed-endpoints: >
+            api.github.com:443
+            github.com:443
+            uploads.github.com:443
+            release-assets.githubusercontent.com:443
+            *.actions.githubusercontent.com:443
+            *.blob.core.windows.net:443
+            *.githubapp.com:443
+            prod.app-api.stepsecurity.io:443
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
