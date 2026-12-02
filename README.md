@@ -391,9 +391,8 @@ jobs:
   `selection-files`, `working-directory` and `incremental-file` must match the `mutation-full` call that saves it. With
   none found, the shards measure cold and the run says so (a warning, and an empty `baseline` output). Nothing here
   saves a cache: a pull request's ref cannot write a baseline the default branch reads. The baseline is used only if no
-  verdict file changed between its commit (read off the key) and the merge commit: `tsconfig*`, the Jest and Stryker
-  configuration, a test helper under `test/`, or the dependencies and Jest settings in `package.json` (the same list
-  `node-lib-ci` uses). Otherwise, and when the commit cannot be fetched or `working-directory` is not the root, the shards
+  verdict file changed between its commit (read off the key) and the merge commit; the step
+  `Keep the baseline only if no verdict file changed since its commit` holds the list. Otherwise, and when the commit cannot be fetched or `working-directory` is not the root, the shards
   measure cold and the run says why.
 - **The gate** diffs the pull request's merge commit against its first parent over `gate-paths` (default: `mutation-full`'s
   `score-paths`). An unreadable diff, a missing parent, an empty list or a version file that does not resolve measures.
