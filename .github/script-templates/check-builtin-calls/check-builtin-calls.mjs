@@ -102,18 +102,31 @@ export function enumerateBuiltIns() {
   return { methods, globals }
 }
 
-/** The expression under any parentheses, type assertions and non-null assertions. */
+/**
+ * The expression under any parentheses, type assertions and non-null assertions, and under what
+ * Stryker wraps around it: the original side of a switch and the value of a coverage comma.
+ */
 function bare(node) {
   let inner = node
-  while (
-    ts.isParenthesizedExpression(inner) ||
-    ts.isAsExpression(inner) ||
-    ts.isSatisfiesExpression(inner) ||
-    ts.isTypeAssertionExpression(inner) ||
-    ts.isNonNullExpression(inner)
-  )
-    inner = inner.expression
-  return inner
+  for (;;) {
+    if (
+      ts.isParenthesizedExpression(inner) ||
+      ts.isAsExpression(inner) ||
+      ts.isSatisfiesExpression(inner) ||
+      ts.isTypeAssertionExpression(inner) ||
+      ts.isNonNullExpression(inner)
+    )
+      inner = inner.expression
+    else if (ts.isConditionalExpression(inner) && isStryker(bare(inner.condition)))
+      inner = inner.whenFalse
+    else if (
+      ts.isBinaryExpression(inner) &&
+      inner.operatorToken.kind === ts.SyntaxKind.CommaToken &&
+      isStryker(bare(inner.left))
+    )
+      inner = inner.right
+    else return inner
+  }
 }
 
 /** Whether a node is a call of one of Stryker's helpers. */
@@ -127,7 +140,7 @@ function isStryker(node) {
 
 /**
  * Visits a node and its descendants as the original source had them: types are skipped, and so are
- * Stryker's helper calls and the mutant side of each of its switches.
+ * Stryker's helper declarations and calls and the mutant side of each of its switches.
  *
  * @param {import('typescript').Node} node
  * @param {(node: import('typescript').Node) => void} visit
@@ -136,6 +149,13 @@ function walk(node, visit) {
   if (ts.isTypeNode(node) && !ts.isExpressionWithTypeArguments(node)) return
   if (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)) return
   if (isStryker(node)) return
+  if (
+    (ts.isFunctionDeclaration(node) || ts.isVariableDeclaration(node)) &&
+    node.name &&
+    ts.isIdentifier(node.name) &&
+    STRYKER.test(node.name.text)
+  )
+    return
   if (ts.isConditionalExpression(node) && isStryker(bare(node.condition))) {
     walk(node.whenFalse, visit)
     return

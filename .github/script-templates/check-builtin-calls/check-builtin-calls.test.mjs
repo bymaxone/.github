@@ -113,6 +113,36 @@ describe('what Stryker instrumented reads as', () => {
     const text = 'if (stryMutAct_9fa48("1")) { Object.keys(a) } else { Object.values(a) }'
     assert.deepEqual(calls(text), ['1 static Object.values'])
   })
+
+  /** The helper functions Stryker declares in each module are not the module's own code: their bodies list nothing, so instrumenting a library adds no finding and keeps no exemption alive. */
+  it('does not list a call inside the helper declarations Stryker adds', () => {
+    const text = [
+      'function stryNS_9fa48() { return globalThis.__stryker__ ?? Object.create(null) }',
+      'function stryCov_9fa48() {',
+      '  var ns = stryNS_9fa48()',
+      '  function cover() { cover.apply(null, arguments) }',
+      '}',
+      'const stryMutAct_9fa49 = (id) => Object.keys(id)',
+      'export const x = 1'
+    ].join('\n')
+    assert.deepEqual(calls(text), [])
+    assert.deepEqual(calls(`${text}\nxs.map(f)`), ['8 method map'])
+  })
+
+  /** A literal key or an owner Stryker wrapped in its string switch and coverage comma is still the name the original asked for, so the call is listed and not dropped. */
+  it('reads a member key and an owner under Stryker switches as the original', () => {
+    assert.deepEqual(calls('xs[stryMutAct_9fa48("1") ? "" : (stryCov_9fa48("1"), "map")](f)'), [
+      '1 method map'
+    ])
+    assert.deepEqual(
+      calls('(stryCov_9fa48("2"), Object)[stryMutAct_9fa48("3") ? "" : "keys"](x)'),
+      ['1 static Object.keys']
+    )
+    assert.deepEqual(calls('xs[stryMutAct_9fa48("4") ? "" : (stryCov_9fa48("4"), key)](f)'), [])
+    // The same shapes written by hand are no instrumentation, so the owner stays what it says.
+    assert.deepEqual(calls('(log(), Object).keys(x)'), ['1 method keys'])
+    assert.deepEqual(calls('(flag ? other : Object).keys(x)'), ['1 method keys'])
+  })
 })
 
 describe('exemptions', () => {
