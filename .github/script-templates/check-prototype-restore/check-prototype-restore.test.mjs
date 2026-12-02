@@ -134,6 +134,34 @@ describe('a plant on a prototype', () => {
     assert.deepEqual(found(tagged), [3])
   })
 
+  /** One table of call chains: a registration runs its callback after the code around it, so a `try/finally` that wraps it restores nothing; a chain with an unknown or computed word is an ordinary call, and the `finally` around it still counts. */
+  it('reads a call chain as a registration only when every word is a registrar or a modifier', () => {
+    const wrap = (head) =>
+      `try {\n  ${head}() => {\n    Object.prototype.x = 1\n  })\n} finally {\n  delete Object.prototype.x\n}`
+    const registrations = [
+      "it('a', ",
+      "it.only('a', ",
+      "it.skip('a', ",
+      "it['only']('a', ",
+      "it.each([1])('a', ",
+      "describe.each([1])('a', ",
+      "test.describe('a', ",
+      "test.describe.serial('a', ",
+      'test.beforeEach(',
+      "test.fixme('a', ",
+      'beforeAll('
+    ]
+    for (const head of registrations) assert.deepEqual(found(wrap(head)), [3], head)
+    const inline = [
+      "test.step('s', ",
+      "test.info('s', ",
+      "it.custom('a', ",
+      "it[name]('a', ",
+      'mock('
+    ]
+    for (const head of inline) assert.deepEqual(found(wrap(head)), [], head)
+  })
+
   /** A suite callback holds its hooks, so a hook outside the function that holds the plant still restores it. */
   it('is not listed when a hook of the suite callback restores a plant made in a test', () => {
     const text =

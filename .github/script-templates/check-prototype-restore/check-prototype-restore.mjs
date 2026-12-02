@@ -262,22 +262,50 @@ const REGISTRARS = new Set([
   'after'
 ])
 
-/** The name a call chain starts from: `it` for `it(...)`, `it.only(...)` and `it.each(rows)(...)`. */
-function chainRoot(node) {
+/** The words a runner puts between a registrar and its call: `it.only`, `test.describe.serial`, `describe.each(rows)`. A word outside this list and outside REGISTRARS (`test.step`, `test.info`, `test.use`) is not a registration. */
+const MODIFIERS = new Set([
+  'only',
+  'skip',
+  'todo',
+  'concurrent',
+  'sequential',
+  'failing',
+  'fails',
+  'fixme',
+  'each',
+  'serial',
+  'parallel',
+  'configure'
+])
+
+/** The names a call chain is written with, root first: `['it', 'each']` for `it.each(rows)(...)` and for a tagged `it.each` template; undefined when a link is not a plain name. */
+function chainNames(node) {
+  const names = []
   let current = unwrap(node)
   for (;;) {
-    if (ts.isCallExpression(current) || ts.isTaggedTemplateExpression(current))
-      current = unwrap(ts.isCallExpression(current) ? current.expression : current.tag)
-    else if (ts.isPropertyAccessExpression(current) || ts.isElementAccessExpression(current))
+    if (ts.isCallExpression(current)) current = unwrap(current.expression)
+    else if (ts.isTaggedTemplateExpression(current)) current = unwrap(current.tag)
+    else if (ts.isPropertyAccessExpression(current)) {
+      names.unshift(current.name.text)
       current = unwrap(current.expression)
-    else return ts.isIdentifier(current) ? current.text : undefined
+    } else if (ts.isElementAccessExpression(current)) {
+      const key = literalText(unwrap(current.argumentExpression))
+      if (key === undefined) return undefined
+      names.unshift(key)
+      current = unwrap(current.expression)
+    } else if (ts.isIdentifier(current)) return [current.text, ...names]
+    else return undefined
   }
 }
 
-/** Whether the registration call is a step that runs inside the test that holds it, such as `test.step(...)`. */
-function runsInline(callee) {
-  const target = unwrap(callee)
-  return ts.isPropertyAccessExpression(target) && target.name.text === 'step'
+/** Whether a call chain registers a test, a suite or a hook: it starts at a registrar and every later word is a modifier or a registrar. */
+function isRegistration(callee) {
+  const names = chainNames(callee)
+  return (
+    names !== undefined &&
+    REGISTRARS.has(names[0]) &&
+    names.slice(1).every((name) => MODIFIERS.has(name) || REGISTRARS.has(name))
+  )
 }
 
 /** Whether the node is a function handed to a test registration, which the runner calls after the code around the registration has finished. */
@@ -286,8 +314,7 @@ function isRegisteredCallback(node) {
     (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) &&
     ts.isCallExpression(node.parent) &&
     node.parent.arguments.includes(node) &&
-    REGISTRARS.has(chainRoot(node.parent.expression)) &&
-    !runsInline(node.parent.expression)
+    isRegistration(node.parent.expression)
   )
 }
 
