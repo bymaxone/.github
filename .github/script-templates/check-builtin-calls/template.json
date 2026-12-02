@@ -1,0 +1,6 @@
+{
+  "files": [
+    { "source": "check-builtin-calls.mjs", "target": "scripts/check-builtin-calls.mjs" },
+    { "source": "check-builtin-calls.test.mjs", "target": "scripts/check-builtin-calls.test.mjs" }
+  ]
+}
