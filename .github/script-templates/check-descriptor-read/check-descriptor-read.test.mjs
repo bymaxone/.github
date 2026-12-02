@@ -1,0 +1,242 @@
+/**
+ * @fileoverview Tests of the descriptor-read report: the reads it lists off a `getOwnPropertyDescriptor`
+ * result, the own-field tests that clear a read, what it leaves alone, and the command run on a
+ * throwaway source tree.
+ * @layer scripts
+ */
+
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { afterEach, describe, it } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { descriptorReads } from './check-descriptor-read.mjs'
+
+const SCRIPT = fileURLToPath(new URL('./check-descriptor-read.mjs', import.meta.url))
+const roots = []
+
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
+})
+
+/** The reports for a function `f` whose body is `body`, as `line 'field'`, line 1 being the first line of it. */
+const found = (body, before = '') =>
+  descriptorReads('g.ts', `${before}\nexport function f(o: object, k: string) {\n${body}\n}\n`).map(
+    (f) => `${f.line - before.split('\n').length - 1} ${f.detail.split(' ')[0]}`
+  )
+
+/** A temporary directory holding the files, with the command run in it. */
+function run(files, ...args) {
+  const root = mkdtempSync(join(tmpdir(), 'descriptor-read-'))
+  roots.push(root)
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(join(root, dirname(path)), { recursive: true })
+    writeFileSync(join(root, path), text)
+  }
+  return spawnSync(process.execPath, [SCRIPT, '--root', root, ...args], { encoding: 'utf8' })
+}
+
+describe('a read of value, get or set', () => {
+  /** A read off the call itself has no variable to test first, so every spelling of it (optional chain, non-null, cast, bracket, through globalThis) is listed. */
+  it('is listed when it is taken straight off the call', () => {
+    assert.deepEqual(found('return Object.getOwnPropertyDescriptor(o, k)?.value'), ["1 'value'"])
+    assert.deepEqual(found('return Reflect.getOwnPropertyDescriptor(o, k)!.get'), ["1 'get'"])
+    assert.deepEqual(
+      found('return (Object.getOwnPropertyDescriptor(o, k) as { set?: unknown }).set'),
+      ["1 'set'"]
+    )
+    assert.deepEqual(found("return globalThis.Object.getOwnPropertyDescriptor(o, k)?.['value']"), [
+      "1 'value'"
+    ])
+  })
+
+  /** A `const` or `let` that holds the result carries the descriptor to its reads, which are listed unless tested. */
+  it('is listed when it is taken off a variable that holds the result', () => {
+    const lines = ['const d = Object.getOwnPropertyDescriptor(o, k)', 'return d?.value ?? d?.get']
+    assert.deepEqual(found(lines.join('\n')), ["2 'value'", "2 'get'"])
+    assert.deepEqual(found("let d = Reflect.getOwnPropertyDescriptor(o, k)\nreturn d!['set']"), [
+      "2 'set'"
+    ])
+  })
+
+  /** Destructuring `value`, `get` or `set` reads them as a property access does, so each is listed, from the call or from the variable, with or without a fallback. */
+  it('is listed when it is destructured from the call or from the variable', () => {
+    assert.deepEqual(
+      found('const { value, writable } = Object.getOwnPropertyDescriptor(o, k) ?? {}'),
+      ["1 'value'"]
+    )
+    assert.deepEqual(
+      found('const { get: read } = Object.getOwnPropertyDescriptor(o, k)!\nreturn read'),
+      ["1 'get'"]
+    )
+    assert.deepEqual(
+      found(
+        'const d = Object.getOwnPropertyDescriptor(o, k)!\nconst { value, set } = d\nreturn [value, set]'
+      ),
+      ["2 'value'", "2 'set'"]
+    )
+  })
+
+  /** A library captures the built-in at load, so a name bound to either built-in or destructured out of `Object` or `Reflect` is a descriptor call too. */
+  it('is listed when the call is reached through a captured name', () => {
+    const before = [
+      'const descriptorOf = Object.getOwnPropertyDescriptor',
+      'const { getOwnPropertyDescriptor: reflectDescriptor } = Reflect'
+    ].join('\n')
+    assert.deepEqual(found('return descriptorOf(o, k)?.value', before), ["1 'value'"])
+    assert.deepEqual(found('const d = reflectDescriptor(o, k)\nreturn d?.get', before), ["2 'get'"])
+  })
+
+  /** A read at module level runs at load, where capturing happens, so the finding says so and a read inside a function does not. */
+  it('says when it is read at module level, where it runs at load', () => {
+    const [finding] = descriptorReads(
+      'g.ts',
+      "const GET = Reflect.getOwnPropertyDescriptor(Array.prototype, 'length')?.get\n"
+    )
+    assert.equal(finding.rule, 'descriptor-read')
+    assert.match(finding.detail, /\(module level, runs at load\)$/)
+    assert.doesNotMatch(
+      descriptorReads(
+        'g.ts',
+        'export const f = () => Object.getOwnPropertyDescriptor({}, "a")?.value'
+      )[0].detail,
+      /module level/
+    )
+  })
+})
+
+describe('an own-field test of the field on the variable, in the same function', () => {
+  /** The descriptor owning the field, tested with `Object.hasOwn` or `hasOwnProperty.call` in the same function, is what makes the read safe. */
+  it('clears the read', () => {
+    const own = ['Object.hasOwn(d, "value")', 'Object.prototype.hasOwnProperty.call(d, "value")']
+    for (const test of own) {
+      const body = `const d = Object.getOwnPropertyDescriptor(o, k)\nreturn d !== undefined && ${test} ? d.value : undefined`
+      assert.deepEqual(found(body), [], test)
+    }
+  })
+
+  /** A library captures `hasOwn` at load, as a constant, a destructuring or an uncurried `hasOwnProperty`, and a call of that name is the same test. */
+  it('clears the read through a captured hasOwn, however it was captured', () => {
+    const captures = [
+      'const hasOwn = Object.hasOwn',
+      'const { hasOwn } = Object',
+      'const own = uncurryThis(Object.prototype.hasOwnProperty)',
+      'const own = Function.prototype.call.bind(Object.prototype.hasOwnProperty)'
+    ]
+    for (const capture of captures) {
+      const name = capture.includes('const own') ? 'own' : 'hasOwn'
+      const body = `const d = Object.getOwnPropertyDescriptor(o, k)\nreturn d !== undefined && ${name}(d, 'value') ? d.value : undefined`
+      assert.deepEqual(found(body, capture), [], capture)
+    }
+  })
+
+  /** A test of `value` says nothing of `get`, and a test of one descriptor says nothing of another. */
+  it('clears only the field it names, and only on that variable', () => {
+    const head =
+      'const d = Object.getOwnPropertyDescriptor(o, k)\nconst e = Object.getOwnPropertyDescriptor(o, k)\n'
+    assert.deepEqual(found(`${head}return Object.hasOwn(d, 'value') ? [d.value, d.get] : 0`), [
+      "3 'get'"
+    ])
+    assert.deepEqual(found(`${head}return Object.hasOwn(d, 'value') ? e.value : 0`), ["3 'value'"])
+  })
+
+  /** A test inside a nested function does not guard a read outside it, so the read is still listed. */
+  it('does not clear a read from another function', () => {
+    const body = [
+      'const d = Object.getOwnPropertyDescriptor(o, k)',
+      "const own = () => Object.hasOwn(d, 'value')",
+      'return own() ? d.value : undefined'
+    ].join('\n')
+    assert.deepEqual(found(body), ["3 'value'"])
+  })
+
+  /** `in` walks the prototype chain, `d.hasOwnProperty` is itself looked up on the descriptor, and a comparison reads the field: none is an own-field test. */
+  it('is not an `in` test, a prototype lookup of hasOwnProperty, or a comparison', () => {
+    const head = 'const d = Object.getOwnPropertyDescriptor(o, k)\n'
+    assert.deepEqual(found(`${head}return d !== undefined && 'value' in d ? d.value : 0`), [
+      "2 'value'"
+    ])
+    assert.deepEqual(found(`${head}return d?.hasOwnProperty('value') ? d.value : 0`), ["2 'value'"])
+    assert.deepEqual(found(`${head}return d?.value === undefined ? 0 : 1`), ["2 'value'"])
+  })
+})
+
+describe('what it leaves alone', () => {
+  /** Only the three fields the engine reads through the prototype for an accessor are listed; `enumerable` and `writable` are not. */
+  it('does not list a field other than value, get and set', () => {
+    assert.deepEqual(found('return Object.getOwnPropertyDescriptor(o, k)?.enumerable'), [])
+    assert.deepEqual(
+      found('const d = Object.getOwnPropertyDescriptor(o, k)\nreturn d?.writable'),
+      []
+    )
+  })
+
+  /** An object literal, another property named `value` and `getOwnPropertyDescriptors` (a map of descriptors) are not a descriptor call. */
+  it('does not list a value that is no descriptor', () => {
+    assert.deepEqual(
+      found('const d = { value: 1 }\nreturn d.value + (o as { get: number }).get'),
+      []
+    )
+    assert.deepEqual(found('return Object.getOwnPropertyDescriptors(o).value'), [])
+  })
+
+  /** Assigning a field does not read it. */
+  it('does not list a write to a field', () => {
+    assert.deepEqual(found('const d = Object.getOwnPropertyDescriptor(o, k)!\nd.value = 1'), [])
+  })
+
+  /** A method of the same name on another object is not the built-in, so its result is not followed. */
+  it('does not list a descriptor that was never read through a name it knows', () => {
+    assert.deepEqual(found('return other.getOwnPropertyDescriptor(o, k)?.value'), [])
+  })
+})
+
+describe('the command', () => {
+  const FILES = {
+    'src/a.ts': 'export const f = (o: object) => Object.getOwnPropertyDescriptor(o, "a")?.value\n',
+    'src/a.spec.ts':
+      'export const g = (o: object) => Object.getOwnPropertyDescriptor(o, "a")?.value\n',
+    'src/b.d.ts': 'export declare const h: number\n',
+    'src/__tests__/c.ts':
+      'export const i = (o: object) => Object.getOwnPropertyDescriptor(o, "a")?.value\n',
+    'src/node_modules/x/index.ts':
+      'export const j = (o: object) => Object.getOwnPropertyDescriptor(o, "a")?.value\n'
+  }
+
+  /** The command scans `src/` without specs, tests, declaration files or `node_modules`, prints `path:line rule: detail` for each finding and exits 0. */
+  it('reads shipped sources only, prints one line per finding and exits 0', () => {
+    const result = run(FILES)
+    assert.equal(result.status, 0)
+    assert.match(
+      result.stdout,
+      /^src\/a\.ts:1 descriptor-read: 'value' read straight off the call/m
+    )
+    assert.equal(result.stdout.match(/descriptor-read/g).length, 1)
+    assert.match(result.stdout, /1 descriptor read\(s\) without an own-field test\./)
+  })
+
+  /** `--json` prints the findings as data and nothing else. */
+  it('prints the findings as JSON with --json', () => {
+    const { findings } = JSON.parse(run(FILES, '--json').stdout)
+    assert.deepEqual(
+      findings.map((f) => [f.path, f.line, f.rule]),
+      [['src/a.ts', 1, 'descriptor-read']]
+    )
+  })
+
+  /** A clean tree reports zero findings and exits 0. */
+  it('exits 0 on a tree with nothing to report', () => {
+    const result = run({ 'src/a.ts': 'export const a = 1\n' })
+    assert.equal(result.status, 0)
+    assert.match(result.stdout, /^0 descriptor read\(s\)/m)
+  })
+
+  /** A root with no `src` is a scan that cannot run, which must not read as a clean one. */
+  it('exits 2 when the root has no src directory', () => {
+    const result = run({ 'lib/a.ts': 'export const a = 1\n' })
+    assert.equal(result.status, 2)
+    assert.match(result.stderr, /There is no src directory/)
+  })
+})
