@@ -1,0 +1,15 @@
+{
+  "description": "Hosts the harden-runner agent logged in audit mode for real runs of script-family-check.yml (job 'Script template family') in this public repository, read from each job log's endpoint and DNS lines (collected on 2026-12-02). The runs are the sample, the three that still hold the agent's report; a host's count is how many of those runs saw it. cafe.github.com is gh's sampled telemetry, seen before the opt-out of 6dca73e (all three runs predate it) and not listed: the agent allows *.github.com on its own. productionresultssa2.blob.core.windows.net is one of the blob hosts the agent allows on its own. prod.app-api.stepsecurity.io is the agent's own endpoint: the three reports do not log it, the same agent version's reports of link-gate-family.yml do (4 of 4), so the list carries it.",
+  "runs": [
+    { "repo": ".github", "run": 46515094976 },
+    { "repo": ".github", "run": 46504396139 },
+    { "repo": ".github", "run": 45247053266 }
+  ],
+  "hosts": {
+    "api.github.com": 3,
+    "cafe.github.com": 3,
+    "github.com": 3,
+    "productionresultssa2.blob.core.windows.net": 1,
+    "results-receiver.actions.githubusercontent.com": 3
+  }
+}

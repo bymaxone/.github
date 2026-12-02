@@ -4,9 +4,9 @@
 # every file the template's template.json lists at that commit. A copy that differs, or is missing, is red.
 #
 # It only reads and compares; no code from another repository is executed. The job holds `contents: read`,
-# references no secret, and starts with harden-runner in audit mode. The job's own token reads the public
-# repositories; an adopter listed as `private` that it cannot read is a note, not a failure. Weekly, and on
-# dispatch; not a gate on pull requests.
+# references no secret, and starts with harden-runner blocking egress to the hosts it was seen to reach. The
+# job's own token reads the public repositories; an adopter listed as `private` that it cannot read is a note,
+# not a failure. Weekly, and on dispatch; not a gate on pull requests.
 name: script-family-check
 
 # No concurrency group, so every run completes. A group would replace a pending run with a newer one (GitHub Docs, "Control the concurrency of workflows and jobs").
@@ -30,11 +30,20 @@ jobs:
     permissions:
       contents: read
     steps:
+      # Blocks egress to the hosts the job was seen to reach, read from the harden-runner reports of its real runs
+      # (.github/scripts/script-family-egress/audited-hosts.json; a test keeps the list covering every host in them,
+      # bar the ones the agent allows on its own in block mode: `*.github.com`, which holds gh's telemetry host
+      # opted out above, and the `productionresultssaN.blob.core.windows.net` hosts). A host this list misses
+      # fails the run, visibly, and is added here.
       - name: Harden runner
-        # Egress is audited, not blocked: the report lists every host the job reached.
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
-          egress-policy: audit
+          egress-policy: block
+          allowed-endpoints: >
+            github.com:443
+            api.github.com:443
+            prod.app-api.stepsecurity.io:443
+            *.actions.githubusercontent.com:443
 
       # A dispatch can be aimed at any ref; the templates and the list are read from the checked-out ref, so
       # only the default branch's own are the ones to compare the libraries with.
