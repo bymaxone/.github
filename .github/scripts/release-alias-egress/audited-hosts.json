@@ -1,0 +1,22 @@
+{
+  "description": "Hosts the harden-runner agent logged in audit mode for real runs of the `move-alias` job of release-major-alias.yml in this public repository, read from each job log's endpoint lines (collected on 2026-12-02). The runs are the eight most recent version-tag runs (v1.15.3 to v1.20.0); a host's count is how many of the eight reports saw it as a called endpoint. prod.app-api.stepsecurity.io is the agent's own endpoint: these reports resolve it in 8 of 8 but do not log it as a called endpoint, so the list carries it as the other egress lists here do. results-receiver.actions.githubusercontent.com is the runner's own log and summary upload: the agent logged it as a called endpoint in 1 of 8 jobs and resolved it in 7 of 8; the agent does not allow it on its own, so the list carries it. The two *.githubapp.com hosts the DNS lines show (hosted-compute-watchdog, 1 each) were resolved and never called, and *.githubapp.com is in the meta list the agent allows itself. Only the `move-alias` job has a Harden runner step; `verify` has none.",
+  "runs": [
+    { "repo": ".github", "run": 46840716361 },
+    { "repo": ".github", "run": 46830927204 },
+    { "repo": ".github", "run": 46825179871 },
+    { "repo": ".github", "run": 46769922679 },
+    { "repo": ".github", "run": 46757925615 },
+    { "repo": ".github", "run": 46697272665 },
+    { "repo": ".github", "run": 46604486064 },
+    { "repo": ".github", "run": 46473640529 }
+  ],
+  "jobs": {
+    "move-alias": {
+      "reports": 8,
+      "hosts": {
+        "api.github.com": 8,
+        "results-receiver.actions.githubusercontent.com": 1
+      }
+    }
+  }
+}

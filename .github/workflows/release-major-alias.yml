@@ -110,10 +110,17 @@ jobs:
       contents: read
     steps:
       - name: Harden runner
-        # Egress is audited, not blocked: the report lists every host the job reached.
+        # Blocks egress to the hosts the job was seen to reach, read from the harden-runner reports of its real
+        # runs (.github/scripts/release-alias-egress/audited-hosts.json; a test keeps the list covering every host
+        # in them). The job calls only the GitHub API, with the App token it mints. A host this list misses fails
+        # the run before `v1` moves, visibly, and is added here.
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
-          egress-policy: audit
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+            prod.app-api.stepsecurity.io:443
+            *.actions.githubusercontent.com:443
 
       # Scoped to this repository and to `contents: write`, the only permission a ref update needs; the
       # token is revoked when the job ends.
