@@ -132,29 +132,43 @@ function referenceName(node) {
 }
 
 /**
- * Whether the value of `node`, called as `fn(d, 'key')` or `fn.call(d, 'key')`, asks whether `d`
- * owns `key`. Only forms that leave the first argument free count: `hasOwn` bound to anything, and
- * `hasOwnProperty` bound to nothing, pass; `hasOwnProperty.bind(other)` or any wrapper that fixes
- * the object does not.
+ * How an expression, taken as an own-field test, is called: `function` when it takes the object as
+ * its first argument (`hasOwn`, `hasOwnProperty` made a function by `.call.bind`, a wrapper, any
+ * alias of those) and `receiver` when it takes the object as `this` (an unbound `hasOwnProperty`);
+ * `undefined` when it is no own-field test. `known` maps the names already classified, so an alias
+ * has the class of what it aliases. `hasOwn` bound to anything is a test, `hasOwnProperty` bound to
+ * anything is not, and a wrapper counts only when it passes both its parameters on.
  */
-function testsFirstArgument(node, known = new Map()) {
+function kindOf(node, known = new Map()) {
   const value = unwrap(node)
-  const name = referenceName(value)
-  if (name === 'hasOwn' || name === 'hasOwnProperty') return true
-  if (ts.isIdentifier(value) && known.has(value.text)) return true
-  if (ts.isArrowFunction(value) || ts.isFunctionExpression(value)) return wrapsOwnTest(value)
-  if (!ts.isCallExpression(value)) return false
+  if (isBuiltin(value, 'hasOwn') || referenceName(value) === 'hasOwn') return 'function'
+  if (referenceName(value) === 'hasOwnProperty') return 'receiver'
+  if (ts.isIdentifier(value)) return known.get(value.text)
+  if (ts.isArrowFunction(value) || ts.isFunctionExpression(value))
+    return wrapsOwnTest(value, known) ? 'function' : undefined
+  if (!ts.isCallExpression(value)) return undefined
   const callee = unwrap(value.expression)
   if (ts.isPropertyAccessExpression(callee) && callee.name.text === 'bind') {
-    if (value.arguments.length !== 1) return false
-    const bound = referenceName(callee.expression)
-    return (
-      bound === 'hasOwn' ||
-      known.get(bound) === 'function' ||
-      testsFirstArgument(value.arguments[0], known)
-    )
+    if (value.arguments.length !== 1) return undefined
+    return kindOf(callee.expression, known) === 'function' || kindOf(value.arguments[0], known)
+      ? 'function'
+      : undefined
   }
-  return value.arguments.some((argument) => testsFirstArgument(argument, known))
+  return value.arguments.some((argument) => kindOf(argument, known)) ? 'function' : undefined
+}
+
+/**
+ * The object and the key a call asks an own-field test about, or an empty pair when the call is no
+ * such test. The calling convention of the callee says where they are: after the receiver for a
+ * `function` test called through `.call`, first for one called directly, and for a `receiver` test
+ * the object is the receiver, so it is a test only through `.call`.
+ */
+function testedPair(call, known) {
+  const callee = unwrap(call.expression)
+  const viaCall = ts.isPropertyAccessExpression(callee) && callee.name.text === 'call'
+  const kind = kindOf(viaCall ? callee.expression : callee, known)
+  if (kind === 'function') return viaCall ? call.arguments.slice(1) : call.arguments
+  return kind === 'receiver' && viaCall ? call.arguments : []
 }
 
 /** Whether `node` is, wrappers aside, the identifier `name`. */
@@ -165,21 +179,15 @@ function isIdentifierNamed(node, name) {
 }
 
 /** Whether a function passes its first two parameters on as the object and the key of an own-field test. */
-function wrapsOwnTest(fn) {
+function wrapsOwnTest(fn, known) {
   const [object, key] = fn.parameters.map((p) => p.name)
   if (!object || !key || !ts.isIdentifier(object) || !ts.isIdentifier(key)) return false
   let wraps = false
   const visit = (node) => {
     if (ts.isFunctionLike(node)) return
     if (ts.isCallExpression(node)) {
-      const callee = unwrap(node.expression)
-      const viaCall = ts.isPropertyAccessExpression(callee) && callee.name.text === 'call'
-      const name = referenceName(viaCall ? callee.expression : callee)
-      if (
-        (name === 'hasOwn' || name === 'hasOwnProperty') &&
-        isIdentifierNamed(node.arguments[0], object.text) &&
-        isIdentifierNamed(node.arguments[1], key.text)
-      )
+      const [subject, field] = testedPair(node, known)
+      if (isIdentifierNamed(subject, object.text) && isIdentifierNamed(field, key.text))
         wraps = true
     }
     ts.forEachChild(node, visit)
@@ -189,22 +197,15 @@ function wrapsOwnTest(fn) {
 }
 
 /**
- * The names of `const` declarations whose initializer is an own-field test of its first argument,
- * with how `.call` reaches the object: `receiver` for an unbound `hasOwnProperty`, which takes it as
- * `this`, and `function` for everything else, which takes it as its first argument.
+ * The names of declarations whose initializer is an own-field test, with how each is called. The
+ * names `hasOwn` is destructured or aliased to are tests from the start.
  */
 function ownTestNames(sf) {
-  const found = new Map()
+  const found = new Map([...aliasesOf(sf, 'hasOwn')].map((name) => [name, 'function']))
   const visit = (node) => {
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
-      if (testsFirstArgument(node.initializer, found)) {
-        const source = unwrap(node.initializer)
-        found.set(
-          node.name.text,
-          (ts.isIdentifier(source) && found.get(source.text)) ||
-            (referenceName(source) === 'hasOwnProperty' ? 'receiver' : 'function')
-        )
-      }
+      const kind = kindOf(node.initializer, found)
+      if (kind !== undefined) found.set(node.name.text, kind)
     }
     ts.forEachChild(node, visit)
   }
@@ -238,7 +239,6 @@ export function descriptorReads(path, text) {
   const sf = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true)
   const readers = aliasesOf(sf, 'getOwnPropertyDescriptor')
   const testers = ownTestNames(sf)
-  const hasOwnAliases = aliasesOf(sf, 'hasOwn')
 
   const isDescriptorCall = (node) => {
     const call = fallbackOf(node)
@@ -262,27 +262,8 @@ export function descriptorReads(path, text) {
       variables.push({ name: node.name.text, scope: scopeOf(node) })
     }
     if (ts.isCallExpression(node)) {
-      const callee = unwrap(node.expression)
-      const direct =
-        isBuiltin(callee, 'hasOwn') ||
-        (ts.isIdentifier(callee) && (hasOwnAliases.has(callee.text) || testers.has(callee.text)))
-      const target =
-        ts.isPropertyAccessExpression(callee) && callee.name.text === 'call'
-          ? unwrap(callee.expression)
-          : undefined
-      const isReceiver =
-        target !== undefined &&
-        (memberName(target) === 'hasOwnProperty' ||
-          (ts.isIdentifier(target) && testers.get(target.text) === 'receiver'))
-      const isFunction =
-        target !== undefined &&
-        !isReceiver &&
-        (isBuiltin(target, 'hasOwn') ||
-          (ts.isIdentifier(target) && (hasOwnAliases.has(target.text) || testers.has(target.text))))
-      const [subject, key] = isFunction ? node.arguments.slice(1) : node.arguments
-      const through = isReceiver || isFunction
+      const [subject, key] = testedPair(node, testers)
       if (
-        (direct || through) &&
         subject !== undefined &&
         ts.isIdentifier(unwrap(subject)) &&
         key !== undefined &&

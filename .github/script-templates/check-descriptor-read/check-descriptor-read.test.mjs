@@ -201,6 +201,25 @@ describe('an own-field test of the field on the variable, in the same function',
       assert.deepEqual(found(read(call), capture), ["2 'value'"], `${capture} ${call}`)
   })
 
+  /** A wrapper is an own-field test when what it calls is one, by any alias and either calling convention, and a bare `hasOwnProperty` called directly has no object to ask about. */
+  it('classifies a wrapper by what it calls, through the same calling convention', () => {
+    const body =
+      "const d = Object.getOwnPropertyDescriptor(o, k)\nreturn own(d, 'value') ? d?.value : 0"
+    const alias = 'const h = Object.hasOwn\nconst hop = Object.prototype.hasOwnProperty\n'
+    for (const capture of [
+      `${alias}const own = (x: object, key: string) => h(x, key)`,
+      `${alias}const own = (x: object, key: string) => Object.hasOwn.call(null, x, key)`,
+      `${alias}const own = (x: object, key: string) => hop.call(x, key)`,
+      `${alias}const w = (x: object, key: string) => Object.hasOwn(x, key)\nconst own = (x: object, key: string) => w(x, key)`
+    ])
+      assert.deepEqual(found(body, capture), [], capture)
+    for (const capture of [
+      'const own = (x: object, key: string) => Object.hasOwn.call(x, key)',
+      'const own = Object.prototype.hasOwnProperty'
+    ])
+      assert.deepEqual(found(body, capture), ["2 'value'"], capture)
+  })
+
   /** `hasOwn` ignores its receiver, so binding it to any receiver is still an own-field test; only a bound `hasOwnProperty` asks about the receiver. */
   it('clears the read through a hasOwn bound to any receiver', () => {
     const body =
