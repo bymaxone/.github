@@ -1,0 +1,31 @@
+{
+  "description": "Hosts the harden-runner agent logged in audit mode for real runs of link-gate-family.yml (job 'Link gate family') in this public repository, read from each job log's endpoint and DNS lines (collected on 2026-12-02). The runs are the sample, the four that still hold the agent's report; a host's count is how many of those runs saw it. cafe.github.com is gh's sampled telemetry, seen before the opt-out of 6dca73e and not allowed.",
+  "runs": [
+    {
+      "repo": ".github",
+      "run": 46513617043
+    },
+    {
+      "repo": ".github",
+      "run": 46498781717
+    },
+    {
+      "repo": ".github",
+      "run": 45242165053
+    },
+    {
+      "repo": ".github",
+      "run": 43969860222
+    }
+  ],
+  "hosts": {
+    "api.github.com": 4,
+    "cafe.github.com": 2,
+    "github.com": 4,
+    "hosted-compute-request-orchestrator-gccus02-02.githubapp.com": 1,
+    "hosted-compute-request-orchestrator-prod-iad-01.githubapp.com": 1,
+    "hosted-compute-watchdog-prod-iad-01.githubapp.com": 2,
+    "prod.app-api.stepsecurity.io": 4,
+    "results-receiver.actions.githubusercontent.com": 4
+  }
+}
