@@ -18,8 +18,9 @@
  *
  * unless, for a variable, the same function holds an own-field test of that field on that variable:
  * `Object.hasOwn(d, 'value')`, `Object.prototype.hasOwnProperty.call(d, 'value')`, or a call of a
- * `const` whose initializer mentions `hasOwn` or `hasOwnProperty` with the variable and the field name
- * as its first two arguments. A read off the call itself has no variable and is always listed. The test
+ * `const` that captures one of them (`hasOwn` bound to anything, an unbound `hasOwnProperty`, or a
+ * function passing its first two parameters on as the object and the key) with the variable and the
+ * field name as its first two arguments. A read off the call itself has no variable and is always listed. The test
  * is per field: one for `value` does not clear a read of `get`.
  *
  * The call is `Object.getOwnPropertyDescriptor`, `Reflect.getOwnPropertyDescriptor` (also through
@@ -151,23 +152,27 @@ function testsFirstArgument(node) {
   return value.arguments.some(testsFirstArgument)
 }
 
-/** Whether a function passes its own first parameter on as the object of an own-field test. */
+/** Whether `node` is, wrappers aside, the identifier `name`. */
+function isIdentifierNamed(node, name) {
+  if (node === undefined) return false
+  const target = unwrap(node)
+  return ts.isIdentifier(target) && target.text === name
+}
+
+/** Whether a function passes its first two parameters on as the object and the key of an own-field test. */
 function wrapsOwnTest(fn) {
-  const first = fn.parameters[0]?.name
-  if (first === undefined || !ts.isIdentifier(first)) return false
+  const [object, key] = fn.parameters.map((p) => p.name)
+  if (!object || !key || !ts.isIdentifier(object) || !ts.isIdentifier(key)) return false
   let wraps = false
   const visit = (node) => {
     if (ts.isCallExpression(node)) {
       const callee = unwrap(node.expression)
       const viaCall = ts.isPropertyAccessExpression(callee) && callee.name.text === 'call'
-      const tester = viaCall ? callee.expression : callee
-      const subject = node.arguments[0]
-      const name = referenceName(tester)
+      const name = referenceName(viaCall ? callee.expression : callee)
       if (
         (name === 'hasOwn' || name === 'hasOwnProperty') &&
-        subject !== undefined &&
-        ts.isIdentifier(subject) &&
-        subject.text === first.text
+        isIdentifierNamed(node.arguments[0], object.text) &&
+        isIdentifierNamed(node.arguments[1], key.text)
       )
         wraps = true
     }

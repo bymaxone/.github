@@ -149,7 +149,9 @@ describe('an own-field test of the field on the variable, in the same function',
       'const own = Object.hasOwn.bind(null)',
       'const own = hasOwn.bind(undefined)',
       'const own = (x: object, key: string) => Object.hasOwn(x, key)',
-      'const own = function (x: object, key: string) { return Object.prototype.hasOwnProperty.call(x, key) }'
+      'const own = function (x: object, key: string) { return Object.prototype.hasOwnProperty.call(x, key) }',
+      'const own = (x: object, key: string) => Object.hasOwn(x!, (key as string))',
+      'const own = (x: object, key: string) => Object.hasOwn((x as object), key)'
     ])
       assert.deepEqual(found(body, capture), [], capture)
     for (const capture of [
@@ -158,7 +160,9 @@ describe('an own-field test of the field on the variable, in the same function',
       'const own = ({}).hasOwnProperty.bind(o)',
       'const own = Object.hasOwn.bind(null, o)',
       'const own = (key: string) => Object.hasOwn(o, key)',
-      'const own = (x: object, key: string) => Object.hasOwn(o, key)'
+      'const own = (x: object, key: string) => Object.hasOwn(o, key)',
+      "const own = (x: object, key: string) => Object.hasOwn(x, 'enumerable')",
+      'const own = (x: object, key: string) => Object.hasOwn(x, x as string)'
     ])
       assert.deepEqual(found(body, capture), ["2 'value'"], capture)
   })
