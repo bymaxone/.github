@@ -149,12 +149,12 @@ export function parseBaseline(text, path) {
 }
 
 /**
- * The baseline at a git revision, or `null` when that revision has no baseline file.
+ * The baseline at a git revision; a revision without the baseline file holds an empty one.
  *
  * @param {string} root The repository root.
  * @param {string} ref The git revision.
  * @param {string} path The baseline file's path.
- * @returns {Set<string> | null} The listed files, or `null`.
+ * @returns {Set<string>} The listed files.
  */
 function baselineAt(root, ref, path) {
   try {
@@ -169,7 +169,7 @@ function baselineAt(root, ref, path) {
   try {
     execFileSync('git', ['cat-file', '-e', spec], { cwd: root, stdio: 'ignore' })
   } catch {
-    return null
+    return new Set()
   }
   return parseBaseline(execFileSync('git', ['show', spec], { cwd: root, encoding: 'utf8' }), spec)
 }

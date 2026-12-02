@@ -482,6 +482,34 @@ describe('check-function-length', () => {
 
       expect(run(bare, '--base', 'HEAD').status).toBe(0)
     })
+
+    /**
+     * A base revision without the baseline file holds an empty baseline. The change that introduces the
+     * file may list nothing: an entry there would be an offender it adds, admitted by its own file.
+     */
+    it('treats a base revision without the baseline file as an empty baseline', () => {
+      const bare = mkdtempSync(join(tmpdir(), 'function-length-spec-'))
+      roots.push(bare)
+      spawnSync('git', ['init', '-q'], { cwd: bare, env: ENV })
+      mkdirSync(join(bare, 'src'), { recursive: true })
+      writeFileSync(join(bare, 'src', 'a.ts'), declaration('big', 60))
+      spawnSync('git', ['add', '-A'], { cwd: bare, env: ENV })
+      commitBase(bare)
+      mkdirSync(join(bare, 'scripts'), { recursive: true })
+
+      writeBaseline(bare, { [fnKey('big')]: 60 })
+      const listed = run(bare, '--base', 'HEAD')
+
+      expect(listed.status).toBe(1)
+      expect(listed.output).toContain(
+        'src/a.ts::big is on the baseline but the base revision does not have it'
+      )
+
+      writeFileSync(join(bare, 'src', 'a.ts'), declaration('big', 20))
+      writeBaseline(bare, {})
+
+      expect(run(bare, '--base', 'HEAD').status).toBe(0)
+    })
   })
 
   describe('--write-baseline', () => {
