@@ -49,16 +49,22 @@ jobs:
     permissions:
       contents: read
     steps:
-      # Records every outbound connection the job makes, so an unexpected
-      # destination — a compromised action exfiltrating, say — is visible after
-      # the fact. Audit, not block: the scanner reaches the OSV database and
-      # pulls its image from ghcr.io, and a per-repo egress allow-list is more
-      # than a read-only dependency scan should carry. Every caller inherits it
-      # without opting in.
+      # Blocks egress to the hosts the job was seen to reach, read from the harden-runner reports of
+      # real runs in public callers (.github/scripts/osv-egress/audited-hosts.json; a test keeps the
+      # list covering every host in them, bar api.snapcraft.io). The scanner's image is
+      # pulled from ghcr.io while the job is set up, before this step, so ghcr.io is not listed.
+      # api.snapcraft.io, seen in 4 of 38 runs, is the runner image's own traffic and is not allowed.
+      # A host this list misses fails the scan in the caller, visibly, and is added here.
       - name: Harden runner
         uses: step-security/harden-runner@b09bb98e06d4d774595224525879c09bc6e98c40 # v2.20.1
         with:
-          egress-policy: audit
+          egress-policy: block
+          allowed-endpoints: >
+            github.com:443
+            api.osv.dev:443
+            prod.app-api.stepsecurity.io:443
+            *.actions.githubusercontent.com:443
+            *.githubapp.com:443
 
       # Without this the scanner runs against an empty workspace: it reports "No
       # package sources found" and "No lockfiles found", then exits 0. The job
