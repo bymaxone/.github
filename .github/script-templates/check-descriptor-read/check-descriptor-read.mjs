@@ -136,9 +136,26 @@ function ownTestNames(sf) {
     visit(node)
     return seen
   }
+  /** A `.bind(receiver)` whose receiver is not itself the test fixes what the helper asks about. */
+  const bindsOther = (node) => {
+    let other = false
+    const visit = (child) => {
+      if (
+        ts.isCallExpression(child) &&
+        ts.isPropertyAccessExpression(child.expression) &&
+        child.expression.name.text === 'bind' &&
+        child.arguments.length > 0 &&
+        !mentions(child.arguments[0])
+      )
+        other = true
+      ts.forEachChild(child, visit)
+    }
+    visit(node)
+    return other
+  }
   const visit = (node) => {
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
-      if (mentions(node.initializer)) found.add(node.name.text)
+      if (mentions(node.initializer) && !bindsOther(node.initializer)) found.add(node.name.text)
     }
     ts.forEachChild(node, visit)
   }
