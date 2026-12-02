@@ -87,6 +87,21 @@ around that one, assigns, deletes or defines the same prototype and property. It
 neither a `src` nor a `test` directory. It needs `typescript` and carries no spec, so it gates nothing until a library adds
 one; run the test with `node --test scripts/check-prototype-restore.test.mjs`. Its header lists the known limits.
 
+## check-builtin-calls
+
+Lists every call in the library's sources that goes through a built-in: a static call on a global (`Object.keys(x)`,
+`JSON.parse(s)`) and a call of a method name some built-in prototype has (`xs.map(f)`, `s.startsWith(p)`). Each one is
+listed until `scripts/builtin-calls.exempt.json` accepts it with a reason, one entry per global (`"static": { "Object": "why" }`)
+and one per method name (`"methods": { "map": { "reason": "why", "files": ["src/x.ts"] } }`, `files` optional); a reason
+may not be empty, and an entry that no call matches any more is reported as stale. The names are enumerated from the
+running Node when the script runs, so the report prints the Node version and the counts, and warns, without failing, when
+the running major is not the one `.nvmrc` or `engines.node` pins: run it on the pinned Node. It is report-only and exits 0
+whatever it finds; `--strict` exits 1 while anything is listed or stale, and it exits 2 when the scan cannot run.
+`node scripts/check-builtin-calls.mjs [--root <dir>] [--config <path>] [--strict] [--json]`. The mutant side of Stryker's
+`stryMutAct_*()` conditionals is skipped. The scan is syntactic, with no receiver type, so a first
+run is an inventory to size the exemption list, not a list of defects. It needs `typescript`; run its test with
+`node --test scripts/check-builtin-calls.test.mjs`. Its header lists the known limits.
+
 ## check-guard-live-reads
 
 Reports, and never fails on, every place in the library's sources outside its guard module that reads a guarded
