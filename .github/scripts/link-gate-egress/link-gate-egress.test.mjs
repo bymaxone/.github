@@ -13,7 +13,10 @@ const harden = job.steps.find((step) => step.name === 'Harden runner');
 const audited = JSON.parse(readFileSync(new URL('./audited-hosts.json', import.meta.url), 'utf8'));
 const allowed = harden.with['allowed-endpoints'].split(/\s+/).filter(Boolean);
 
-/** Hosts the agent logged that the job does not ask for: gh's sampled telemetry, opted out by GH_TELEMETRY. */
+/**
+ * Hosts the agent logged that the job does not ask for: gh's sampled telemetry, opted out by GH_TELEMETRY. They are
+ * not listed, and not blocked either: in block mode the agent allows `*.github.com` on its own, from GitHub's meta domains.
+ */
 const NOT_THE_JOB = new Set(['cafe.github.com']);
 
 /** Whether an allowed-endpoints entry covers a host: `*.` stands for one or more leading labels. */
@@ -33,7 +36,7 @@ test('the list covers every host the audited runs reached, except gh’s telemet
     if (NOT_THE_JOB.has(host)) continue;
     assert.ok(allowed.some((entry) => covers(entry, host)), `${host} is reached and not allowed`);
   }
-  for (const host of NOT_THE_JOB) assert.ok(!allowed.some((entry) => covers(entry, host)), `${host} is not allowed`);
+  for (const host of NOT_THE_JOB) assert.ok(!allowed.some((entry) => covers(entry, host)), `${host} is listed`);
 });
 
 test('the sample is the one the pull request states: 4 runs of this repository', () => {
@@ -45,7 +48,7 @@ test('the step is first in the job, so the policy sees every later step', () => 
   assert.equal(job.steps[0].name, 'Harden runner');
 });
 
-test('gh telemetry stays opted out, which is why its host is not allowed', () => {
+test('gh telemetry stays opted out, which is why its host is not listed', () => {
   const workflow = parse(readFileSync(new URL('../../workflows/link-gate-family.yml', import.meta.url), 'utf8'));
   assert.equal(workflow.env.GH_TELEMETRY, 'false');
 });

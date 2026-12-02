@@ -42,7 +42,8 @@ jobs:
       # Blocks egress to the hosts the job was seen to reach, read from the harden-runner reports of its
       # real runs (.github/scripts/link-gate-egress/audited-hosts.json; a test keeps the list covering every
       # host in them, bar cafe.github.com). cafe.github.com is gh's sampled telemetry, opted out above and
-      # not allowed. A host this list misses fails the run, visibly, and is added here.
+      # not listed: the agent itself allows `*.github.com` in block mode, from GitHub's meta domains, so it is
+      # not blocked either. A host this list misses fails the run, visibly, and is added here.
       - name: Harden runner
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:

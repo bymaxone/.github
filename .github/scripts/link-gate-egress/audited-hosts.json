@@ -1,5 +1,5 @@
 {
-  "description": "Hosts the harden-runner agent logged in audit mode for real runs of link-gate-family.yml (job 'Link gate family') in this public repository, read from each job log's endpoint and DNS lines (collected on 2026-12-02). The runs are the sample, the four that still hold the agent's report; a host's count is how many of those runs saw it. cafe.github.com is gh's sampled telemetry, seen before the opt-out of 6dca73e and not allowed.",
+  "description": "Hosts the harden-runner agent logged in audit mode for real runs of link-gate-family.yml (job 'Link gate family') in this public repository, read from each job log's endpoint and DNS lines (collected on 2026-12-02). The runs are the sample, the four that still hold the agent's report; a host's count is how many of those runs saw it. cafe.github.com is gh's sampled telemetry, seen before the opt-out of 6dca73e and not listed: the agent allows *.github.com on its own.",
   "runs": [
     {
       "repo": ".github",
