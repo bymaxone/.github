@@ -47,16 +47,40 @@ export function keepRunnerId(id, listedFiles) {
 const testKey = (t) => `${t.name}\u0000${t.location?.start?.line ?? ''}:${t.location?.start?.column ?? ''}`;
 
 export function mergeReports(shardReports, plan, base) {
-  // Every shard may report only files from its own slice, and no file may come from two shards.
+  // Every shard may report only files from its own slice. A whole file comes from one shard. A file
+  // the plan split into line ranges comes from several, each reporting only mutants inside its own
+  // ranges, and the counts must add up to what the planning report held: a mutant that no range
+  // selected would otherwise vanish from the merged score without a trace.
+  const splits = plan.splits ?? {};
   const owner = new Map();
+  const parts = new Map();
   shardReports.forEach((report, i) => {
-    const slice = new Set(plan.shards.find((s) => s.index === i + 1).files);
-    for (const file of Object.keys(report.files ?? {})) {
-      if (!slice.has(file)) throw new Error(`Shard ${i + 1} reports ${file}, which is not in its slice.`);
+    const slice = plan.shards.find((s) => s.index === i + 1);
+    const whole = new Set(slice.files);
+    const ranges = slice.ranges ?? [];
+    for (const [file, data] of Object.entries(report.files ?? {})) {
+      if (file in splits) {
+        const mine = ranges.filter((r) => r.file === file);
+        if (mine.length === 0) throw new Error(`Shard ${i + 1} reports ${file}, which is not in its slice.`);
+        for (const m of data.mutants) {
+          const at = m.location;
+          const inside = mine.some((r) => at && at.start.line >= r.start && at.end.line <= r.end);
+          if (!inside) throw new Error(`Shard ${i + 1} reports a mutant of ${file} at line ${at?.start?.line} outside its ranges ${mine.map((r) => `${r.start}-${r.end}`).join(', ')}.`);
+        }
+        parts.set(file, [...(parts.get(file) ?? []), { shard: i, data }]);
+        continue;
+      }
+      if (!whole.has(file)) throw new Error(`Shard ${i + 1} reports ${file}, which is not in its slice.`);
       if (owner.has(file)) throw new Error(`${file} is reported by shards ${owner.get(file)} and ${i + 1}.`);
       owner.set(file, i + 1);
     }
   });
+  for (const [file, split] of Object.entries(splits)) {
+    const got = (parts.get(file) ?? []).reduce((n, p) => n + p.data.mutants.length, 0);
+    if (got !== split.mutants) {
+      throw new Error(`${file} was split into line ranges and its shards report ${got} mutants, but the plan counted ${split.mutants}; a mutant was dropped or added.`);
+    }
+  }
 
   // Merged test ids: per spec file, a test's first appearance in shard order fixes its position.
   const specFiles = [...new Set(shardReports.flatMap((r) => Object.keys(r.testFiles ?? {})))].sort();
@@ -112,22 +136,30 @@ export function mergeReports(shardReports, plan, base) {
 
   const files = {};
   let nextMutant = 0;
-  for (const file of [...owner.keys()].sort()) {
+  const remapMutant = (i, m) => {
+    const merged = { ...m, id: String(nextMutant) };
+    nextMutant += 1;
+    if (m.coveredBy) merged.coveredBy = remap(i, m.coveredBy);
+    if (m.killedBy) merged.killedBy = remap(i, m.killedBy, true);
+    if (m.testsCompleted !== undefined && Array.isArray(m.testsCompleted)) {
+      merged.testsCompleted = remap(i, m.testsCompleted);
+    }
+    return merged;
+  };
+  const at = (m) => [m.location?.start?.line ?? 0, m.location?.start?.column ?? 0];
+  for (const file of [...new Set([...owner.keys(), ...parts.keys()])].sort()) {
+    if (parts.has(file)) {
+      // Source order across the ranges, as a run of the whole file would list them.
+      const pieces = parts.get(file);
+      const first = pieces[0].data;
+      const tagged = pieces.flatMap((p) => p.data.mutants.map((m) => ({ i: p.shard, m })));
+      tagged.sort((a, b) => at(a.m)[0] - at(b.m)[0] || at(a.m)[1] - at(b.m)[1]);
+      files[file] = { ...first, mutants: tagged.map(({ i, m }) => remapMutant(i, m)) };
+      continue;
+    }
     const i = owner.get(file) - 1;
     const source = shardReports[i].files[file];
-    files[file] = {
-      ...source,
-      mutants: source.mutants.map((m) => {
-        const merged = { ...m, id: String(nextMutant) };
-        nextMutant += 1;
-        if (m.coveredBy) merged.coveredBy = remap(i, m.coveredBy);
-        if (m.killedBy) merged.killedBy = remap(i, m.killedBy, true);
-        if (m.testsCompleted !== undefined && Array.isArray(m.testsCompleted)) {
-          merged.testsCompleted = remap(i, m.testsCompleted);
-        }
-        return merged;
-      }),
-    };
+    files[file] = { ...source, mutants: source.mutants.map((m) => remapMutant(i, m)) };
   }
 
   // The run's own metadata, with the options a shard overrode put back to the caller's values.

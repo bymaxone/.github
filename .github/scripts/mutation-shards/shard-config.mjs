@@ -5,7 +5,8 @@
 //
 // Stryker's CLI takes no nested option (`--thresholds.break` is rejected), so every per-shard
 // override goes through a generated config instead. What a shard changes, and why:
-//   mutate          its own slice, a `[` written as `[[]` so Stryker matches it literally
+//   mutate          its own slice, a `[` written as `[[]` so Stryker matches it literally; a line
+//                   range of a split file is `file:start-end`, whole lines, ends included
 //   incremental +   a cold run that still writes its incremental file, which is what gets merged;
 //   force           with `--warm yes` there is no `force`, so Stryker reuses the verdicts the file
 //                   already holds (the per-pull-request job restores a baseline into it)
@@ -20,7 +21,7 @@ import { encodeMutateEntry, loadStrykerConfig, parseArgs, readJson } from './lib
 
 export function buildShardConfig(base, slice, index, concurrency, warm = false) {
   const config = { ...base };
-  config.mutate = slice.files.map(encodeMutateEntry);
+  config.mutate = [...slice.files.map(encodeMutateEntry), ...(slice.ranges ?? []).map((r) => `${encodeMutateEntry(r.file)}:${r.start}-${r.end}`)];
   config.incremental = true;
   if (warm) delete config.force;
   else config.force = true;
@@ -48,7 +49,7 @@ async function main() {
   if (args.warm !== undefined && args.warm !== 'yes') throw new Error(`warm must be yes when given, got '${args.warm}'.`);
   const config = buildShardConfig(await loadStrykerConfig(args.config), slice, index, concurrency, args.warm === 'yes');
   writeFileSync(args.out, `${JSON.stringify(config, null, 2)}\n`);
-  console.log(`Wrote ${args.out}: shard ${index}, ${slice.files.length} files.`);
+  console.log(`Wrote ${args.out}: shard ${index}, ${slice.files.length} files and ${(slice.ranges ?? []).length} line ranges.`);
 }
 
 if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {

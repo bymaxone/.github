@@ -1,0 +1,188 @@
+// The planner cuts a file heavier than a shard's share into line ranges. Stryker selects a mutant for
+// `file:s-e` only when its whole location lies inside lines s to e, so every case here is about the
+// one way this can lose work silently: a mutant that no range selects.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { assertPlan, chooseCuts, splitHeavyFiles, toSlices, weightFunction, weightsFromReport } from './plan.mjs';
+import { buildShardConfig } from './shard-config.mjs';
+import { mergeReports } from './merge.mjs';
+
+const SOURCE = Array.from({ length: 40 }, (_, i) => `line ${i + 1}`).join('\n');
+
+const mutant = (id, start, end, duration = 100, status = 'Killed') => ({
+  id: String(id),
+  mutatorName: 'Mut',
+  replacement: 'x',
+  status,
+  duration,
+  location: { start: { line: start, column: 1 }, end: { line: end, column: 9 } },
+});
+
+// A heavy file of seven single-line mutants of 100 ms each, and a light one of 100 ms.
+function reportOf(heavyMutants, heavySource = SOURCE) {
+  return {
+    files: {
+      'heavy.ts': { language: 'typescript', source: heavySource, mutants: heavyMutants },
+      'light.ts': { language: 'typescript', source: 'x', mutants: [mutant(0, 1, 1)] },
+    },
+  };
+}
+
+const lines = (n) => Array.from({ length: n }, (_, i) => mutant(i, 5 * (i + 1), 5 * (i + 1)));
+
+function plan({ report, current = SOURCE, shards = 4 }) {
+  const { source, weights } = weightsFromReport(report);
+  const files = ['heavy.ts', 'light.ts'];
+  const weightOf = weightFunction(weights, () => 1);
+  const result = splitHeavyFiles({
+    files,
+    weights,
+    source,
+    report,
+    readSource: (f) => (f === 'heavy.ts' ? current : 'x'),
+    shards,
+    weightOf,
+  });
+  return { files, weightOf, shards, ...result };
+}
+
+const containing = (ranges, m) => ranges.filter((r) => m.location.start.line >= r.start && m.location.end.line <= r.end);
+
+test('a file heavier than a shard share is cut into ranges that cover its lines once and hold every mutant once', () => {
+  const report = reportOf(lines(7));
+  const { splits, units, files, shards } = plan({ report });
+  const split = splits['heavy.ts'];
+  assert.ok(split, 'the heavy file is split');
+  assert.equal(split.mutants, 7);
+  assert.equal(split.ranges[0].start, 1);
+  assert.equal(split.ranges.at(-1).end, 40);
+  split.ranges.slice(1).forEach((r, i) => assert.equal(r.start, split.ranges[i].end + 1, 'ranges are contiguous'));
+  for (const m of report.files['heavy.ts'].mutants) assert.equal(containing(split.ranges, m).length, 1, `mutant at line ${m.location.start.line}`);
+  const slices = toSlices(units, shards);
+  assertPlan(files, slices, splits);
+  const heaviest = Math.max(...slices.map((s) => s.weight));
+  assert.ok(heaviest <= 300, `no shard carries the 700 ms file whole (heaviest ${heaviest})`);
+  assert.deepEqual(toSlices(units, shards), slices, 'the same answer twice');
+});
+
+test('a mutant that straddles a cut keeps its whole block in one range', () => {
+  // A block mutant over lines 8 to 22 sits between single-line mutants; any cut inside it would
+  // leave it in no range.
+  const heavy = [mutant(0, 3, 3), mutant(1, 8, 22, 300), mutant(2, 12, 12), mutant(3, 18, 18), mutant(4, 25, 25), mutant(5, 31, 31), mutant(6, 38, 38)];
+  const report = reportOf(heavy);
+  const { splits } = plan({ report });
+  const split = splits['heavy.ts'];
+  assert.ok(split);
+  for (const range of split.ranges.slice(0, -1)) {
+    assert.ok(range.end < 8 || range.end >= 22, `a cut after line ${range.end} would cross the block over lines 8 to 22`);
+  }
+  for (const m of heavy) assert.equal(containing(split.ranges, m).length, 1, `mutant ${m.id} at ${m.location.start.line}-${m.location.end.line}`);
+});
+
+test('chooseCuts never cuts inside a mutant and leaves a mutant on both sides of every cut', () => {
+  const located = [
+    { start: 1, end: 10, cost: 5 },
+    { start: 2, end: 3, cost: 5 },
+    { start: 11, end: 11, cost: 5 },
+    { start: 12, end: 20, cost: 5 },
+  ];
+  for (const pieces of [2, 3, 4]) {
+    for (const cut of chooseCuts(located, pieces)) {
+      assert.ok(!located.some((m) => m.start <= cut && cut < m.end), `cut ${cut} crosses a mutant`);
+      assert.ok(located.some((m) => m.end <= cut) && located.some((m) => m.start > cut), `cut ${cut} has an empty side`);
+    }
+  }
+  assert.deepEqual(chooseCuts(located, 2), [10]);
+});
+
+test('an edited file with a stale report stays whole, and the plan says why', () => {
+  const report = reportOf(lines(7));
+  const { splits, units, notes } = plan({ report, current: `${SOURCE}\nan added line` });
+  assert.deepEqual(splits, {});
+  assert.ok(units.some((u) => u.key === 'heavy.ts' && !u.range));
+  assert.match(notes.join('\n'), /heavy\.ts is heavier than a shard's share, but the planning report was not measured on its current source/);
+});
+
+test('a report that records no source for the file cannot be trusted to place a cut', () => {
+  const report = reportOf(lines(7));
+  delete report.files['heavy.ts'].source;
+  assert.deepEqual(plan({ report }).splits, {});
+});
+
+test('a file with no free cut stays whole', () => {
+  // One mutant spans the whole file, so every line is inside it.
+  const heavy = [mutant(0, 1, 40, 400), mutant(1, 5, 5), mutant(2, 20, 20), mutant(3, 35, 35)];
+  const { splits, units, notes } = plan({ report: reportOf(heavy) });
+  assert.deepEqual(splits, {});
+  assert.ok(units.some((u) => u.key === 'heavy.ts' && !u.range));
+  assert.match(notes.join('\n'), /no line can be cut without crossing a mutant/);
+});
+
+test('with only file sizes to go by there is nothing to cut by, and no file is split', () => {
+  const files = ['heavy.ts', 'light.ts'];
+  const result = splitHeavyFiles({ files, weights: null, source: 'size', report: null, readSource: () => SOURCE, shards: 4, weightOf: () => 10 });
+  assert.deepEqual(result.splits, {});
+  assert.equal(result.units.length, 2);
+});
+
+test('assertPlan refuses ranges that leave a gap, repeat, or a file that is both whole and split', () => {
+  const splits = { 'a.ts': { mutants: 2, lines: 10, ranges: [{ start: 1, end: 4 }, { start: 5, end: 10 }] } };
+  const range = (start, end) => ({ file: 'a.ts', start, end });
+  assertPlan(['a.ts'], [{ index: 1, files: [], ranges: [range(1, 4)] }, { index: 2, files: [], ranges: [range(5, 10)] }], splits);
+  assert.throws(() => assertPlan(['a.ts'], [{ index: 1, files: [], ranges: [range(1, 4)] }, { index: 2, files: [], ranges: [range(6, 10)] }], splits), /exactly once/);
+  assert.throws(() => assertPlan(['a.ts'], [{ index: 1, files: [], ranges: [range(1, 4), range(1, 4)] }, { index: 2, files: [], ranges: [range(5, 10)] }], splits), /exactly once/);
+  assert.throws(() => assertPlan(['a.ts'], [{ index: 1, files: ['a.ts'], ranges: [range(1, 4)] }, { index: 2, files: [], ranges: [range(5, 10)] }], splits), /also planned whole/);
+  const gapped = { 'a.ts': { mutants: 2, lines: 10, ranges: [{ start: 1, end: 4 }, { start: 6, end: 10 }] } };
+  assert.throws(() => assertPlan(['a.ts'], [{ index: 1, files: [], ranges: [range(1, 4)] }, { index: 2, files: [], ranges: [range(6, 10)] }], gapped), /cover lines 1 to 10/);
+});
+
+test('a shard config lists a line range as file:start-end beside its whole files', () => {
+  const slice = { index: 1, files: ['a[1].ts'], ranges: [{ file: 'b[2].ts', start: 11, end: 20 }] };
+  const config = buildShardConfig({ mutate: ['src/**'] }, slice, 1, 0);
+  assert.deepEqual(config.mutate, ['a[[]1].ts', 'b[[]2].ts:11-20']);
+  assert.deepEqual(buildShardConfig({}, { index: 1, files: ['a.ts'] }, 1, 0).mutate, ['a.ts'], 'an older plan has no ranges');
+});
+
+// Two shards that each ran a range of the same file.
+function splitReports() {
+  const file = (mutants) => ({ language: 'typescript', source: SOURCE, mutants });
+  const one = { config: {}, files: { 'a.ts': file([mutant(0, 3, 3), mutant(1, 9, 9)]) }, testFiles: {} };
+  const two = { config: {}, files: { 'a.ts': file([mutant(0, 15, 15), mutant(1, 30, 30)]) }, testFiles: {} };
+  const plan = {
+    splits: { 'a.ts': { mutants: 4, lines: 40, ranges: [{ start: 1, end: 12 }, { start: 13, end: 40 }] } },
+    shards: [
+      { index: 1, files: [], ranges: [{ file: 'a.ts', start: 1, end: 12 }] },
+      { index: 2, files: [], ranges: [{ file: 'a.ts', start: 13, end: 40 }] },
+    ],
+  };
+  return { one, two, plan };
+}
+
+test('mergeReports joins the ranges of a split file in source order under fresh ids', () => {
+  const { one, two, plan } = splitReports();
+  const merged = mergeReports([two, one].reverse(), plan, {});
+  const mutants = merged.files['a.ts'].mutants;
+  assert.deepEqual(mutants.map((m) => m.location.start.line), [3, 9, 15, 30]);
+  assert.deepEqual(mutants.map((m) => m.id), ['0', '1', '2', '3']);
+});
+
+test('mergeReports fails when the ranges of a split file report fewer mutants than the plan counted', () => {
+  const { one, two, plan } = splitReports();
+  two.files['a.ts'].mutants.pop();
+  assert.throws(() => mergeReports([one, two], plan, {}), /report 3 mutants, but the plan counted 4; a mutant was dropped or added/);
+  const { one: o2, two: t2, plan: p2 } = splitReports();
+  t2.files['a.ts'].mutants.push(mutant(2, 31, 31));
+  assert.throws(() => mergeReports([o2, t2], p2, {}), /report 5 mutants, but the plan counted 4/);
+});
+
+test('mergeReports refuses a mutant outside the ranges of the shard that reports it', () => {
+  const { one, two, plan } = splitReports();
+  two.files['a.ts'].mutants[0] = mutant(0, 9, 9);
+  assert.throws(() => mergeReports([one, two], plan, {}), /Shard 2 reports a mutant of a\.ts at line 9 outside its ranges 13-40/);
+});
+
+test('a file that is not split still comes from exactly one shard', () => {
+  const { one, two, plan } = splitReports();
+  plan.splits = {};
+  assert.throws(() => mergeReports([one, two], plan, {}), /not in its slice/);
+});
