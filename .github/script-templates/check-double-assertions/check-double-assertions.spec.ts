@@ -133,6 +133,10 @@ describe('check-double-assertions', () => {
     ['a nested union', 'const a = value as (string | (number | any)) as string'],
     ['an intersection holding never', 'const a = value as (string & never) as number'],
     ['an intersection holding any', 'const a = value as (string & any) as number'],
+    ['a union holding an intersection with any', 'const a = value as ((string & any) | number) as string'],
+    ['a union whose member is an intersection with any, listed last', 'const a = value as (string | (string & any)) as number'],
+    ['a union of only intersections with never', 'const a = value as ((string & never) | (number & never)) as string'],
+    ['an intersection holding a union that holds any', 'const a = value as (string & (any | number)) as number'],
     ['an any inner hop', 'const a = value as any as string'],
     ['a never inner hop', 'const a = value as never as string'],
     ['a parenthesized any', 'const a = value as (any) as string'],
@@ -180,7 +184,10 @@ describe('check-double-assertions', () => {
     'const a = (value as string)! as string',
     'const a = value as (string | number) as string',
     'const a = value as (string | never) as string',
-    'const a = value as (unknown & string) as number'
+    'const a = value as (unknown & string) as number',
+    'const a = value as (string & (unknown | number)) as number',
+    'const a = value as ((string & never) | number) as string',
+    'const a = value as (string & (string | never)) as number'
   ])('does not count the single or typed hop in %s', (text) => {
     expect(run(repo({ 'src/a.ts': `${text}\n` })).status).toBe(0)
   })

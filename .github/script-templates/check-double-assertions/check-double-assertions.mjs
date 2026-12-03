@@ -75,46 +75,35 @@ function isAssertion(node) {
   return ts.isAsExpression(node) || ts.isTypeAssertionExpression(node)
 }
 
-/** The kinds a value is asserted to first so that the second assertion can name any type. */
-const LAUNDERING_TYPES = new Set([
-  ts.SyntaxKind.UnknownKeyword,
-  ts.SyntaxKind.AnyKeyword,
-  ts.SyntaxKind.NeverKeyword
-])
-
 /**
- * Whether a type lets the next assertion name any type. A union is `any` or `unknown` as soon as one member is, and
- * `never` only when every member is; an intersection is `any` or `never` as soon as one member is, while `unknown`
- * in it changes nothing.
+ * What a type collapses to: `any`, `unknown`, `never` or `other`. A union is `any` or `unknown` as soon as one
+ * member is (`any` first), `never` only when every member is, and otherwise `other`. An intersection is `never` as
+ * soon as one member is, then `any` as soon as one member is, and `unknown` only when every member is, since `unknown`
+ * changes nothing in it. A member is classified the same way, so the rules compose at any depth.
  */
-function launders(node) {
+function collapse(node) {
   const type = unwrapType(node)
-  if (LAUNDERING_TYPES.has(type.kind)) return true
+  if (type.kind === ts.SyntaxKind.AnyKeyword) return 'any'
+  if (type.kind === ts.SyntaxKind.UnknownKeyword) return 'unknown'
+  if (type.kind === ts.SyntaxKind.NeverKeyword) return 'never'
   if (ts.isUnionTypeNode(type)) {
-    const kinds = type.types.map((t) => unwrapType(t).kind)
-    return (
-      type.types.some(
-        (t, i) =>
-          kinds[i] === ts.SyntaxKind.AnyKeyword ||
-          kinds[i] === ts.SyntaxKind.UnknownKeyword ||
-          (ts.isUnionTypeNode(unwrapType(t)) && launders(t) && !neverOnly(t))
-      ) || type.types.every((t) => neverOnly(t))
-    )
+    const parts = type.types.map(collapse)
+    if (parts.includes('any')) return 'any'
+    if (parts.includes('unknown')) return 'unknown'
+    return parts.every((p) => p === 'never') ? 'never' : 'other'
   }
   if (ts.isIntersectionTypeNode(type)) {
-    return type.types.some((t) => {
-      const k = unwrapType(t).kind
-      return k === ts.SyntaxKind.AnyKeyword || k === ts.SyntaxKind.NeverKeyword || (k !== ts.SyntaxKind.UnknownKeyword && launders(t))
-    })
+    const parts = type.types.map(collapse)
+    if (parts.includes('never')) return 'never'
+    if (parts.includes('any')) return 'any'
+    return parts.every((p) => p === 'unknown') ? 'unknown' : 'other'
   }
-  return false
+  return 'other'
 }
 
-/** Whether a type is `never` or a union of only such types. */
-function neverOnly(node) {
-  const type = unwrapType(node)
-  if (type.kind === ts.SyntaxKind.NeverKeyword) return true
-  return ts.isUnionTypeNode(type) && type.types.every((t) => neverOnly(t))
+/** Whether a type lets the next assertion name any type: it collapses to `any`, `unknown` or `never`. */
+function launders(node) {
+  return collapse(node) !== 'other'
 }
 
 /** Number of double assertions through `unknown`, `any` or `never` (`x as unknown as T` and its other spellings) in a source text. */
