@@ -35,3 +35,12 @@ test('a file the slice no longer lists is dropped, so a deleted file leaves the 
   const { report } = sliceReport({ ...warm, files: { a: file(1), gone: file(4) } }, plan.shards[0]);
   assert.deepEqual(Object.keys(report.files), ['a']);
 });
+
+test('a file the slice holds only as line ranges is kept, and its absence is an error', () => {
+  const report = { files: { 'cut.js': { mutants: [] }, 'whole.js': { mutants: [] }, 'gone.js': { mutants: [] } } };
+  const slice = { index: 1, files: ['whole.js'], ranges: [{ file: 'cut.js', start: 1, end: 5 }] };
+  const { report: kept, dropped } = sliceReport(report, slice);
+  assert.deepEqual(Object.keys(kept.files).sort(), ['cut.js', 'whole.js']);
+  assert.deepEqual(dropped, ['gone.js']);
+  assert.throws(() => sliceReport({ files: { 'whole.js': { mutants: [] } } }, slice), /did not report cut\.js/);
+});

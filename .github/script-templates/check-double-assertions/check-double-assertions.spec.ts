@@ -126,6 +126,13 @@ describe('check-double-assertions', () => {
       'const a = (value as unknown) satisfies unknown as string'
     ],
     ['parentheses and a non-null together', 'const a = ((value as (unknown))!) as string'],
+    ['a union holding any', 'const a = value as (any | never) as string'],
+    ['a union holding unknown', 'const a = value as (string | unknown) as string'],
+    ['a union of only never', 'const a = value as (never | never) as string'],
+    ['a union in angle brackets', 'const a = <string><any | string>value'],
+    ['a nested union', 'const a = value as (string | (number | any)) as string'],
+    ['an intersection holding never', 'const a = value as (string & never) as number'],
+    ['an intersection holding any', 'const a = value as (string & any) as number'],
     ['an any inner hop', 'const a = value as any as string'],
     ['a never inner hop', 'const a = value as never as string'],
     ['a parenthesized any', 'const a = value as (any) as string'],
@@ -156,7 +163,7 @@ describe('check-double-assertions', () => {
     expect(result.output).toContain(`${path} has 1 double-assertion site(s)`)
   })
 
-  /** A single hop, or a hop through a type other than `unknown`, is not laundering; flagging it blocks harmless code. */
+  /** A single hop, or a hop through a type that is not `unknown`, `any` or `never`, is not laundering; flagging it blocks harmless code. */
   it.each([
     'const a = <string>value',
     'const a = <unknown>value',
@@ -170,7 +177,10 @@ describe('check-double-assertions', () => {
     'const a = <string>(value as number)',
     'const a = (<number>value) as string',
     'const a = value! as string',
-    'const a = (value as string)! as string'
+    'const a = (value as string)! as string',
+    'const a = value as (string | number) as string',
+    'const a = value as (string | never) as string',
+    'const a = value as (unknown & string) as number'
   ])('does not count the single or typed hop in %s', (text) => {
     expect(run(repo({ 'src/a.ts': `${text}\n` })).status).toBe(0)
   })

@@ -82,6 +82,41 @@ const LAUNDERING_TYPES = new Set([
   ts.SyntaxKind.NeverKeyword
 ])
 
+/**
+ * Whether a type lets the next assertion name any type. A union is `any` or `unknown` as soon as one member is, and
+ * `never` only when every member is; an intersection is `any` or `never` as soon as one member is, while `unknown`
+ * in it changes nothing.
+ */
+function launders(node) {
+  const type = unwrapType(node)
+  if (LAUNDERING_TYPES.has(type.kind)) return true
+  if (ts.isUnionTypeNode(type)) {
+    const kinds = type.types.map((t) => unwrapType(t).kind)
+    return (
+      type.types.some(
+        (t, i) =>
+          kinds[i] === ts.SyntaxKind.AnyKeyword ||
+          kinds[i] === ts.SyntaxKind.UnknownKeyword ||
+          (ts.isUnionTypeNode(unwrapType(t)) && launders(t) && !neverOnly(t))
+      ) || type.types.every((t) => neverOnly(t))
+    )
+  }
+  if (ts.isIntersectionTypeNode(type)) {
+    return type.types.some((t) => {
+      const k = unwrapType(t).kind
+      return k === ts.SyntaxKind.AnyKeyword || k === ts.SyntaxKind.NeverKeyword || (k !== ts.SyntaxKind.UnknownKeyword && launders(t))
+    })
+  }
+  return false
+}
+
+/** Whether a type is `never` or a union of only such types. */
+function neverOnly(node) {
+  const type = unwrapType(node)
+  if (type.kind === ts.SyntaxKind.NeverKeyword) return true
+  return ts.isUnionTypeNode(type) && type.types.every((t) => neverOnly(t))
+}
+
 /** Number of double assertions through `unknown`, `any` or `never` (`x as unknown as T` and its other spellings) in a source text. */
 function siteCount(path, text) {
   const kind = path.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
@@ -90,7 +125,7 @@ function siteCount(path, text) {
   const visit = (node) => {
     if (isAssertion(node)) {
       const inner = unwrap(node.expression)
-      if (isAssertion(inner) && LAUNDERING_TYPES.has(unwrapType(inner.type).kind)) {
+      if (isAssertion(inner) && launders(inner.type)) {
         count += 1
       }
     }

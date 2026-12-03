@@ -249,6 +249,16 @@ test('a spec moved without its src import is flagged under its new path, and an 
   rmSync(dir, { recursive: true, force: true });
 });
 
+test('a spec whose name git would quote is still read and flagged, with the name shown whole', () => {
+  // git prints a name holding a double quote, a backslash or a tab inside quotes, so a line-by-line read finds no such file.
+  const names = ['we"ird.spec.ts', 'back\\slash.spec.ts'];
+  const dir = prWith((d) => names.forEach((n) => writeFileSync(join(d, 'test', n), TEXT_SPEC)));
+  const r = flag(dir);
+  assert.equal(r.status, 0, r.stdout);
+  for (const n of names) assert.ok(r.stdout.includes(`test/${n} is a new or moved spec that imports nothing from src`), `${n} is flagged: ${r.stdout}`);
+  rmSync(dir, { recursive: true, force: true });
+});
+
 test('a spec that imports from src and is merely moved is not flagged; nothing is read when there is no first parent', () => {
   const dir = prWith((d, git) => {
     mkdirSync(join(d, 'moved'));

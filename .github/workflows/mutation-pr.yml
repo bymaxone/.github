@@ -331,10 +331,13 @@ jobs:
           set -u
           [ "$INVENTORY_MODE" != off ] || exit 0
           git rev-parse --verify --quiet 'HEAD^1^{commit}' >/dev/null || exit 0
-          added=$(git -c core.quotePath=false diff --name-only --diff-filter=AR --relative 'HEAD^1' HEAD) || exit 0
+          # NUL-separated, because git quotes a name holding a quote, a backslash or a control character in line mode.
+          added=$(mktemp)
+          trap 'rm -f "$added"' EXIT
+          git diff -z --name-only --diff-filter=AR --relative 'HEAD^1' HEAD >"$added" || exit 0
           exempt=
           if [ -f "$INVENTORY_EXEMPT" ] && exempt=$(jq -r '.[].file' "$INVENTORY_EXEMPT" 2>/dev/null); then :; else exempt=; fi
-          while IFS= read -r file; do
+          while IFS= read -r -d '' file; do
             [ -n "$file" ] || continue
             case "$file" in
               *.spec.[cm][jt]s | *.spec.[jt]s | *.spec.[jt]sx | *.test.[cm][jt]s | *.test.[jt]s | *.test.[jt]sx) ;;
@@ -349,7 +352,7 @@ jobs:
             if grep -Fxq -- "$file" <<<"$exempt"; then continue; fi
             shown=$(printf '%s' "$file" | tr -d '\000-\037\177')
             echo "::warning title=mutation-pr::$shown is a new or moved spec that imports nothing from src, so the mutation run may never run it. Import the code it tests, or list it in $INVENTORY_EXEMPT if it is in the unit suite."
-          done <<<"$added"
+          done <"$added"
 
   plan:
     name: Plan mutation shards
