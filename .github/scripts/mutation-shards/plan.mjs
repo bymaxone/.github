@@ -10,11 +10,11 @@
 // the mutants of the file; when it has no durations, the test executions those mutants cost
 // (`testsCompleted`), then the number of mutants that cost a test run; and bytes of source where
 // there is no report. A file the report has no weight for takes the median.
-import { appendFileSync, mkdirSync, statSync, writeFileSync, existsSync, realpathSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, statSync, writeFileSync, existsSync, realpathSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join, resolve, sep } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
-import { TESTED, holdsUnsafeGlob, loadStrykerConfig, parseArgs, readJson, resolveFromCaller } from './lib.mjs';
+import { FINGERPRINT_KEY, TESTED, holdsUnsafeGlob, loadStrykerConfig, mutantSetFingerprint, parseArgs, readJson, resolveFromCaller, strykerVersions } from './lib.mjs';
 
 async function loadMinimatch() {
   const mod = await import(pathToFileURL(resolveFromCaller('minimatch')).href);
@@ -111,7 +111,7 @@ const UNIT = { duration: 'ms', tests: 'test executions', count: 'mutants', size:
 export function planSummary(source, fileCount, slices) {
   const total = slices.reduce((n, s) => n + s.weight, 0);
   return [
-    ...slices.map((s) => `shard ${s.index}: ${s.files.length} files, weight ${s.weight}`),
+    ...slices.map((s) => `shard ${s.index}: ${s.files.length} files${(s.ranges ?? []).length ? `, ${s.ranges.length} line ranges` : ''}, weight ${s.weight}`),
     `weight source: ${source} (${UNIT[source]}); ${fileCount} files, total weight ${total}`,
     ...(source === 'duration' ? [`predicted shard weights (ms): ${slices.map((s) => s.weight).join(' / ')}`] : []),
   ];
@@ -132,20 +132,177 @@ export function partition(files, weightOf, shards) {
   return slices;
 }
 
-/** The invariants the plan owes the run: every file in exactly one slice, none empty. */
-export function assertPlan(files, slices) {
+
+// What one mutant costs, in the unit the report's weights are in, so that the ranges of a split file
+// weigh what the file's own weight is made of.
+const MUTANT_COST = {
+  duration: (m) => (RAN_TESTS.has(m.status) && Number.isFinite(m.duration) ? m.duration : 0),
+  tests: (m) => (RAN_TESTS.has(m.status) && Number.isFinite(m.testsCompleted) ? m.testsCompleted : 0),
+  count: (m) => (TESTED.has(m.status) ? 1 : 0),
+};
+
+const lineOf = (m) => {
+  const start = m.location?.start?.line;
+  const end = m.location?.end?.line;
+  return Number.isInteger(start) && Number.isInteger(end) && start >= 1 && end >= start ? { start, end } : null;
+};
+
+/**
+ * Where to cut a file's mutants into `pieces` line ranges of about equal cost, or `[]` when it cannot
+ * be cut. Stryker selects a mutant for `file:s-e` only if its whole location lies inside the lines
+ * s to e, so a mutant that crosses a cut belongs to no range and would silently never run. A cut after
+ * line c is therefore allowed only where no mutant has start <= c < end, and only where mutants lie on
+ * both sides. Returns the cut lines in increasing order; a piece is the lines after one cut up to the next.
+ */
+export function chooseCuts(located, pieces) {
+  const total = located.reduce((n, m) => n + m.cost, 0);
+  const free = [...new Set(located.map((m) => m.end))]
+    .filter((c) => !located.some((m) => m.start <= c && c < m.end) && located.some((m) => m.start > c))
+    .sort((a, b) => a - b)
+    .map((c) => ({ line: c, cumulative: located.filter((m) => m.end <= c).reduce((n, m) => n + m.cost, 0) }));
+  const cuts = [];
+  let previous = 0;
+  for (let j = 1; j < pieces; j += 1) {
+    const target = (j * total) / pieces;
+    const candidates = free.filter((f) => f.line > previous);
+    if (candidates.length === 0) break;
+    const best = candidates.reduce((a, b) => (Math.abs(b.cumulative - target) < Math.abs(a.cumulative - target) ? b : a));
+    cuts.push(best.line);
+    previous = best.line;
+  }
+  return cuts;
+}
+
+/**
+ * Splits each file heavier than total/shards into line ranges, so one file cannot make a shard
+ * heavier than a shard's fair share. Returns `{ units, splits, notes }`: `units` is the list to
+ * partition (a whole file, or one range of a split file) with the weight of each, and `splits` records,
+ * per split file, the mutants the planning report holds and the ranges that cover its lines.
+ *
+ * A file is split only when the planning report came from the same Stryker config and versions
+ * (its fingerprint equals the current one) and was measured on the file as it is now: the report
+ * records each file's source, and a report of an older version has the locations of that version, so a
+ * cut chosen from them could cross a mutant of the current one. A file whose recorded source differs,
+ * or has none, stays whole, as does a file whose mutants have no usable location, and a plan with no
+ * report or only the size of the files has nothing to cut by.
+ */
+export function splitHeavyFiles({ files, weights, source, report, readSource, shards, weightOf, fingerprint }) {
+  const whole = () => ({ units: files.map((file) => ({ key: file, file, weight: weightOf(file) })), splits: {}, notes: [] });
+  if (!weights || !report || !MUTANT_COST[source] || shards < 2) return whole();
+  const total = files.reduce((n, f) => n + weightOf(f), 0);
+  const fair = total / shards;
+  const cost = MUTANT_COST[source];
+  const units = [];
+  const splits = {};
+  const notes = [];
+  for (const file of files) {
+    const weight = weightOf(file);
+    const entry = Object.hasOwn(report.files ?? {}, file) ? report.files[file] : undefined;
+    if (!(weight > fair) || !entry) {
+      units.push({ key: file, file, weight });
+      continue;
+    }
+    // The report counts a file's mutants under the config and Stryker versions it ran with. Another
+    // set would make the merge fail its count on an unchanged file, and every later run would read the
+    // same report and fail again, so a report that cannot be shown to match stays unsplit.
+    if (typeof fingerprint !== 'string' || report[FINGERPRINT_KEY] !== fingerprint) {
+      notes.push(`${file} is heavier than a shard's share, but the planning report was not shown to come from the same Stryker config and versions, so it stays whole.`);
+      units.push({ key: file, file, weight });
+      continue;
+    }
+    const current = readSource(file);
+    if (typeof entry.source !== 'string' || current === undefined || entry.source !== current) {
+      notes.push(`${file} is heavier than a shard's share, but the planning report was not measured on its current source, so it stays whole.`);
+      units.push({ key: file, file, weight });
+      continue;
+    }
+    const located = [];
+    for (const m of entry.mutants) {
+      const at = lineOf(m);
+      if (!at) break;
+      located.push({ ...at, cost: cost(m) });
+    }
+    if (located.length !== entry.mutants.length) {
+      notes.push(`${file} is heavier than a shard's share, but its mutants carry no usable location, so it stays whole.`);
+      units.push({ key: file, file, weight });
+      continue;
+    }
+    const pieces = Math.min(shards, Math.ceil(weight / fair));
+    const cuts = chooseCuts(located, pieces);
+    if (cuts.length === 0) {
+      notes.push(`${file} is heavier than a shard's share, but no line can be cut without crossing a mutant, so it stays whole.`);
+      units.push({ key: file, file, weight });
+      continue;
+    }
+    const lines = current.split('\n').length;
+    const bounds = [0, ...cuts, lines];
+    const ranges = [];
+    for (let i = 0; i < bounds.length - 1; i += 1) {
+      const start = bounds[i] + 1;
+      const end = bounds[i + 1];
+      const inside = located.filter((m) => m.start >= start && m.end <= end);
+      ranges.push({ file, start, end, weight: inside.reduce((n, m) => n + m.cost, 0) });
+    }
+    splits[file] = { mutants: located.length, lines, ranges: ranges.map(({ start, end }) => ({ start, end })) };
+    for (const r of ranges) units.push({ key: `${file}:${r.start}-${r.end}`, file, range: { file, start: r.start, end: r.end }, weight: r.weight });
+    notes.push(`${file} is split into ${ranges.length} line ranges: ${ranges.map((r) => `${r.start}-${r.end} (${r.weight})`).join(', ')}.`);
+  }
+  return { units, splits, notes };
+}
+
+/** Shapes the partition of units into slices: whole files in `files`, line ranges in `ranges`. */
+export function toSlices(units, shards) {
+  const byKey = new Map(units.map((u) => [u.key, u]));
+  return partition(units.map((u) => u.key), (key) => byKey.get(key).weight, shards).map((s) => ({
+    index: s.index,
+    weight: s.weight,
+    files: s.files.filter((k) => !byKey.get(k).range),
+    ranges: s.files
+      .map((k) => byKey.get(k).range)
+      .filter(Boolean)
+      .sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.start - b.start)),
+  }));
+}
+
+/**
+ * The invariants the plan owes the run: every file in exactly one slice, or, for a split file, its
+ * ranges in the slices exactly once and together covering its lines from the first to the last; no
+ * slice empty.
+ */
+export function assertPlan(files, slices, splits = {}) {
   const seen = new Map();
   for (const s of slices) {
     for (const f of s.files) {
       if (seen.has(f)) throw new Error(`${f} is in shards ${seen.get(f)} and ${s.index}.`);
+      if (Object.hasOwn(splits, f)) throw new Error(`${f} is split into ranges and is also planned whole in shard ${s.index}.`);
       seen.set(f, s.index);
     }
+  }
+  for (const [file, split] of Object.entries(splits)) {
+    const planned = slices
+      .flatMap((s) => (s.ranges ?? []).filter((r) => r.file === file))
+      .map((r) => [r.start, r.end])
+      .sort((a, b) => a[0] - b[0]);
+    const expected = split.ranges.map((r) => [r.start, r.end]);
+    let next = 1;
+    const contiguous = expected.every(([start, end]) => {
+      const ok = start === next && end >= start;
+      next = end + 1;
+      return ok;
+    });
+    if (!contiguous || next - 1 !== split.lines) {
+      throw new Error(`The ranges of ${file} do not cover lines 1 to ${split.lines} once each.`);
+    }
+    if (JSON.stringify(planned) !== JSON.stringify(expected)) {
+      throw new Error(`The shards do not hold the ranges of ${file} exactly once each.`);
+    }
+    seen.set(file, 0);
   }
   const missing = files.filter((f) => !seen.has(f));
   if (missing.length > 0 || seen.size !== files.length) {
     throw new Error(`The shards do not cover the mutate set: missing ${missing.join(', ')}.`);
   }
-  const empty = slices.filter((s) => s.files.length === 0).map((s) => s.index);
+  const empty = slices.filter((s) => s.files.length + (s.ranges ?? []).length === 0).map((s) => s.index);
   if (empty.length > 0) {
     throw new Error(`Shards ${empty.join(', ')} have no file; there are fewer files than shards.`);
   }
@@ -172,11 +329,20 @@ async function main() {
 
   let weights = null;
   let source = 'size';
-  if (args.weights) ({ source, weights } = weightsFromReport(readJson(args.weights)));
+  let report = null;
+  if (args.weights) {
+    report = readJson(args.weights);
+    ({ source, weights } = weightsFromReport(report));
+  }
   const weightOf = weightFunction(weights, (f) => statSync(f).size);
 
-  const slices = partition(files, weightOf, shards);
-  assertPlan(files, slices);
+  const readSource = (f) => (existsSync(f) ? readFileSync(f, 'utf8') : undefined);
+  const versions = strykerVersions();
+  const fingerprint = versions ? mutantSetFingerprint(config, versions) : undefined;
+  const { units, splits, notes } = splitHeavyFiles({ files, weights, source, report, readSource, shards, weightOf, fingerprint });
+  for (const note of notes) console.log(note);
+  const slices = toSlices(units, shards);
+  assertPlan(files, slices, splits);
 
   if (weights) {
     const absent = [...weights.keys()].filter((f) => !files.includes(f));
@@ -185,7 +351,7 @@ async function main() {
   }
 
   const total = slices.reduce((n, s) => n + s.weight, 0);
-  const plan = { source, total, files: files.length, shards: slices };
+  const plan = { source, total, files: files.length, splits, shards: slices };
   mkdirSync(args.out, { recursive: true });
   writeFileSync(join(args.out, 'plan.json'), `${JSON.stringify(plan, null, 2)}\n`);
   for (const line of planSummary(source, files.length, slices)) console.log(line);

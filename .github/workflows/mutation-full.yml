@@ -1054,7 +1054,7 @@ jobs:
           # indented under this shard.
           # The append is part of the condition: a summary that cannot be written is a warning too.
           if counts=$(env -u GITHUB_STEP_SUMMARY node "$tools/score.mjs" --report "reports/stryker-shard-$SHARD.json" --config ".stryker-shard-$SHARD.json") &&
-            files=$(node -p 'require(process.env.RUNNER_TEMP + "/mutation-plan/plan.json").shards.find((s) => s.index === Number(process.argv[1])).files.join(", ")' "$SHARD") &&
+            files=$(node -p '(({ files, ranges = [] }) => [...files, ...ranges.map((r) => r.file + ":" + r.start + "-" + r.end)].join(", "))(require(process.env.RUNNER_TEMP + "/mutation-plan/plan.json").shards.find((s) => s.index === Number(process.argv[1])))' "$SHARD") &&
             printf '%s\n' "- shard $SHARD score and counts (its own slice, no break threshold applied):" \
               "$(printf '%s\n' "$counts" | sed 's/^/  - /')" "  - files: $files" >> "$GITHUB_STEP_SUMMARY"; then
             echo "Shard $SHARD summary written."

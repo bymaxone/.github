@@ -509,6 +509,14 @@ its mutants that ran tests. A mutant's `duration` is in the report of Stryker 10
 durations (Stryker 9) is balanced by the test executions its mutants cost (`testsCompleted`), and a
 report with neither by the number of mutants that cost a test run. With durations or test executions,
 a file the report gives no weight takes the median of the others.
+A file heavier than one shard's share (total weight over the shard count) is cut into line ranges,
+`file.ts:start-end`, placed like files, so one file cannot hold a shard at several times its share. A
+cut falls only on a line no mutant spans, because Stryker selects a mutant for a range only when its whole
+location lies inside it, and a file is cut only when the previous report was measured on the file as it is
+now (the report records each file's source) and by the same Stryker config and versions (the merge stamps the
+report with a hash of the effective config and the installed `@stryker-mutator/*` versions, and the plan compares it with
+its own); otherwise, or when no such line exists, the file stays whole and the plan says why; a weight that came from file size is never cut. The merge then takes the ranges of a
+split file from several shards and fails unless their mutant counts add up to what the plan counted.
 With no previous report it falls back to file size. The plan prints which weight it used and the
 predicted weight of each shard, so a run's shard times can be compared with it. Each
 shard pays its own dry run, so total CPU rises by about that per extra shard. The scripts the

@@ -1,8 +1,9 @@
 // Shared helpers for the sharded mutation run. Layer: CI tooling, loaded only by the sibling
 // scripts in this directory; nothing here imports from the caller's code except through the
 // two resolvers below, which read the caller's installed dependencies.
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, extname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -79,3 +80,53 @@ export const SHARD_OVERRIDES = [
 // What cannot be made literal is refused: a list or glob character, and an extglob opener.
 export const encodeMutateEntry = (file) => file.replaceAll('[', '[[]');
 export const holdsUnsafeGlob = (file) => /[,*?{}!]|[@+]\(/.test(file);
+
+/** The key a merged report carries its mutant-set fingerprint under. */
+export const FINGERPRINT_KEY = 'bymaxMutantSetFingerprint';
+
+const canonical = (value) =>
+  JSON.stringify(value, (_key, v) =>
+    v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : v,
+  );
+
+/**
+ * What decides which mutants a run generates, as one hash: the caller's effective Stryker config
+ * (mutate, mutator, excludes and every other option) and the version of each Stryker package the
+ * caller installs. Two runs with the same hash produce the same mutant set from the same source;
+ * a different hash, or none, means a report cannot be trusted to count a file's mutants today.
+ * The hash is deliberately wide: a config change that cannot move the set only costs one unsplit run.
+ */
+export function mutantSetFingerprint(config, versions) {
+  return createHash('sha256').update(canonical({ config, versions })).digest('hex');
+}
+
+/**
+ * The installed version of every `@stryker-mutator/*` package the caller lists, read from the
+ * package itself, or null when Stryker core cannot be found (no fingerprint can then be made).
+ */
+export function strykerVersions(cwd = process.cwd()) {
+  const manifest = resolve(cwd, 'package.json');
+  const listed = existsSync(manifest) ? readJson(manifest) : {};
+  const names = new Set(['@stryker-mutator/core']);
+  for (const group of [listed.dependencies, listed.devDependencies, listed.optionalDependencies]) {
+    for (const name of Object.keys(group ?? {})) if (name.startsWith('@stryker-mutator/')) names.add(name);
+  }
+  const versions = {};
+  for (const name of [...names].sort()) {
+    try {
+      let dir = dirname(resolveFromCaller(name, cwd));
+      while (!(existsSync(resolve(dir, 'package.json')) && readJson(resolve(dir, 'package.json')).name === name)) {
+        const up = dirname(dir);
+        if (up === dir) throw new Error('no manifest');
+        dir = up;
+      }
+      versions[name] = readJson(resolve(dir, 'package.json')).version;
+    } catch {
+      if (name === '@stryker-mutator/core') return null;
+      versions[name] = null;
+    }
+  }
+  return versions;
+}
