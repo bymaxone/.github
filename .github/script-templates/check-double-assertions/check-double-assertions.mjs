@@ -1,10 +1,10 @@
 /**
  * @fileoverview Double-assertion gate: fails when a tracked source or test file holds an
- * `x as unknown as T` that is not on a frozen baseline that can only shrink.
+ * `x as unknown as T` (or through `any` or `never`) that is not on a frozen baseline that can only shrink.
  * @layer scripts
  *
- * `AGENTS.md` lists `as unknown as` laundering a real type error among the blocking findings. A
- * type assertion through `unknown` tells the compiler to stop checking, so a fixture or a cast
+ * `AGENTS.md` lists a double assertion laundering a real type error among the blocking findings. A
+ * type assertion through `unknown`, `any` or `never` tells the compiler to stop checking, so a fixture or a cast
  * that does not match its type compiles anyway and the test exercises a value the type forbids.
  * The gate is red for what a change introduces; a site is allowed only while its file is on a
  * baseline whose counts can only shrink. The baseline records how many each file holds, and is kept
@@ -75,7 +75,14 @@ function isAssertion(node) {
   return ts.isAsExpression(node) || ts.isTypeAssertionExpression(node)
 }
 
-/** Number of double assertions through `unknown` (`x as unknown as T` and its other spellings) in a source text. */
+/** The kinds a value is asserted to first so that the second assertion can name any type. */
+const LAUNDERING_TYPES = new Set([
+  ts.SyntaxKind.UnknownKeyword,
+  ts.SyntaxKind.AnyKeyword,
+  ts.SyntaxKind.NeverKeyword
+])
+
+/** Number of double assertions through `unknown`, `any` or `never` (`x as unknown as T` and its other spellings) in a source text. */
 function siteCount(path, text) {
   const kind = path.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
   const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, kind)
@@ -83,7 +90,7 @@ function siteCount(path, text) {
   const visit = (node) => {
     if (isAssertion(node)) {
       const inner = unwrap(node.expression)
-      if (isAssertion(inner) && unwrapType(inner.type).kind === ts.SyntaxKind.UnknownKeyword) {
+      if (isAssertion(inner) && LAUNDERING_TYPES.has(unwrapType(inner.type).kind)) {
         count += 1
       }
     }
@@ -168,7 +175,7 @@ function problemsOf(found, baseline) {
     const recorded = baseline.get(file)
     if (recorded === undefined) {
       problems.push(
-        `${file} has ${count} \`as unknown as\` site(s). Type the value instead of asserting through unknown.`
+        `${file} has ${count} double-assertion site(s). Type the value instead of asserting through unknown, any or never.`
       )
     } else if (count > recorded) {
       problems.push(
@@ -219,6 +226,6 @@ if (problems.length > 0) {
   process.exitCode = 1
 } else {
   console.log(
-    'No tracked source or test file holds an `as unknown as` that is not on the baseline.'
+    'No tracked source or test file holds a double assertion that is not on the baseline.'
   )
 }
