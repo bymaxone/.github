@@ -19,7 +19,8 @@
  * baseline in a change is the change's own file and could otherwise admit the site it adds.
  *
  * The check reads the syntax tree, so a string or a comment that mentions the pattern is not a
- * site, and a double assertion split over lines or wrapped in parentheses is.
+ * site, and a double assertion split over lines, wrapped in parentheses, written in angle brackets or
+ * carrying a non-null or `satisfies` between the two assertions is.
  *
  * Usage: node scripts/check-double-assertions.mjs [--root <dir>] [--baseline <file>] [--base <ref>]
  *                                                 [--write-baseline]
@@ -35,7 +36,7 @@ import ts from 'typescript'
 const SCOPE = /^(?:src|test)\//
 
 /** Tracked files with these extensions are parsed. */
-const SOURCE_EXTENSION = /\.(?:ts|tsx)$/
+const SOURCE_EXTENSION = /\.(?:ts|tsx|mts|cts)$/
 
 /** Reads `--name value` from the arguments, or returns the fallback. */
 function option(name, fallback) {
@@ -49,20 +50,42 @@ function option(name, fallback) {
   return value
 }
 
-/** The expression without the parentheses around it. */
+/**
+ * The expression without the wrappers that change nothing at run time: parentheses, a non-null `!` and a
+ * `satisfies`. A double assertion stays one when it is written through any of them.
+ */
 function unwrap(node) {
-  return ts.isParenthesizedExpression(node) ? unwrap(node.expression) : node
+  if (
+    ts.isParenthesizedExpression(node) ||
+    ts.isNonNullExpression(node) ||
+    ts.isSatisfiesExpression(node)
+  ) {
+    return unwrap(node.expression)
+  }
+  return node
 }
 
-/** Number of `x as unknown as T` expressions in a source text. */
+/** The type without the parentheses around it, so `(unknown)` is `unknown`. */
+function unwrapType(node) {
+  return ts.isParenthesizedTypeNode(node) ? unwrapType(node.type) : node
+}
+
+/** A type assertion in either spelling: `x as T` or, in a `.ts` file, `<T>x`. */
+function isAssertion(node) {
+  return ts.isAsExpression(node) || ts.isTypeAssertionExpression(node)
+}
+
+/** Number of double assertions through `unknown` (`x as unknown as T` and its other spellings) in a source text. */
 function siteCount(path, text) {
   const kind = path.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
   const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, kind)
   let count = 0
   const visit = (node) => {
-    if (ts.isAsExpression(node)) {
+    if (isAssertion(node)) {
       const inner = unwrap(node.expression)
-      if (ts.isAsExpression(inner) && inner.type.kind === ts.SyntaxKind.UnknownKeyword) count += 1
+      if (isAssertion(inner) && unwrapType(inner.type).kind === ts.SyntaxKind.UnknownKeyword) {
+        count += 1
+      }
     }
     ts.forEachChild(node, visit)
   }
