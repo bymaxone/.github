@@ -203,14 +203,15 @@ jobs:
           name: mutation-plan
           path: ${{ runner.temp }}/plan
 
-      - name: The plan really split the run
+      - name: Every shard holds work, and a cut file reached a shard as ranges
         run: |
           set -euo pipefail
           node -e '
             const plan = require(process.env.RUNNER_TEMP + "/plan/plan.json");
-            console.log(JSON.stringify(plan.shards.map((s) => ({ index: s.index, files: s.files, weight: s.weight }))));
+            console.log(JSON.stringify(plan.shards.map((s) => ({ index: s.index, files: s.files, ranges: s.ranges ?? [], weight: s.weight }))));
             if (plan.shards.length !== 2) throw new Error("expected 2 shards");
-            if (plan.shards.some((s) => s.files.length === 0)) throw new Error("a shard has no file");
+            if (plan.shards.some((s) => s.files.length + (s.ranges ?? []).length === 0)) throw new Error("a shard has no file");
+            if (Object.keys(plan.splits ?? {}).length > 0 && !plan.shards.some((s) => (s.ranges ?? []).length > 0)) throw new Error("the plan names a split file but no shard holds its ranges");
           '
 
       - name: Same verdict for every mutant, same score
