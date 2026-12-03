@@ -3,13 +3,13 @@
 // one way this can lose work silently: a mutant that no range selects.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FINGERPRINT_KEY, mutantSetFingerprint, strykerVersions } from './lib.mjs';
-import { assertPlan, chooseCuts, splitHeavyFiles, toSlices, weightFunction, weightsFromReport } from './plan.mjs';
+import { assertPlan, chooseCuts, lastLine, splitHeavyFiles, toSlices, weightFunction, weightsFromReport } from './plan.mjs';
 import { buildShardConfig } from './shard-config.mjs';
 import { mergeReports } from './merge.mjs';
 
@@ -106,7 +106,7 @@ test('chooseCuts never cuts inside a mutant and leaves a mutant on both sides of
 test('an edited file with a stale report stays whole, and the plan says why', () => {
   const report = reportOf(lines(7));
   const { splits, units, notes } = plan({ report, current: `${SOURCE}\nan added line` });
-  assert.deepEqual(splits, {});
+  assert.deepEqual({ ...splits }, {});
   assert.ok(units.some((u) => u.key === 'heavy.ts' && !u.range));
   assert.match(notes.join('\n'), /heavy\.ts is heavier than a shard's share, but the planning report was not measured on its current source/);
 });
@@ -114,14 +114,14 @@ test('an edited file with a stale report stays whole, and the plan says why', ()
 test('a report that records no source for the file cannot be trusted to place a cut', () => {
   const report = reportOf(lines(7));
   delete report.files['heavy.ts'].source;
-  assert.deepEqual(plan({ report }).splits, {});
+  assert.deepEqual({ ...plan({ report }).splits }, {});
 });
 
 test('a file with no free cut stays whole', () => {
   // One mutant spans the whole file, so every line is inside it.
   const heavy = [mutant(0, 1, 40, 400), mutant(1, 5, 5), mutant(2, 20, 20), mutant(3, 35, 35)];
   const { splits, units, notes } = plan({ report: reportOf(heavy) });
-  assert.deepEqual(splits, {});
+  assert.deepEqual({ ...splits }, {});
   assert.ok(units.some((u) => u.key === 'heavy.ts' && !u.range));
   assert.match(notes.join('\n'), /no line can be cut without crossing a mutant/);
 });
@@ -129,7 +129,7 @@ test('a file with no free cut stays whole', () => {
 test('with only file sizes to go by there is nothing to cut by, and no file is split', () => {
   const files = ['heavy.ts', 'light.ts'];
   const result = splitHeavyFiles({ files, weights: null, source: 'size', report: null, readSource: () => SOURCE, shards: 4, weightOf: () => 10 });
-  assert.deepEqual(result.splits, {});
+  assert.deepEqual({ ...result.splits }, {});
   assert.equal(result.units.length, 2);
 });
 
@@ -211,7 +211,7 @@ test('a file named like an Object.prototype member is an ordinary file, not a sp
     shards: 4,
     weightOf: (f) => (f === 'constructor' ? 900 : 100),
   });
-  assert.deepEqual(heavy.splits, {});
+  assert.deepEqual({ ...heavy.splits }, {});
   assert.equal(heavy.units.length, 2);
 });
 
@@ -224,7 +224,7 @@ test('the same source under another Stryker config or version, or an unproven on
     ['no fingerprint for the current run', { report: reportOf(heavy), fingerprint: null }],
   ]) {
     const result = plan(args);
-    assert.deepEqual(result.splits, {}, `${why} leaves the file whole`);
+    assert.deepEqual({ ...result.splits }, {}, `${why} leaves the file whole`);
     assert.ok(result.notes.some((n) => n.includes('heavy.ts') && n.includes('same Stryker config and versions')), `${why} says why`);
   }
 });
@@ -256,4 +256,108 @@ test('merge.mjs stamps the merged report with the fingerprint the planner comput
   const versions = strykerVersions(dir);
   assert.deepEqual(versions, { '@stryker-mutator/core': '9.6.1' });
   assert.equal(merged[FINGERPRINT_KEY], mutantSetFingerprint(config, versions));
+});
+
+test('a file whose lines are counted more finely than by \\n is covered to its last mutant', () => {
+  // Babel, which Stryker reports locations with, also ends a line at U+2028, U+2029 and a lone CR, so
+  // a mutant can sit on a line past the count of \\n. Ranges that stopped at that count would leave it
+  // in none, and the merge would fail its count on every cold run.
+  const source = Array.from({ length: 20 }, (_, i) => (i % 2 === 0 ? `a${i}\u2028b${i}` : `line ${i}`)).join('\n');
+  assert.equal(source.split('\n').length, 20);
+  const mutants = Array.from({ length: 7 }, (_, i) => mutant(i, 5 * (i + 1), 5 * (i + 1)));
+  const report = reportOf(mutants, source);
+  const { splits } = plan({ report, current: source });
+  const split = splits['heavy.ts'];
+  assert.ok(split, 'the heavy file is split');
+  assert.ok(split.ranges.at(-1).end >= 35, `the last range reaches the last mutant (ends at ${split.ranges.at(-1).end})`);
+  for (const m of mutants) assert.equal(containing(split.ranges, m).length, 1, `mutant at line ${m.location.start.line}`);
+});
+
+test('a listed Stryker package whose version cannot be read means no fingerprint, so no split', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'versions-'));
+  const core = join(dir, 'node_modules', '@stryker-mutator', 'core');
+  mkdirSync(core, { recursive: true });
+  writeFileSync(join(core, 'package.json'), JSON.stringify({ name: '@stryker-mutator/core', version: '9.6.1', main: 'index.js' }));
+  writeFileSync(join(core, 'index.js'), '');
+  const listed = (extra) => writeFileSync(join(dir, 'package.json'), JSON.stringify({ devDependencies: { '@stryker-mutator/core': '9.6.1', ...extra } }));
+  listed({});
+  assert.deepEqual(strykerVersions(dir), { '@stryker-mutator/core': '9.6.1' }, 'control: everything listed is installed');
+  listed({ '@stryker-mutator/jest-runner': '9.6.1' });
+  assert.equal(strykerVersions(dir), null, 'a listed package that is not installed leaves no fingerprint');
+  const runner = join(dir, 'node_modules', '@stryker-mutator', 'jest-runner');
+  mkdirSync(runner, { recursive: true });
+  writeFileSync(join(runner, 'index.js'), '');
+  writeFileSync(join(runner, 'package.json'), JSON.stringify({ name: '@stryker-mutator/jest-runner', main: 'index.js' }));
+  assert.equal(strykerVersions(dir), null, 'an installed package with no version leaves none either');
+  writeFileSync(join(runner, 'package.json'), JSON.stringify({ name: '@stryker-mutator/jest-runner', version: '9.6.1', main: 'index.js' }));
+  assert.deepEqual(strykerVersions(dir), { '@stryker-mutator/core': '9.6.1', '@stryker-mutator/jest-runner': '9.6.1' }, 'both read');
+});
+
+test('a file named __proto__ is a key of the splits map, not its prototype', () => {
+  // JSON text, because an object literal cannot hold an own `__proto__` key.
+  const entry = (source, mutants) => JSON.stringify({ language: 'typescript', source, mutants });
+  const report = JSON.parse(`{"${FINGERPRINT_KEY}":"fp-1","files":{"light.ts":${entry('x', [mutant(0, 1, 1)])},"__proto__":${entry(SOURCE, lines(7))}}}`);
+  assert.ok(Object.hasOwn(report.files, '__proto__'), 'the fixture holds an own __proto__ file');
+  const { source, weights } = weightsFromReport(report);
+  const files = ['__proto__', 'light.ts'];
+  const result = splitHeavyFiles({ files, weights, source, report, readSource: (f) => (f === '__proto__' ? SOURCE : 'x'), shards: 4, weightOf: weightFunction(weights, () => 1), fingerprint: 'fp-1' });
+  assert.equal(Object.getPrototypeOf(result.splits), null);
+  assert.ok(Object.hasOwn(result.splits, '__proto__'), 'the file is a split entry');
+  assert.ok(Object.hasOwn(JSON.parse(JSON.stringify(result.splits)), '__proto__'), 'and survives plan.json');
+});
+
+test('a split file named __proto__ survives the merge as an own file of the merged report', () => {
+  // `files[file] = ...` on a plain object would set the prototype and drop the file's mutants.
+  const loc = { start: { line: 1, column: 0 }, end: { line: 1, column: 1 } };
+  const mutantOf = { id: '0', status: 'Killed', location: loc, mutatorName: 'x', replacement: 'y' };
+  const report = JSON.parse(`{"files":{"__proto__":{"source":"x","mutants":[${JSON.stringify(mutantOf)}]}},"testFiles":{}}`);
+  const plan = { splits: JSON.parse('{"__proto__":{"mutants":1,"lines":1,"ranges":[{"start":1,"end":1}]}}'), shards: [{ index: 1, files: [], ranges: [{ file: '__proto__', start: 1, end: 1 }] }] };
+  const merged = mergeReports([report], plan, {});
+  const out = JSON.parse(JSON.stringify(merged));
+  assert.ok(Object.hasOwn(out.files, '__proto__'), 'the file is in the serialized report');
+  assert.equal(out.files['__proto__'].mutants.length, 1);
+});
+
+// The canary's reuse check. Its script is sourced, a stand-in `pnpm` plays Stryker, and `reused` is called as
+// the script calls it: as a command of its own, under `set -e`.
+const CANARY = fileURLToPath(new URL('./split-canary.sh', import.meta.url));
+function reusedWith({ exit, log }) {
+  const dir = mkdtempSync(join(tmpdir(), 'canary-'));
+  mkdirSync(join(dir, 'bin'));
+  writeFileSync(join(dir, 'bin', 'pnpm'), `#!/bin/sh\nprintf '%s' "$FAKE_LOG"\nexit ${exit}\n`, { mode: 0o755 });
+  writeFileSync(join(dir, 'report.json'), '{}');
+  const run = spawnSync('bash', ['-c', `set -euo pipefail; work="${dir}"; . "${CANARY}"; cd "${dir}"; reused "${dir}/report.json"; echo "REUSED=$REUSED"`], {
+    encoding: 'utf8',
+    env: { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}`, FAKE_LOG: log },
+  });
+  return { status: run.status, out: run.stdout };
+}
+
+test('the canary reads the reuse count out of the Stryker log, colours and all', () => {
+  const run = reusedWith({ exit: 0, log: 'Result:\t\x1b[32m33\x1b[0m of 34 mutant result(s) are reused.\n' });
+  assert.equal(run.status, 0);
+  assert.match(run.out, /REUSED=33\n/);
+  assert.equal(reusedWith({ exit: 0, log: 'x 0 of 5 mutant result(s) are reused.\n' }).out.trim(), 'REUSED=0');
+});
+
+test('the canary fails when Stryker fails, even if its log still holds a reuse line', () => {
+  const run = reusedWith({ exit: 1, log: '33 of 34 mutant result(s) are reused.\n' });
+  assert.notEqual(run.status, 0);
+  assert.doesNotMatch(run.out, /REUSED=/);
+});
+
+test('the canary fails when the log has no reuse line, as a changed wording would leave it', () => {
+  for (const log of ['', 'Mutation testing complete\n', '33 of 34 mutants are reused.\n']) {
+    const run = reusedWith({ exit: 0, log });
+    assert.notEqual(run.status, 0, JSON.stringify(log));
+    assert.doesNotMatch(run.out, /REUSED=/);
+  }
+});
+
+test('the last line is found for a very large number of mutants', () => {
+  // Math.max(...list) throws a RangeError once the list passes the engine's argument limit.
+  const many = Array.from({ length: 300000 }, (_, i) => ({ start: i + 1, end: i + 1 }));
+  assert.equal(lastLine('a\nb', many), 300000);
+  assert.equal(lastLine('a\nb\nc', [{ start: 1, end: 2 }]), 3);
+  assert.equal(lastLine('a', []), 1);
 });
