@@ -147,6 +147,11 @@ describe('check-double-assertions', () => {
       'an intersection of a literal and a disjoint literal kind',
       "const a = value as ('a' & 1) as string"
     ],
+    ['an intersection of two different bigint literals', 'const a = value as (1n & 2n) as string'],
+    [
+      'an intersection of a bigint literal and its negation',
+      'const a = value as (1n & -1n) as string'
+    ],
     [
       'a union of only disjoint intersections',
       'const a = value as ((string & number) | (boolean & bigint)) as string'
@@ -222,7 +227,10 @@ describe('check-double-assertions', () => {
     "const a = value as ('a' & 'a') as number",
     'const a = value as (true & boolean) as string',
     'const a = value as (string & { brand: 1 }) as number',
-    'const a = value as ((string & number) | string) as number'
+    'const a = value as ((string & number) | string) as number',
+    'const a = value as (0x10n & 16n) as string',
+    'const a = value as (0n & -0n) as string',
+    'const a = value as (9007199254740992 & 9007199254740993) as string'
   ])('does not count the single or typed hop in %s', (text) => {
     expect(run(repo({ 'src/a.ts': `${text}\n` })).status).toBe(0)
   })

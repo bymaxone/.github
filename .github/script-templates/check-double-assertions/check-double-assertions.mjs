@@ -75,6 +75,11 @@ function isAssertion(node) {
   return ts.isAsExpression(node) || ts.isTypeAssertionExpression(node)
 }
 
+/** The value of a bigint literal, whatever its radix or separators (`0x10n`, `1_0n`), so `0x10n` and `16n` compare equal. */
+function bigintValue(literal) {
+  return BigInt(literal.text.replace(/n$/, '').replaceAll('_', ''))
+}
+
 /**
  * The primitive a member names and, for a literal, its value: `string` and `number` are domains of their own,
  * `'a'` is a literal of the string domain, `1` of the number domain. Anything else (an object type, a template
@@ -101,7 +106,7 @@ function primitiveOf(node) {
     return { domain: 'string', value: literal.text }
   }
   if (ts.isNumericLiteral(literal)) return { domain: 'number', value: String(Number(literal.text)) }
-  if (ts.isBigIntLiteral(literal)) return { domain: 'bigint', value: literal.text }
+  if (ts.isBigIntLiteral(literal)) return { domain: 'bigint', value: String(bigintValue(literal)) }
   if (literal.kind === ts.SyntaxKind.TrueKeyword) return { domain: 'boolean', value: 'true' }
   if (literal.kind === ts.SyntaxKind.FalseKeyword) return { domain: 'boolean', value: 'false' }
   if (ts.isPrefixUnaryExpression(literal) && literal.operator === ts.SyntaxKind.MinusToken) {
@@ -109,7 +114,7 @@ function primitiveOf(node) {
       return { domain: 'number', value: String(-Number(literal.operand.text)) }
     }
     if (ts.isBigIntLiteral(literal.operand))
-      return { domain: 'bigint', value: `-${literal.operand.text}` }
+      return { domain: 'bigint', value: String(-bigintValue(literal.operand)) }
   }
   return null
 }
