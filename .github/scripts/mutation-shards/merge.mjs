@@ -84,7 +84,7 @@ export function mergeReports(shardReports, plan, base) {
 
   // Merged test ids: per spec file, a test's first appearance in shard order fixes its position.
   const specFiles = [...new Set(shardReports.flatMap((r) => Object.keys(r.testFiles ?? {})))].sort();
-  const testFiles = {};
+  const testFiles = Object.create(null);
   const testIdMap = shardReports.map(() => new Map());
   let nextTest = 0;
   for (const spec of specFiles) {
@@ -134,7 +134,8 @@ export function mergeReports(shardReports, plan, base) {
     return rows;
   }).filter((id, at, all) => all.indexOf(id) === at);
 
-  const files = {};
+  // No prototype: a file named `__proto__` must be a key here, not a write to the prototype.
+  const files = Object.create(null);
   let nextMutant = 0;
   const remapMutant = (i, m) => {
     const merged = { ...m, id: String(nextMutant) };

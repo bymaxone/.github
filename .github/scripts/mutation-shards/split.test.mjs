@@ -305,3 +305,15 @@ test('a file named __proto__ is a key of the splits map, not its prototype', () 
   assert.ok(Object.hasOwn(result.splits, '__proto__'), 'the file is a split entry');
   assert.ok(Object.hasOwn(JSON.parse(JSON.stringify(result.splits)), '__proto__'), 'and survives plan.json');
 });
+
+test('a split file named __proto__ survives the merge as an own file of the merged report', () => {
+  // `files[file] = ...` on a plain object would set the prototype and drop the file's mutants.
+  const loc = { start: { line: 1, column: 0 }, end: { line: 1, column: 1 } };
+  const mutantOf = { id: '0', status: 'Killed', location: loc, mutatorName: 'x', replacement: 'y' };
+  const report = JSON.parse(`{"files":{"__proto__":{"source":"x","mutants":[${JSON.stringify(mutantOf)}]}},"testFiles":{}}`);
+  const plan = { splits: JSON.parse('{"__proto__":{"mutants":1,"lines":1,"ranges":[{"start":1,"end":1}]}}'), shards: [{ index: 1, files: [], ranges: [{ file: '__proto__', start: 1, end: 1 }] }] };
+  const merged = mergeReports([report], plan, {});
+  const out = JSON.parse(JSON.stringify(merged));
+  assert.ok(Object.hasOwn(out.files, '__proto__'), 'the file is in the serialized report');
+  assert.equal(out.files['__proto__'].mutants.length, 1);
+});
