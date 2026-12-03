@@ -134,6 +134,24 @@ describe('check-double-assertions', () => {
     ['an intersection holding never', 'const a = value as (string & never) as number'],
     ['an intersection holding any', 'const a = value as (string & any) as number'],
     [
+      'an intersection of two disjoint primitives',
+      'const a = value as (string & number) as string'
+    ],
+    ['an intersection of two different literals', "const a = value as ('a' & 'b') as number"],
+    [
+      'an intersection of a literal and another primitive',
+      "const a = value as ('a' & number) as string"
+    ],
+    ['an intersection of two numeric literals', 'const a = value as (1 & 2) as string'],
+    [
+      'an intersection of a literal and a disjoint literal kind',
+      "const a = value as ('a' & 1) as string"
+    ],
+    [
+      'a union of only disjoint intersections',
+      'const a = value as ((string & number) | (boolean & bigint)) as string'
+    ],
+    [
       'a union holding an intersection with any',
       'const a = value as ((string & any) | number) as string'
     ],
@@ -199,7 +217,12 @@ describe('check-double-assertions', () => {
     'const a = value as (unknown & string) as number',
     'const a = value as (string & (unknown | number)) as number',
     'const a = value as ((string & never) | number) as string',
-    'const a = value as (string & (string | never)) as number'
+    'const a = value as (string & (string | never)) as number',
+    "const a = value as ('a' & string) as number",
+    "const a = value as ('a' & 'a') as number",
+    'const a = value as (true & boolean) as string',
+    'const a = value as (string & { brand: 1 }) as number',
+    'const a = value as ((string & number) | string) as number'
   ])('does not count the single or typed hop in %s', (text) => {
     expect(run(repo({ 'src/a.ts': `${text}\n` })).status).toBe(0)
   })
