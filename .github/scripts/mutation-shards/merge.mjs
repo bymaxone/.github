@@ -10,7 +10,7 @@
 // schema Stryker reads back for incremental runs, which is what the per-push job restores.
 import { writeFileSync, existsSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { SHARD_OVERRIDES, loadStrykerConfig, parseArgs, readJson } from './lib.mjs';
+import { FINGERPRINT_KEY, SHARD_OVERRIDES, loadStrykerConfig, mutantSetFingerprint, parseArgs, readJson, strykerVersions } from './lib.mjs';
 
 // Jest's title placeholders. `%#` and `%$` are a row number and `%%` is one percent sign; every
 // other one stands for whatever text the row's value formats to.
@@ -183,6 +183,9 @@ async function main() {
   }
   const base = await loadStrykerConfig(args.config);
   const merged = mergeReports(inputs.map(readJson), plan, base);
+  // What the next plan checks before it trusts this report's mutant counts to cut a file by.
+  const versions = strykerVersions();
+  if (versions) merged[FINGERPRINT_KEY] = mutantSetFingerprint(base, versions);
   writeFileSync(args.out, JSON.stringify(merged));
   const mutants = Object.values(merged.files).reduce((n, f) => n + f.mutants.length, 0);
   console.log(`Merged ${inputs.length} shards: ${Object.keys(merged.files).length} files, ${mutants} mutants.`);

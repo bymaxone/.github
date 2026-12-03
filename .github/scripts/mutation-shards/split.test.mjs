@@ -3,6 +3,12 @@
 // one way this can lose work silently: a mutant that no range selects.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { FINGERPRINT_KEY, mutantSetFingerprint, strykerVersions } from './lib.mjs';
 import { assertPlan, chooseCuts, splitHeavyFiles, toSlices, weightFunction, weightsFromReport } from './plan.mjs';
 import { buildShardConfig } from './shard-config.mjs';
 import { mergeReports } from './merge.mjs';
@@ -19,8 +25,9 @@ const mutant = (id, start, end, duration = 100, status = 'Killed') => ({
 });
 
 // A heavy file of seven single-line mutants of 100 ms each, and a light one of 100 ms.
-function reportOf(heavyMutants, heavySource = SOURCE) {
+function reportOf(heavyMutants, heavySource = SOURCE, fingerprint = 'fp-1') {
   return {
+    [FINGERPRINT_KEY]: fingerprint,
     files: {
       'heavy.ts': { language: 'typescript', source: heavySource, mutants: heavyMutants },
       'light.ts': { language: 'typescript', source: 'x', mutants: [mutant(0, 1, 1)] },
@@ -30,7 +37,7 @@ function reportOf(heavyMutants, heavySource = SOURCE) {
 
 const lines = (n) => Array.from({ length: n }, (_, i) => mutant(i, 5 * (i + 1), 5 * (i + 1)));
 
-function plan({ report, current = SOURCE, shards = 4 }) {
+function plan({ report, current = SOURCE, shards = 4, fingerprint = 'fp-1' }) {
   const { source, weights } = weightsFromReport(report);
   const files = ['heavy.ts', 'light.ts'];
   const weightOf = weightFunction(weights, () => 1);
@@ -42,6 +49,7 @@ function plan({ report, current = SOURCE, shards = 4 }) {
     readSource: (f) => (f === 'heavy.ts' ? current : 'x'),
     shards,
     weightOf,
+    fingerprint,
   });
   return { files, weightOf, shards, ...result };
 }
@@ -205,4 +213,42 @@ test('a file named like an Object.prototype member is an ordinary file, not a sp
   });
   assert.deepEqual(heavy.splits, {});
   assert.equal(heavy.units.length, 2);
+});
+
+test('the same source under another Stryker config or version, or an unproven one, stays whole', () => {
+  const heavy = lines(7);
+  assert.ok(plan({ report: reportOf(heavy) }).splits['heavy.ts'], 'control: a matching fingerprint splits');
+  for (const [why, args] of [
+    ['a different fingerprint', { report: reportOf(heavy, SOURCE, 'fp-2') }],
+    ['a report with no fingerprint', { report: { ...reportOf(heavy), [FINGERPRINT_KEY]: undefined } }],
+    ['no fingerprint for the current run', { report: reportOf(heavy), fingerprint: null }],
+  ]) {
+    const result = plan(args);
+    assert.deepEqual(result.splits, {}, `${why} leaves the file whole`);
+    assert.ok(result.notes.some((n) => n.includes('heavy.ts') && n.includes('same Stryker config and versions')), `${why} says why`);
+  }
+});
+
+test('the fingerprint moves with the config, the Stryker versions and the mutators, and not with key order', () => {
+  const config = { mutate: ['src/**/*.ts'], mutator: { excludedMutations: ['StringLiteral'] } };
+  const versions = { '@stryker-mutator/core': '9.6.1' };
+  const base = mutantSetFingerprint(config, versions);
+  assert.equal(base, mutantSetFingerprint({ mutator: { excludedMutations: ['StringLiteral'] }, mutate: ['src/**/*.ts'] }, versions));
+  assert.notEqual(base, mutantSetFingerprint({ ...config, mutator: { excludedMutations: [] } }, versions), 'an exclude changes it');
+  assert.notEqual(base, mutantSetFingerprint({ ...config, mutate: ['src/a.ts'] }, versions), 'mutate changes it');
+  assert.notEqual(base, mutantSetFingerprint(config, { '@stryker-mutator/core': '9.7.0' }), 'a Stryker version changes it');
+});
+
+test('merge.mjs stamps the merged report with the fingerprint the planner computes', () => {
+  const repo = fileURLToPath(new URL('../../..', import.meta.url));
+  const dir = mkdtempSync(join(tmpdir(), 'merge-fp-'));
+  const config = { mutate: ['a.ts'], testRunner: 'jest' };
+  writeFileSync(join(dir, 'stryker.json'), JSON.stringify(config));
+  writeFileSync(join(dir, 'plan.json'), JSON.stringify({ shards: [{ index: 1, files: ['a.ts'] }] }));
+  writeFileSync(join(dir, 's1.json'), JSON.stringify({ config: {}, files: { 'a.ts': { language: 'typescript', source: 'x', mutants: [mutant(0, 1, 1)] } }, testFiles: {} }));
+  execFileSync('node', [fileURLToPath(new URL('./merge.mjs', import.meta.url)), '--plan', join(dir, 'plan.json'), '--config', join(dir, 'stryker.json'), '--out', join(dir, 'out.json'), '--shards', join(dir, 's1.json')], { cwd: repo, encoding: 'utf8' });
+  const merged = JSON.parse(readFileSync(join(dir, 'out.json'), 'utf8'));
+  const versions = strykerVersions(repo);
+  assert.ok(versions?.['@stryker-mutator/core'], 'Stryker core is found in this repository');
+  assert.equal(merged[FINGERPRINT_KEY], mutantSetFingerprint(config, versions));
 });

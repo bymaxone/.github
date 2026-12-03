@@ -14,7 +14,7 @@ import { appendFileSync, mkdirSync, readFileSync, statSync, writeFileSync, exist
 import { execFileSync } from 'node:child_process';
 import { join, resolve, sep } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
-import { TESTED, holdsUnsafeGlob, loadStrykerConfig, parseArgs, readJson, resolveFromCaller } from './lib.mjs';
+import { FINGERPRINT_KEY, TESTED, holdsUnsafeGlob, loadStrykerConfig, mutantSetFingerprint, parseArgs, readJson, resolveFromCaller, strykerVersions } from './lib.mjs';
 
 async function loadMinimatch() {
   const mod = await import(pathToFileURL(resolveFromCaller('minimatch')).href);
@@ -179,13 +179,14 @@ export function chooseCuts(located, pieces) {
  * partition (a whole file, or one range of a split file) with the weight of each, and `splits` records,
  * per split file, the mutants the planning report holds and the ranges that cover its lines.
  *
- * A file is split only when the planning report was measured on the file as it is now: the report
+ * A file is split only when the planning report came from the same Stryker config and versions
+ * (its fingerprint equals the current one) and was measured on the file as it is now: the report
  * records each file's source, and a report of an older version has the locations of that version, so a
  * cut chosen from them could cross a mutant of the current one. A file whose recorded source differs,
  * or has none, stays whole, as does a file whose mutants have no usable location, and a plan with no
  * report or only the size of the files has nothing to cut by.
  */
-export function splitHeavyFiles({ files, weights, source, report, readSource, shards, weightOf }) {
+export function splitHeavyFiles({ files, weights, source, report, readSource, shards, weightOf, fingerprint }) {
   const whole = () => ({ units: files.map((file) => ({ key: file, file, weight: weightOf(file) })), splits: {}, notes: [] });
   if (!weights || !report || !MUTANT_COST[source] || shards < 2) return whole();
   const total = files.reduce((n, f) => n + weightOf(f), 0);
@@ -198,6 +199,14 @@ export function splitHeavyFiles({ files, weights, source, report, readSource, sh
     const weight = weightOf(file);
     const entry = Object.hasOwn(report.files ?? {}, file) ? report.files[file] : undefined;
     if (!(weight > fair) || !entry) {
+      units.push({ key: file, file, weight });
+      continue;
+    }
+    // The report counts a file's mutants under the config and Stryker versions it ran with. Another
+    // set would make the merge fail its count on an unchanged file, and every later run would read the
+    // same report and fail again, so a report that cannot be shown to match stays unsplit.
+    if (typeof fingerprint !== 'string' || report[FINGERPRINT_KEY] !== fingerprint) {
+      notes.push(`${file} is heavier than a shard's share, but the planning report was not shown to come from the same Stryker config and versions, so it stays whole.`);
       units.push({ key: file, file, weight });
       continue;
     }
@@ -328,7 +337,9 @@ async function main() {
   const weightOf = weightFunction(weights, (f) => statSync(f).size);
 
   const readSource = (f) => (existsSync(f) ? readFileSync(f, 'utf8') : undefined);
-  const { units, splits, notes } = splitHeavyFiles({ files, weights, source, report, readSource, shards, weightOf });
+  const versions = strykerVersions();
+  const fingerprint = versions ? mutantSetFingerprint(config, versions) : undefined;
+  const { units, splits, notes } = splitHeavyFiles({ files, weights, source, report, readSource, shards, weightOf, fingerprint });
   for (const note of notes) console.log(note);
   const slices = toSlices(units, shards);
   assertPlan(files, slices, splits);
