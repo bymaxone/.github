@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -240,15 +240,20 @@ test('the fingerprint moves with the config, the Stryker versions and the mutato
 });
 
 test('merge.mjs stamps the merged report with the fingerprint the planner computes', () => {
-  const repo = fileURLToPath(new URL('../../..', import.meta.url));
   const dir = mkdtempSync(join(tmpdir(), 'merge-fp-'));
+  // A caller with Stryker core installed, so the test does not depend on this checkout's node_modules.
+  const core = join(dir, 'node_modules', '@stryker-mutator', 'core');
+  mkdirSync(core, { recursive: true });
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ devDependencies: { '@stryker-mutator/core': '9.6.1' } }));
+  writeFileSync(join(core, 'package.json'), JSON.stringify({ name: '@stryker-mutator/core', version: '9.6.1', main: 'index.js' }));
+  writeFileSync(join(core, 'index.js'), '');
   const config = { mutate: ['a.ts'], testRunner: 'jest' };
   writeFileSync(join(dir, 'stryker.json'), JSON.stringify(config));
   writeFileSync(join(dir, 'plan.json'), JSON.stringify({ shards: [{ index: 1, files: ['a.ts'] }] }));
   writeFileSync(join(dir, 's1.json'), JSON.stringify({ config: {}, files: { 'a.ts': { language: 'typescript', source: 'x', mutants: [mutant(0, 1, 1)] } }, testFiles: {} }));
-  execFileSync('node', [fileURLToPath(new URL('./merge.mjs', import.meta.url)), '--plan', join(dir, 'plan.json'), '--config', join(dir, 'stryker.json'), '--out', join(dir, 'out.json'), '--shards', join(dir, 's1.json')], { cwd: repo, encoding: 'utf8' });
+  execFileSync('node', [fileURLToPath(new URL('./merge.mjs', import.meta.url)), '--plan', join(dir, 'plan.json'), '--config', join(dir, 'stryker.json'), '--out', join(dir, 'out.json'), '--shards', join(dir, 's1.json')], { cwd: dir, encoding: 'utf8' });
   const merged = JSON.parse(readFileSync(join(dir, 'out.json'), 'utf8'));
-  const versions = strykerVersions(repo);
-  assert.ok(versions?.['@stryker-mutator/core'], 'Stryker core is found in this repository');
+  const versions = strykerVersions(dir);
+  assert.deepEqual(versions, { '@stryker-mutator/core': '9.6.1' });
   assert.equal(merged[FINGERPRINT_KEY], mutantSetFingerprint(config, versions));
 });
