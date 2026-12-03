@@ -16,6 +16,8 @@
 #      records the title, so the mutant is re-run, while the merge maps it to the rows and the
 #      merged file reuses it. Stryker prints counts, not which results it reused; the verdict of
 #      every mutant is compared in step 2.
+#   5. A file the planner cuts into line ranges is reported whole by the merge, and Stryker reads that report
+#      back (`split-canary`, which also runs on pull requests).
 #   4. The workspace the reusable runs the caller's suite in holds nothing of the workflow's own:
 #      `fixture/test/workspace.spec.js` fails if the root has an entry the repository does not,
 #      and it runs in every shard's dry run and in the aggregate's inventory.
@@ -152,6 +154,24 @@ jobs:
         jest.stryker.config.js .github/scripts .github/workflows/mutation-full.yml
         .github/workflows/mutation-full-selftest.yml
         .github/actions/mutation-inventory
+
+  # Runs on pull requests too: it calls no reusable workflow, only the scripts, so the default-branch
+  # restriction does not apply. A real Stryker run of the fixture, cut into line ranges.
+  split-canary:
+    name: A split file is counted whole and read back
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: bymaxone/.github/.github/actions/setup-node-pnpm@v1
+
+      - name: Plan, run and merge a split, then read it back
+        run: .github/scripts/mutation-shards/split-canary.sh "$RUNNER_TEMP/split-canary"
 
   compare:
     name: Sharded run equals the single run

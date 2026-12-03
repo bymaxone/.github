@@ -104,7 +104,7 @@ export function mutantSetFingerprint(config, versions) {
 
 /**
  * The installed version of every `@stryker-mutator/*` package the caller lists, read from the
- * package itself, or null when Stryker core cannot be found (no fingerprint can then be made).
+ * package itself, or null when any of them cannot be read (no fingerprint can then be made).
  */
 export function strykerVersions(cwd = process.cwd()) {
   const manifest = resolve(cwd, 'package.json');
@@ -122,10 +122,12 @@ export function strykerVersions(cwd = process.cwd()) {
         if (up === dir) throw new Error('no manifest');
         dir = up;
       }
-      versions[name] = readJson(resolve(dir, 'package.json')).version;
+      const { version } = readJson(resolve(dir, 'package.json'));
+      if (typeof version !== 'string' || version === '') throw new Error('no version');
+      versions[name] = version;
     } catch {
-      if (name === '@stryker-mutator/core') return null;
-      versions[name] = null;
+      // A package that is listed but cannot be read would let its upgrade go unseen.
+      return null;
     }
   }
   return versions;

@@ -106,7 +106,7 @@ test('chooseCuts never cuts inside a mutant and leaves a mutant on both sides of
 test('an edited file with a stale report stays whole, and the plan says why', () => {
   const report = reportOf(lines(7));
   const { splits, units, notes } = plan({ report, current: `${SOURCE}\nan added line` });
-  assert.deepEqual(splits, {});
+  assert.deepEqual({ ...splits }, {});
   assert.ok(units.some((u) => u.key === 'heavy.ts' && !u.range));
   assert.match(notes.join('\n'), /heavy\.ts is heavier than a shard's share, but the planning report was not measured on its current source/);
 });
@@ -114,14 +114,14 @@ test('an edited file with a stale report stays whole, and the plan says why', ()
 test('a report that records no source for the file cannot be trusted to place a cut', () => {
   const report = reportOf(lines(7));
   delete report.files['heavy.ts'].source;
-  assert.deepEqual(plan({ report }).splits, {});
+  assert.deepEqual({ ...plan({ report }).splits }, {});
 });
 
 test('a file with no free cut stays whole', () => {
   // One mutant spans the whole file, so every line is inside it.
   const heavy = [mutant(0, 1, 40, 400), mutant(1, 5, 5), mutant(2, 20, 20), mutant(3, 35, 35)];
   const { splits, units, notes } = plan({ report: reportOf(heavy) });
-  assert.deepEqual(splits, {});
+  assert.deepEqual({ ...splits }, {});
   assert.ok(units.some((u) => u.key === 'heavy.ts' && !u.range));
   assert.match(notes.join('\n'), /no line can be cut without crossing a mutant/);
 });
@@ -129,7 +129,7 @@ test('a file with no free cut stays whole', () => {
 test('with only file sizes to go by there is nothing to cut by, and no file is split', () => {
   const files = ['heavy.ts', 'light.ts'];
   const result = splitHeavyFiles({ files, weights: null, source: 'size', report: null, readSource: () => SOURCE, shards: 4, weightOf: () => 10 });
-  assert.deepEqual(result.splits, {});
+  assert.deepEqual({ ...result.splits }, {});
   assert.equal(result.units.length, 2);
 });
 
@@ -211,7 +211,7 @@ test('a file named like an Object.prototype member is an ordinary file, not a sp
     shards: 4,
     weightOf: (f) => (f === 'constructor' ? 900 : 100),
   });
-  assert.deepEqual(heavy.splits, {});
+  assert.deepEqual({ ...heavy.splits }, {});
   assert.equal(heavy.units.length, 2);
 });
 
@@ -224,7 +224,7 @@ test('the same source under another Stryker config or version, or an unproven on
     ['no fingerprint for the current run', { report: reportOf(heavy), fingerprint: null }],
   ]) {
     const result = plan(args);
-    assert.deepEqual(result.splits, {}, `${why} leaves the file whole`);
+    assert.deepEqual({ ...result.splits }, {}, `${why} leaves the file whole`);
     assert.ok(result.notes.some((n) => n.includes('heavy.ts') && n.includes('same Stryker config and versions')), `${why} says why`);
   }
 });
@@ -256,4 +256,52 @@ test('merge.mjs stamps the merged report with the fingerprint the planner comput
   const versions = strykerVersions(dir);
   assert.deepEqual(versions, { '@stryker-mutator/core': '9.6.1' });
   assert.equal(merged[FINGERPRINT_KEY], mutantSetFingerprint(config, versions));
+});
+
+test('a file whose lines are counted more finely than by \\n is covered to its last mutant', () => {
+  // Babel, which Stryker reports locations with, also ends a line at U+2028, U+2029 and a lone CR, so
+  // a mutant can sit on a line past the count of \\n. Ranges that stopped at that count would leave it
+  // in none, and the merge would fail its count on every cold run.
+  const source = Array.from({ length: 20 }, (_, i) => (i % 2 === 0 ? `a${i}\u2028b${i}` : `line ${i}`)).join('\n');
+  assert.equal(source.split('\n').length, 20);
+  const mutants = Array.from({ length: 7 }, (_, i) => mutant(i, 5 * (i + 1), 5 * (i + 1)));
+  const report = reportOf(mutants, source);
+  const { splits } = plan({ report, current: source });
+  const split = splits['heavy.ts'];
+  assert.ok(split, 'the heavy file is split');
+  assert.ok(split.ranges.at(-1).end >= 35, `the last range reaches the last mutant (ends at ${split.ranges.at(-1).end})`);
+  for (const m of mutants) assert.equal(containing(split.ranges, m).length, 1, `mutant at line ${m.location.start.line}`);
+});
+
+test('a listed Stryker package whose version cannot be read means no fingerprint, so no split', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'versions-'));
+  const core = join(dir, 'node_modules', '@stryker-mutator', 'core');
+  mkdirSync(core, { recursive: true });
+  writeFileSync(join(core, 'package.json'), JSON.stringify({ name: '@stryker-mutator/core', version: '9.6.1', main: 'index.js' }));
+  writeFileSync(join(core, 'index.js'), '');
+  const listed = (extra) => writeFileSync(join(dir, 'package.json'), JSON.stringify({ devDependencies: { '@stryker-mutator/core': '9.6.1', ...extra } }));
+  listed({});
+  assert.deepEqual(strykerVersions(dir), { '@stryker-mutator/core': '9.6.1' }, 'control: everything listed is installed');
+  listed({ '@stryker-mutator/jest-runner': '9.6.1' });
+  assert.equal(strykerVersions(dir), null, 'a listed package that is not installed leaves no fingerprint');
+  const runner = join(dir, 'node_modules', '@stryker-mutator', 'jest-runner');
+  mkdirSync(runner, { recursive: true });
+  writeFileSync(join(runner, 'index.js'), '');
+  writeFileSync(join(runner, 'package.json'), JSON.stringify({ name: '@stryker-mutator/jest-runner', main: 'index.js' }));
+  assert.equal(strykerVersions(dir), null, 'an installed package with no version leaves none either');
+  writeFileSync(join(runner, 'package.json'), JSON.stringify({ name: '@stryker-mutator/jest-runner', version: '9.6.1', main: 'index.js' }));
+  assert.deepEqual(strykerVersions(dir), { '@stryker-mutator/core': '9.6.1', '@stryker-mutator/jest-runner': '9.6.1' }, 'both read');
+});
+
+test('a file named __proto__ is a key of the splits map, not its prototype', () => {
+  // JSON text, because an object literal cannot hold an own `__proto__` key.
+  const entry = (source, mutants) => JSON.stringify({ language: 'typescript', source, mutants });
+  const report = JSON.parse(`{"${FINGERPRINT_KEY}":"fp-1","files":{"light.ts":${entry('x', [mutant(0, 1, 1)])},"__proto__":${entry(SOURCE, lines(7))}}}`);
+  assert.ok(Object.hasOwn(report.files, '__proto__'), 'the fixture holds an own __proto__ file');
+  const { source, weights } = weightsFromReport(report);
+  const files = ['__proto__', 'light.ts'];
+  const result = splitHeavyFiles({ files, weights, source, report, readSource: (f) => (f === '__proto__' ? SOURCE : 'x'), shards: 4, weightOf: weightFunction(weights, () => 1), fingerprint: 'fp-1' });
+  assert.equal(Object.getPrototypeOf(result.splits), null);
+  assert.ok(Object.hasOwn(result.splits, '__proto__'), 'the file is a split entry');
+  assert.ok(Object.hasOwn(JSON.parse(JSON.stringify(result.splits)), '__proto__'), 'and survives plan.json');
 });

@@ -187,13 +187,14 @@ export function chooseCuts(located, pieces) {
  * report or only the size of the files has nothing to cut by.
  */
 export function splitHeavyFiles({ files, weights, source, report, readSource, shards, weightOf, fingerprint }) {
-  const whole = () => ({ units: files.map((file) => ({ key: file, file, weight: weightOf(file) })), splits: {}, notes: [] });
+  const whole = () => ({ units: files.map((file) => ({ key: file, file, weight: weightOf(file) })), splits: Object.create(null), notes: [] });
   if (!weights || !report || !MUTANT_COST[source] || shards < 2) return whole();
   const total = files.reduce((n, f) => n + weightOf(f), 0);
   const fair = total / shards;
   const cost = MUTANT_COST[source];
   const units = [];
-  const splits = {};
+  // No prototype, so a file named `__proto__` is a key of the map like any other.
+  const splits = Object.create(null);
   const notes = [];
   for (const file of files) {
     const weight = weightOf(file);
@@ -234,7 +235,9 @@ export function splitHeavyFiles({ files, weights, source, report, readSource, sh
       units.push({ key: file, file, weight });
       continue;
     }
-    const lines = current.split('\n').length;
+    // Stryker locates by Babel's lines, which also end at U+2028, U+2029 and a lone CR, so the last
+    // mutant can lie past the count of \n; the ranges must reach it.
+    const lines = Math.max(current.split('\n').length, ...located.map((m) => m.end));
     const bounds = [0, ...cuts, lines];
     const ranges = [];
     for (let i = 0; i < bounds.length - 1; i += 1) {
