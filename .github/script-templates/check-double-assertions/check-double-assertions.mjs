@@ -75,11 +75,68 @@ function isAssertion(node) {
   return ts.isAsExpression(node) || ts.isTypeAssertionExpression(node)
 }
 
+/** The value of a bigint literal, whatever its radix or separators (`0x10n`, `1_0n`), so `0x10n` and `16n` compare equal. */
+function bigintValue(literal) {
+  return BigInt(literal.text.replace(/n$/, '').replaceAll('_', ''))
+}
+
+/**
+ * The primitive a member names and, for a literal, its value: `string` and `number` are domains of their own,
+ * `'a'` is a literal of the string domain, `1` of the number domain. Anything else (an object type, a template
+ * literal, a union, `null`, `undefined`) is `null`: `null` and `undefined` only reduce under `strictNullChecks`,
+ * which this check cannot see, so they are left alone rather than risk a false site.
+ */
+function primitiveOf(node) {
+  const type = unwrapType(node)
+  switch (type.kind) {
+    case ts.SyntaxKind.StringKeyword:
+      return { domain: 'string', value: null }
+    case ts.SyntaxKind.NumberKeyword:
+      return { domain: 'number', value: null }
+    case ts.SyntaxKind.BooleanKeyword:
+      return { domain: 'boolean', value: null }
+    case ts.SyntaxKind.BigIntKeyword:
+      return { domain: 'bigint', value: null }
+    case ts.SyntaxKind.SymbolKeyword:
+      return { domain: 'symbol', value: null }
+  }
+  if (!ts.isLiteralTypeNode(type)) return null
+  const { literal } = type
+  if (ts.isStringLiteral(literal) || ts.isNoSubstitutionTemplateLiteral(literal)) {
+    return { domain: 'string', value: literal.text }
+  }
+  if (ts.isNumericLiteral(literal)) return { domain: 'number', value: String(Number(literal.text)) }
+  if (ts.isBigIntLiteral(literal)) return { domain: 'bigint', value: String(bigintValue(literal)) }
+  if (literal.kind === ts.SyntaxKind.TrueKeyword) return { domain: 'boolean', value: 'true' }
+  if (literal.kind === ts.SyntaxKind.FalseKeyword) return { domain: 'boolean', value: 'false' }
+  if (ts.isPrefixUnaryExpression(literal) && literal.operator === ts.SyntaxKind.MinusToken) {
+    if (ts.isNumericLiteral(literal.operand)) {
+      return { domain: 'number', value: String(-Number(literal.operand.text)) }
+    }
+    if (ts.isBigIntLiteral(literal.operand))
+      return { domain: 'bigint', value: String(-bigintValue(literal.operand)) }
+  }
+  return null
+}
+
+/** Whether two members of an intersection name disjoint primitives, so that the intersection is `never`. */
+function hasDisjointValues(members) {
+  const seen = members.map(primitiveOf).filter((p) => p !== null)
+  return seen.some((a, i) =>
+    seen
+      .slice(i + 1)
+      .some(
+        (b) =>
+          a.domain !== b.domain || (a.value !== null && b.value !== null && a.value !== b.value)
+      )
+  )
+}
+
 /**
  * What a type collapses to: `any`, `unknown`, `never` or `other`. A union is `any` or `unknown` as soon as one
  * member is (`any` first), `never` only when every member is, and otherwise `other`. An intersection is `never` as
- * soon as one member is, then `any` as soon as one member is, and `unknown` only when every member is, since `unknown`
- * changes nothing in it. A member is classified the same way, so the rules compose at any depth.
+ * soon as one member is or two members name disjoint primitives (`string & number`, `'a' & 'b'`), then `any` as soon
+ * as one member is, and `unknown` only when every member is, since `unknown` changes nothing in it. A member is classified the same way, so the rules compose at any depth.
  */
 function collapse(node) {
   const type = unwrapType(node)
@@ -94,7 +151,7 @@ function collapse(node) {
   }
   if (ts.isIntersectionTypeNode(type)) {
     const parts = type.types.map(collapse)
-    if (parts.includes('never')) return 'never'
+    if (parts.includes('never') || hasDisjointValues(type.types)) return 'never'
     if (parts.includes('any')) return 'any'
     return parts.every((p) => p === 'unknown') ? 'unknown' : 'other'
   }
