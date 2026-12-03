@@ -178,6 +178,127 @@ test('a version file that moved counts even when the gate paths do not name it',
   rmSync(dir, { recursive: true, force: true });
 });
 
+// A spec that imports nothing from src/ covers no mutant, so the mutation run never runs it and the inventory finds it
+// only on the next cold run. The step reads the specs the pull request added or moved, whether or not the gate measures.
+const flagStep = () => step('changes', (s) => s.name === 'Flag added specs that import nothing from src');
+const flag = (dir, env = {}) => run(flagStep().run, { INVENTORY_MODE: 'warn', INVENTORY_EXEMPT: 'scripts/mutation-inventory.exempt.json', ...env }, dir);
+const prWith = (change, prepare = () => {}) => {
+  const dir = mkdtempSync(join(tmpdir(), 'mpr-flag-'));
+  const git = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...a], { cwd: dir, encoding: 'utf8' });
+  git('init', '-q', '-b', 'main');
+  mkdirSync(join(dir, 'src'));
+  mkdirSync(join(dir, 'test'));
+  mkdirSync(join(dir, 'scripts'));
+  writeFileSync(join(dir, 'src', 'a.ts'), 'export const a = 1;\n');
+  writeFileSync(join(dir, 'test', 'old.spec.ts'), "import { a } from '../src/a';\nit('x', () => a);\n");
+  writeFileSync(join(dir, 'test', 'old-text.spec.ts'), "import { readFileSync } from 'node:fs';\nit('reads src as text', () => readFileSync('src/a.ts'));\n");
+  prepare(dir);
+  git('add', '-A');
+  git('commit', '-qm', 'base');
+  git('checkout', '-qb', 'pr');
+  change(dir, git);
+  git('add', '-A');
+  git('commit', '-qm', 'change');
+  git('checkout', '-q', 'main');
+  git('merge', '-q', '--no-ff', '-m', 'merge', 'pr');
+  return dir;
+};
+const TEXT_SPEC = "import { readFileSync } from 'node:fs';\nit('reads src as text', () => readFileSync('src/a.ts'));\n";
+const IMPORTING_SPEC = "import { a } from '../src/a';\nit('x', () => a);\n";
+
+test('an added spec that imports nothing from src is flagged with a warning that never fails the job, in warn and in enforce mode', () => {
+  const dir = prWith((d) => writeFileSync(join(d, 'test', 'scan.spec.ts'), TEXT_SPEC));
+  const warn = flag(dir);
+  assert.equal(warn.status, 0, warn.stdout);
+  assert.match(warn.stdout, /::warning title=mutation-pr::.*test\/scan\.spec\.ts/);
+  const enforce = flag(dir, { INVENTORY_MODE: 'enforce' });
+  assert.equal(enforce.status, 0, enforce.stdout);
+  assert.match(enforce.stdout, /::warning title=mutation-pr::.*test\/scan\.spec\.ts/);
+  assert.doesNotMatch(enforce.stdout, /::error/, 'a text heuristic never blocks: a helper can reach src, and a spec outside the unit suite cannot be exempted');
+  assert.equal(flag(dir, { INVENTORY_MODE: 'off' }).stdout.includes('scan.spec.ts'), false, 'off says nothing');
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('a spec that imports from src, one the exempt file names, and a document are not flagged', () => {
+  const dir = prWith(
+    (d) => {
+      writeFileSync(join(d, 'test', 'uses.spec.ts'), IMPORTING_SPEC);
+      writeFileSync(join(d, 'test', 'exempted.spec.ts'), TEXT_SPEC);
+      writeFileSync(join(d, 'test', 'notes.md'), 'x\n');
+      mkdirSync(join(d, 'src', 'sub'));
+      writeFileSync(join(d, 'src', 'sub', 'near.spec.ts'), "import { b } from './b';\nit('x', () => b);\n");
+    },
+    (d) => writeFileSync(join(d, 'scripts', 'mutation-inventory.exempt.json'), JSON.stringify([{ file: 'test/exempted.spec.ts', reason: 'reads src as text' }])),
+  );
+  const r = flag(dir, { INVENTORY_MODE: 'enforce' });
+  assert.equal(r.status, 0, r.stdout);
+  assert.doesNotMatch(r.stdout, /::(warning|error)/);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('a spec moved without its src import is flagged under its new path, and an exempt entry for the old path does not follow it', () => {
+  const dir = prWith(
+    (d, git) => {
+      mkdirSync(join(d, 'moved'));
+      git('mv', 'test/old-text.spec.ts', 'moved/old-text.spec.ts');
+    },
+    (d) => writeFileSync(join(d, 'scripts', 'mutation-inventory.exempt.json'), JSON.stringify([{ file: 'test/old-text.spec.ts', reason: 'reads src as text' }])),
+  );
+  const r = flag(dir);
+  assert.match(r.stdout, /::warning title=mutation-pr::.*moved\/old-text\.spec\.ts/);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('a spec that imports from src and is merely moved is not flagged; nothing is read when there is no first parent', () => {
+  const dir = prWith((d, git) => {
+    mkdirSync(join(d, 'moved'));
+    git('mv', 'test/old.spec.ts', 'moved/old.spec.ts');
+  });
+  assert.doesNotMatch(flag(dir).stdout, /::warning/);
+  execFileSync('git', ['checkout', '-q', '--orphan', 'lone'], { cwd: dir });
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'root', '--allow-empty'], { cwd: dir });
+  const r = flag(dir, { INVENTORY_MODE: 'enforce' });
+  assert.equal(r.status, 0, r.stdout);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('a spec that imports the src barrel, with no trailing slash, reaches src and is not flagged', () => {
+  for (const line of ["import { a } from '../src';", 'import { a } from "src";', "const { a } = require('../../src');", "const a = await import('../src');"]) {
+    const dir = prWith((d) => writeFileSync(join(d, 'test', 'barrel.spec.ts'), `${line}\nit('x', () => a);\n`));
+    const r = flag(dir, { INVENTORY_MODE: 'enforce' });
+    assert.equal(r.status, 0, `${line}: ${r.stdout}`);
+    assert.doesNotMatch(r.stdout, /::(warning|error)/, line);
+    rmSync(dir, { recursive: true, force: true });
+  }
+  const dir = prWith((d) => writeFileSync(join(d, 'test', 'near.spec.ts'), "import { a } from '../source';\nit('x', () => a);\n"));
+  assert.match(flag(dir).stdout, /::warning/, 'a specifier that only starts with src is not src');
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('exempt entries are matched in the form --relative prints, relative to the working directory, as the inventory reads them', () => {
+  // The inventory resolves Jest's spec paths against the working directory, so an entry is `test/x.spec.ts`, not `pkg/test/x.spec.ts`.
+  for (const [entry, flagged] of [['test/x.spec.ts', false], ['pkg/test/x.spec.ts', true]]) {
+    const dir = prWith(
+      (d) => writeFileSync(join(d, 'pkg', 'test', 'x.spec.ts'), TEXT_SPEC),
+      (d) => {
+        mkdirSync(join(d, 'pkg', 'test'), { recursive: true });
+        mkdirSync(join(d, 'pkg', 'scripts'), { recursive: true });
+        writeFileSync(join(d, 'pkg', 'scripts', 'mutation-inventory.exempt.json'), JSON.stringify([{ file: entry, reason: 'reads src as text' }]));
+      },
+    );
+    const r = flag(join(dir, 'pkg'));
+    assert.equal(/::warning/.test(r.stdout), flagged, `${entry}: ${r.stdout}`);
+    if (flagged) assert.match(r.stdout, /::warning title=mutation-pr::test\/x\.spec\.ts /, 'the name is printed working-directory-relative');
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a non-ASCII spec name is read and reported as written', () => {
+  const dir = prWith((d) => writeFileSync(join(d, 'test', 'versões.spec.ts'), TEXT_SPEC));
+  assert.match(flag(dir).stdout, /test\/versões\.spec\.ts/);
+  rmSync(dir, { recursive: true, force: true });
+});
+
 // The check to require. Every cell of the table is a way a run can end.
 const result = (env) => run(step('mutation-pr-result', (s) => s.env).run, env);
 const ok = 'success';
