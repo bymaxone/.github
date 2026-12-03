@@ -87,7 +87,7 @@ describe('check-double-assertions', () => {
     const result = run(repo({ [path]: SITE }))
 
     expect(result.status).toBe(1)
-    expect(result.output).toContain(`${path} has 1 \`as unknown as\` site(s)`)
+    expect(result.output).toContain(`${path} has 1 double-assertion site(s)`)
   })
 
   /**
@@ -104,7 +104,75 @@ describe('check-double-assertions', () => {
 
     const result = run(repo({ 'src/a.ts': text }))
 
-    expect(result.output).toContain('src/a.ts has 4 `as unknown as` site(s)')
+    expect(result.output).toContain('src/a.ts has 4 double-assertion site(s)')
+  })
+
+  /**
+   * `unknown` can be written in parentheses, and an assertion can be written in angle brackets or wrapped in
+   * a non-null or `satisfies` expression. Every spelling launders the type the same way, so each is a site;
+   * a gate that reads only `x as unknown as T` is passed by a one-character change.
+   */
+  it.each([
+    ['a parenthesized unknown', 'const a = value as (unknown) as string'],
+    ['a doubly parenthesized unknown', 'const a = value as ((unknown)) as string'],
+    ['angle brackets on both assertions', 'const a = <string><unknown>value'],
+    ['an angle-bracket unknown in parentheses', 'const a = <string><(unknown)>value'],
+    ['an angle-bracket outer over an as unknown', 'const a = <string>(value as unknown)'],
+    ['an as outer over an angle-bracket unknown', 'const a = (<unknown>value) as string'],
+    ['an angle-bracket outer over an angle-bracket unknown', 'const a = <string>(<unknown>value)'],
+    ['a non-null between the assertions', 'const a = (value as unknown)! as string'],
+    [
+      'a satisfies between the assertions',
+      'const a = (value as unknown) satisfies unknown as string'
+    ],
+    ['parentheses and a non-null together', 'const a = ((value as (unknown))!) as string'],
+    ['an any inner hop', 'const a = value as any as string'],
+    ['a never inner hop', 'const a = value as never as string'],
+    ['a parenthesized any', 'const a = value as (any) as string'],
+    ['a doubly parenthesized never', 'const a = value as ((never)) as string'],
+    ['angle brackets through any', 'const a = <string><any>value'],
+    ['angle brackets through never', 'const a = <string><never>value'],
+    ['an angle-bracket outer over an as never', 'const a = <string>(value as never)'],
+    ['an as outer over an angle-bracket any', 'const a = (<any>value) as string']
+  ])('counts a site spelled with %s', (_name, text) => {
+    const result = run(repo({ 'src/a.ts': `${text}\n` }))
+
+    expect(result.status).toBe(1)
+    expect(result.output).toContain('src/a.ts has 1 double-assertion site(s)')
+  })
+
+  /** An angle-bracket assertion is not valid in TSX, so it cannot hide a site there, but the `as` spellings can. */
+  it('counts a parenthesized unknown in a TSX file', () => {
+    const result = run(repo({ 'src/view.tsx': 'export const a = value as (unknown) as string\n' }))
+
+    expect(result.output).toContain('src/view.tsx has 1 double-assertion site(s)')
+  })
+
+  /** `.mts` and `.cts` are TypeScript; a file with either extension must not be a way around the gate. */
+  it.each(['src/a.mts', 'src/a.cts', 'test/a.mts'])('fails a new site in %s', (path) => {
+    const result = run(repo({ [path]: SITE }))
+
+    expect(result.status).toBe(1)
+    expect(result.output).toContain(`${path} has 1 double-assertion site(s)`)
+  })
+
+  /** A single hop, or a hop through a type other than `unknown`, is not laundering; flagging it blocks harmless code. */
+  it.each([
+    'const a = <string>value',
+    'const a = <unknown>value',
+    'const a = value as (unknown)',
+    'const a = value as never',
+    'const a = value as any',
+    'const a = <never>value',
+    'const a = <any>value',
+    'const a = (value as never)!',
+    'const a = (value as number) as string',
+    'const a = <string>(value as number)',
+    'const a = (<number>value) as string',
+    'const a = value! as string',
+    'const a = (value as string)! as string'
+  ])('does not count the single or typed hop in %s', (text) => {
+    expect(run(repo({ 'src/a.ts': `${text}\n` })).status).toBe(0)
   })
 
   /**

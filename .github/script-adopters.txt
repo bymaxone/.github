@@ -5,6 +5,7 @@
 # A line ending in `private` names a repository the job's token cannot read: the job reports it as a note, not a
 # failure, and it is compared by a run with a token that can read it.
 bymaxone/nest-auth check-double-assertions
+bymaxone/nest-storage check-double-assertions
 bymaxone/nest-ai-tokens check-function-length
 bymaxone/nest-auth check-function-length
 bymaxone/nest-cache check-function-length
