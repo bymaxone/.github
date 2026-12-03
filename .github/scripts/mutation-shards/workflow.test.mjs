@@ -764,3 +764,30 @@ test('the self-test jobs that need the default branch do not run on a pull reque
   }
   assert.ok(!/\n {4}if: /.test(jobText('special-paths')), 'the job that runs on a pull request has no condition');
 });
+
+test('the selftest accepts a shard that holds only line ranges of a split file', () => {
+  const selftest = readFileSync(new URL('../../workflows/mutation-full-selftest.yml', import.meta.url), 'utf8');
+  const step = selftest.match(/- name: Every shard holds work, and a cut file reached a shard as ranges\n\s+run: \|\n\s+set -euo pipefail\n\s+node -e '\n([\s\S]*?)\n\s+'\n/);
+  assert.ok(step, 'the step is found');
+  const run = (shards, splits) => {
+    const dir = mkdtempSync(join(tmpdir(), 'selftest-'));
+    mkdirSync(join(dir, 'plan'));
+    writeFileSync(join(dir, 'plan', 'plan.json'), JSON.stringify({ shards, splits }));
+    const result = spawnSync('node', ['-e', step[1]], { encoding: 'utf8', env: { ...process.env, RUNNER_TEMP: dir } });
+    rmSync(dir, { recursive: true, force: true });
+    return result;
+  };
+  const range = { file: 'a.js', start: 1, end: 5 };
+  // A cut file leaves one shard with ranges and no whole file; that shard has work.
+  assert.equal(run([{ index: 1, files: [], ranges: [range], weight: 1 }, { index: 2, files: ['b.js'], weight: 1 }], { 'a.js': { mutants: 3 } }).status, 0);
+  assert.equal(run([{ index: 1, files: ['a.js'], weight: 1 }, { index: 2, files: ['b.js'], weight: 1 }]).status, 0);
+  // A shard with neither is still refused.
+  const empty = run([{ index: 1, files: [], ranges: [], weight: 1 }, { index: 2, files: ['b.js'], weight: 1 }]);
+  assert.notEqual(empty.status, 0);
+  assert.match(empty.stderr, /a shard has no file/);
+  // A plan that names a split file whose ranges no shard holds is refused.
+  const lost = run([{ index: 1, files: ['a.js'], weight: 1 }, { index: 2, files: ['b.js'], weight: 1 }], { 'a.js': { mutants: 3 } });
+  assert.notEqual(lost.status, 0);
+  assert.match(lost.stderr, /no shard holds its ranges/);
+  assert.notEqual(run([{ index: 1, files: [], weight: 1 }, { index: 2, files: ['b.js'], weight: 1 }]).status, 0);
+});
