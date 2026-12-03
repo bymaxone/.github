@@ -196,7 +196,7 @@ export function splitHeavyFiles({ files, weights, source, report, readSource, sh
   const notes = [];
   for (const file of files) {
     const weight = weightOf(file);
-    const entry = report.files?.[file];
+    const entry = Object.hasOwn(report.files ?? {}, file) ? report.files[file] : undefined;
     if (!(weight > fair) || !entry) {
       units.push({ key: file, file, weight });
       continue;
@@ -265,7 +265,7 @@ export function assertPlan(files, slices, splits = {}) {
   for (const s of slices) {
     for (const f of s.files) {
       if (seen.has(f)) throw new Error(`${f} is in shards ${seen.get(f)} and ${s.index}.`);
-      if (f in splits) throw new Error(`${f} is split into ranges and is also planned whole in shard ${s.index}.`);
+      if (Object.hasOwn(splits, f)) throw new Error(`${f} is split into ranges and is also planned whole in shard ${s.index}.`);
       seen.set(f, s.index);
     }
   }

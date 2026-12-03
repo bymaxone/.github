@@ -186,3 +186,23 @@ test('a file that is not split still comes from exactly one shard', () => {
   plan.splits = {};
   assert.throws(() => mergeReports([one, two], plan, {}), /not in its slice/);
 });
+
+test('a file named like an Object.prototype member is an ordinary file, not a split one', () => {
+  for (const name of ['constructor', 'toString']) {
+    assertPlan([name], [{ index: 1, files: [name], ranges: [] }]);
+    const report = { config: {}, files: { [name]: { language: 'typescript', source: 'x', mutants: [mutant(0, 1, 1)] } }, testFiles: {} };
+    const merged = mergeReports([report], { shards: [{ index: 1, files: [name] }] }, {});
+    assert.equal(Object.getOwnPropertyDescriptor(merged.files, name)?.value?.mutants.length, 1, `${name} merged as a whole file`);
+  }
+  const heavy = splitHeavyFiles({
+    files: ['constructor', 'light.ts'],
+    weights: new Map([['constructor', 900], ['light.ts', 100]]),
+    source: 'duration',
+    report: { files: {} },
+    readSource: () => 'x',
+    shards: 4,
+    weightOf: (f) => (f === 'constructor' ? 900 : 100),
+  });
+  assert.deepEqual(heavy.splits, {});
+  assert.equal(heavy.units.length, 2);
+});

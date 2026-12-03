@@ -59,7 +59,7 @@ export function mergeReports(shardReports, plan, base) {
     const whole = new Set(slice.files);
     const ranges = slice.ranges ?? [];
     for (const [file, data] of Object.entries(report.files ?? {})) {
-      if (file in splits) {
+      if (Object.hasOwn(splits, file)) {
         const mine = ranges.filter((r) => r.file === file);
         if (mine.length === 0) throw new Error(`Shard ${i + 1} reports ${file}, which is not in its slice.`);
         for (const m of data.mutants) {
