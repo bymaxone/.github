@@ -206,14 +206,15 @@ const prWith = (change, prepare = () => {}) => {
 const TEXT_SPEC = "import { readFileSync } from 'node:fs';\nit('reads src as text', () => readFileSync('src/a.ts'));\n";
 const IMPORTING_SPEC = "import { a } from '../src/a';\nit('x', () => a);\n";
 
-test('an added spec that imports nothing from src is flagged, in warn mode as a warning and in enforce mode as a failure', () => {
+test('an added spec that imports nothing from src is flagged with a warning that never fails the job, in warn and in enforce mode', () => {
   const dir = prWith((d) => writeFileSync(join(d, 'test', 'scan.spec.ts'), TEXT_SPEC));
   const warn = flag(dir);
   assert.equal(warn.status, 0, warn.stdout);
   assert.match(warn.stdout, /::warning title=mutation-pr::.*test\/scan\.spec\.ts/);
   const enforce = flag(dir, { INVENTORY_MODE: 'enforce' });
-  assert.equal(enforce.status, 1, enforce.stdout);
-  assert.match(enforce.stdout, /::error title=mutation-pr::.*test\/scan\.spec\.ts/);
+  assert.equal(enforce.status, 0, enforce.stdout);
+  assert.match(enforce.stdout, /::warning title=mutation-pr::.*test\/scan\.spec\.ts/);
+  assert.doesNotMatch(enforce.stdout, /::error/, 'a text heuristic never blocks: a helper can reach src, and a spec outside the unit suite cannot be exempted');
   assert.equal(flag(dir, { INVENTORY_MODE: 'off' }).stdout.includes('scan.spec.ts'), false, 'off says nothing');
   rmSync(dir, { recursive: true, force: true });
 });

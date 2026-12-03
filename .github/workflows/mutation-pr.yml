@@ -320,6 +320,9 @@ jobs:
         # (`AR`: a rename moves the path an exempt entry is matched on, and can drop the import), whether or not
         # the gate measures. It is a text heuristic: an import specifier holding `src/`, or starting `@/` or `~/`,
         # counts as reaching src; an alias spelled another way reads as no import, and an exempt entry silences it.
+        # It only ever warns, in `warn` and in `enforce` alike: a spec may reach src through a helper this text
+        # cannot follow, or sit outside the unit suite, and neither can be exempted (the inventory rejects an
+        # exempt spec that is not in the unit suite). The inventory itself stays the gate, on the next full run.
         working-directory: ${{ inputs.working-directory }}
         env:
           INVENTORY_MODE: ${{ inputs.inventory }}
@@ -331,7 +334,6 @@ jobs:
           added=$(git -c core.quotePath=false diff --name-only --diff-filter=AR --relative 'HEAD^1' HEAD) || exit 0
           exempt=
           if [ -f "$INVENTORY_EXEMPT" ] && exempt=$(jq -r '.[].file' "$INVENTORY_EXEMPT" 2>/dev/null); then :; else exempt=; fi
-          bad=0
           while IFS= read -r file; do
             [ -n "$file" ] || continue
             case "$file" in
@@ -346,14 +348,8 @@ jobs:
               grep -Eq "(from|require[(]|import[(]?)[[:space:]]*['\"](@|~)/" "$file"; then continue; fi
             if grep -Fxq -- "$file" <<<"$exempt"; then continue; fi
             shown=$(printf '%s' "$file" | tr -d '\000-\037\177')
-            if [ "$INVENTORY_MODE" = enforce ]; then
-              echo "::error title=mutation-pr::$shown is a new or moved spec that imports nothing from src, so the mutation run never runs it. Import the code it tests, or list it in $INVENTORY_EXEMPT."
-              bad=1
-            else
-              echo "::warning title=mutation-pr::$shown is a new or moved spec that imports nothing from src, so the mutation run never runs it. Import the code it tests, or list it in $INVENTORY_EXEMPT."
-            fi
+            echo "::warning title=mutation-pr::$shown is a new or moved spec that imports nothing from src, so the mutation run may never run it. Import the code it tests, or list it in $INVENTORY_EXEMPT if it is in the unit suite."
           done <<<"$added"
-          exit "$bad"
 
   plan:
     name: Plan mutation shards
