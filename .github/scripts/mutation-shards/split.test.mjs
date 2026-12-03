@@ -3,13 +3,13 @@
 // one way this can lose work silently: a mutant that no range selects.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FINGERPRINT_KEY, mutantSetFingerprint, strykerVersions } from './lib.mjs';
-import { assertPlan, chooseCuts, splitHeavyFiles, toSlices, weightFunction, weightsFromReport } from './plan.mjs';
+import { assertPlan, chooseCuts, lastLine, splitHeavyFiles, toSlices, weightFunction, weightsFromReport } from './plan.mjs';
 import { buildShardConfig } from './shard-config.mjs';
 import { mergeReports } from './merge.mjs';
 
@@ -316,4 +316,48 @@ test('a split file named __proto__ survives the merge as an own file of the merg
   const out = JSON.parse(JSON.stringify(merged));
   assert.ok(Object.hasOwn(out.files, '__proto__'), 'the file is in the serialized report');
   assert.equal(out.files['__proto__'].mutants.length, 1);
+});
+
+// The canary's reuse check. Its script is sourced, a stand-in `pnpm` plays Stryker, and `reused` is called as
+// the script calls it: as a command of its own, under `set -e`.
+const CANARY = fileURLToPath(new URL('./split-canary.sh', import.meta.url));
+function reusedWith({ exit, log }) {
+  const dir = mkdtempSync(join(tmpdir(), 'canary-'));
+  mkdirSync(join(dir, 'bin'));
+  writeFileSync(join(dir, 'bin', 'pnpm'), `#!/bin/sh\nprintf '%s' "$FAKE_LOG"\nexit ${exit}\n`, { mode: 0o755 });
+  writeFileSync(join(dir, 'report.json'), '{}');
+  const run = spawnSync('bash', ['-c', `set -euo pipefail; work="${dir}"; . "${CANARY}"; cd "${dir}"; reused "${dir}/report.json"; echo "REUSED=$REUSED"`], {
+    encoding: 'utf8',
+    env: { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}`, FAKE_LOG: log },
+  });
+  return { status: run.status, out: run.stdout };
+}
+
+test('the canary reads the reuse count out of the Stryker log, colours and all', () => {
+  const run = reusedWith({ exit: 0, log: 'Result:\t\x1b[32m33\x1b[0m of 34 mutant result(s) are reused.\n' });
+  assert.equal(run.status, 0);
+  assert.match(run.out, /REUSED=33\n/);
+  assert.equal(reusedWith({ exit: 0, log: 'x 0 of 5 mutant result(s) are reused.\n' }).out.trim(), 'REUSED=0');
+});
+
+test('the canary fails when Stryker fails, even if its log still holds a reuse line', () => {
+  const run = reusedWith({ exit: 1, log: '33 of 34 mutant result(s) are reused.\n' });
+  assert.notEqual(run.status, 0);
+  assert.doesNotMatch(run.out, /REUSED=/);
+});
+
+test('the canary fails when the log has no reuse line, as a changed wording would leave it', () => {
+  for (const log of ['', 'Mutation testing complete\n', '33 of 34 mutants are reused.\n']) {
+    const run = reusedWith({ exit: 0, log });
+    assert.notEqual(run.status, 0, JSON.stringify(log));
+    assert.doesNotMatch(run.out, /REUSED=/);
+  }
+});
+
+test('the last line is found for a very large number of mutants', () => {
+  // Math.max(...list) throws a RangeError once the list passes the engine's argument limit.
+  const many = Array.from({ length: 300000 }, (_, i) => ({ start: i + 1, end: i + 1 }));
+  assert.equal(lastLine('a\nb', many), 300000);
+  assert.equal(lastLine('a\nb\nc', [{ start: 1, end: 2 }]), 3);
+  assert.equal(lastLine('a', []), 1);
 });

@@ -148,6 +148,17 @@ const lineOf = (m) => {
 };
 
 /**
+ * The last line a range must reach: Stryker locates by Babel's lines, which also end at U+2028, U+2029 and a
+ * lone CR, so the last mutant can lie past the count of `\n`. A loop, because spreading a list of that size into
+ * `Math.max` throws a RangeError past the engine's argument limit.
+ */
+export function lastLine(source, located) {
+  let last = source.split('\n').length;
+  for (const m of located) if (m.end > last) last = m.end;
+  return last;
+}
+
+/**
  * Where to cut a file's mutants into `pieces` line ranges of about equal cost, or `[]` when it cannot
  * be cut. Stryker selects a mutant for `file:s-e` only if its whole location lies inside the lines
  * s to e, so a mutant that crosses a cut belongs to no range and would silently never run. A cut after
@@ -235,9 +246,7 @@ export function splitHeavyFiles({ files, weights, source, report, readSource, sh
       units.push({ key: file, file, weight });
       continue;
     }
-    // Stryker locates by Babel's lines, which also end at U+2028, U+2029 and a lone CR, so the last
-    // mutant can lie past the count of \n; the ranges must reach it.
-    const lines = Math.max(current.split('\n').length, ...located.map((m) => m.end));
+    const lines = lastLine(current, located);
     const bounds = [0, ...cuts, lines];
     const ranges = [];
     for (let i = 0; i < bounds.length - 1; i += 1) {

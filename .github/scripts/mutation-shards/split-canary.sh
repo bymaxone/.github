@@ -10,10 +10,8 @@
 #      and reuse the same number of results, so the stamped key does not upset the loader.
 #   3. The same report planned under a different Stryker config keeps the file whole.
 set -euo pipefail
-work=${1:?usage: split-canary.sh <work dir>}
 M=.github/scripts/mutation-shards
 FILE=fixture/src/text.js
-mkdir -p "$work"
 
 shards() { # <plan dir> <label>: runs every shard of the plan, keeps its report
   local i
@@ -27,57 +25,79 @@ shards() { # <plan dir> <label>: runs every shard of the plan, keeps its report
   done
 }
 
-reused() { # <report>: how many results Stryker reuses from it, on the unchanged tree
+# <report>: leaves in REUSED how many results Stryker reuses from it on the unchanged tree. Fails when
+# Stryker fails or its log has no "N of M mutant result(s) are reused" line, so an unreadable log can
+# never read as a pass. Called as a command of its own, never inside a substitution.
+reused() {
   mkdir -p reports
   cp "$1" reports/stryker-incremental.json
-  pnpm exec stryker run > "$work/reuse.log" 2>&1
-  sed 's/\x1b\[[0-9;]*m//g' "$work/reuse.log" | sed -nE 's/^.*[^0-9]([0-9]+) of [0-9]+ mutant result\(s\) are reused.*/\1/p'
+  if ! pnpm exec stryker run > "$work/reuse.log" 2>&1; then
+    echo "stryker run failed; see $work/reuse.log" >&2
+    return 1
+  fi
+  REUSED=$(sed 's/\x1b\[[0-9;]*m//g' "$work/reuse.log" | sed -nE 's/^.*[^0-9]([0-9]+) of [0-9]+ mutant result\(s\) are reused.*/\1/p' | tail -n 1)
+  if [ -z "$REUSED" ]; then
+    echo "no 'N of M mutant result(s) are reused' line in $work/reuse.log" >&2
+    return 1
+  fi
 }
 
-echo "== cold plan, real shards, merge: baseline"
-node "$M/plan.mjs" --config stryker.config.json --shards 2 --out "$work/plan0"
-shards "$work/plan0" cold
-node "$M/merge.mjs" --plan "$work/plan0/plan.json" --config stryker.config.json --out "$work/W0.json" \
-  --shards "$work/cold-shard-1.json" "$work/cold-shard-2.json"
+main() {
+  work=${1:?usage: split-canary.sh <work dir>}
+  mkdir -p "$work"
+  echo "== cold plan, real shards, merge: baseline"
+  node "$M/plan.mjs" --config stryker.config.json --shards 2 --out "$work/plan0"
+  shards "$work/plan0" cold
+  node "$M/merge.mjs" --plan "$work/plan0/plan.json" --config stryker.config.json --out "$work/W0.json" \
+    --shards "$work/cold-shard-1.json" "$work/cold-shard-2.json"
 
-echo "== plan weighted by the baseline, run, merge"
-node "$M/plan.mjs" --config stryker.config.json --shards 2 --weights "$work/W0.json" --out "$work/plan1" | tee "$work/plan1.txt"
-grep -q "$FILE is split into" "$work/plan1.txt"
-shards "$work/plan1" split
-node "$M/merge.mjs" --plan "$work/plan1/plan.json" --config stryker.config.json --out "$work/W1.json" \
-  --shards "$work/split-shard-1.json" "$work/split-shard-2.json"
+  echo "== plan weighted by the baseline, run, merge"
+  node "$M/plan.mjs" --config stryker.config.json --shards 2 --weights "$work/W0.json" --out "$work/plan1" | tee "$work/plan1.txt"
+  grep -q "$FILE is split into" "$work/plan1.txt"
+  shards "$work/plan1" split
+  node "$M/merge.mjs" --plan "$work/plan1/plan.json" --config stryker.config.json --out "$work/W1.json" \
+    --shards "$work/split-shard-1.json" "$work/split-shard-2.json"
 
-node - "$work" "$FILE" <<'JS'
-const fs = require('node:fs');
-const [work, file] = process.argv.slice(2);
-const read = (name) => JSON.parse(fs.readFileSync(`${work}/${name}`, 'utf8'));
-const plan = read('plan1/plan.json');
-const w0 = read('W0.json');
-const w1 = read('W1.json');
-const parts = [1, 2].map((i) => read(`split-shard-${i}.json`).files[file]?.mutants.length ?? 0);
-const sum = parts.reduce((a, b) => a + b, 0);
-console.log(`per-range counts ${parts.join(' + ')} = ${sum}; plan ${plan.splits[file].mutants}; baseline ${w0.files[file].mutants.length}; merged ${w1.files[file].mutants.length}`);
-if (parts.some((n) => n === 0)) throw new Error('a range ran no mutant of the split file');
-if (sum !== plan.splits[file].mutants || sum !== w0.files[file].mutants.length || sum !== w1.files[file].mutants.length) throw new Error('the per-range counts do not add up');
-const key = (m) => [m.location.start.line, m.location.start.column, m.location.end.line, m.location.end.column, m.mutatorName, m.replacement].join('|');
-const statuses = (report) => Object.fromEntries(Object.entries(report.files).flatMap(([f, data]) => data.mutants.map((m) => [`${f}|${key(m)}`, m.status])));
-const a = statuses(w0);
-const b = statuses(w1);
-const differing = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => a[k] !== b[k]);
-if (differing.length > 0) throw new Error(`the split run changed ${differing.length} mutant statuses, first: ${differing[0]}`);
-if (typeof w1.bymaxMutantSetFingerprint !== 'string' || w1.bymaxMutantSetFingerprint !== w0.bymaxMutantSetFingerprint) throw new Error('the merged report does not carry the baseline fingerprint');
-console.log(`${Object.keys(a).length} mutants, same status in both runs`);
+  node - "$work" "$FILE" <<'JS'
+  const fs = require('node:fs');
+  const [work, file] = process.argv.slice(2);
+  const read = (name) => JSON.parse(fs.readFileSync(`${work}/${name}`, 'utf8'));
+  const plan = read('plan1/plan.json');
+  const w0 = read('W0.json');
+  const w1 = read('W1.json');
+  const parts = [1, 2].map((i) => read(`split-shard-${i}.json`).files[file]?.mutants.length ?? 0);
+  const sum = parts.reduce((a, b) => a + b, 0);
+  console.log(`per-range counts ${parts.join(' + ')} = ${sum}; plan ${plan.splits[file].mutants}; baseline ${w0.files[file].mutants.length}; merged ${w1.files[file].mutants.length}`);
+  if (parts.some((n) => n === 0)) throw new Error('a range ran no mutant of the split file');
+  if (sum !== plan.splits[file].mutants || sum !== w0.files[file].mutants.length || sum !== w1.files[file].mutants.length) throw new Error('the per-range counts do not add up');
+  const key = (m) => [m.location.start.line, m.location.start.column, m.location.end.line, m.location.end.column, m.mutatorName, m.replacement].join('|');
+  const statuses = (report) => Object.fromEntries(Object.entries(report.files).flatMap(([f, data]) => data.mutants.map((m) => [`${f}|${key(m)}`, m.status])));
+  const a = statuses(w0);
+  const b = statuses(w1);
+  const differing = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => a[k] !== b[k]);
+  if (differing.length > 0) throw new Error(`the split run changed ${differing.length} mutant statuses, first: ${differing[0]}`);
+  if (typeof w1.bymaxMutantSetFingerprint !== 'string' || w1.bymaxMutantSetFingerprint !== w0.bymaxMutantSetFingerprint) throw new Error('the merged report does not carry the baseline fingerprint');
+  console.log(`${Object.keys(a).length} mutants, same status in both runs`);
 JS
 
-echo "== Stryker reads the stamped reports"
-base=$(reused "$work/W0.json")
-split=$(reused "$work/W1.json")
-echo "results reused from the unsplit baseline: $base; from the split run's report: $split"
-test -n "$base" && test "$base" -gt 0 && test "$base" = "$split"
+  echo "== Stryker reads the stamped reports"
+  reused "$work/W0.json"
+  base=$REUSED
+  reused "$work/W1.json"
+  split=$REUSED
+  echo "results reused from the unsplit baseline: $base; from the split run's report: $split"
+  [ "$base" -gt 0 ]
+  [ "$base" = "$split" ]
 
-echo "== a different Stryker config keeps the file whole"
-node -e 'const c = require("./stryker.config.json"); c.mutator = { excludedMutations: ["StringLiteral"] }; require("node:fs").writeFileSync(process.argv[1], JSON.stringify(c));' "$work/other.stryker.json"
-node "$M/plan.mjs" --config "$work/other.stryker.json" --shards 2 --weights "$work/W1.json" --out "$work/plan2" | tee "$work/plan2.txt"
-grep -q 'not shown to come from the same Stryker config and versions' "$work/plan2.txt"
-node -e 'const p = require(process.argv[1]); if (Object.keys(p.splits).length !== 0) throw new Error("a file was cut under another config");' "$work/plan2/plan.json"
-echo "split canary passed"
+  echo "== a different Stryker config keeps the file whole"
+  node -e 'const c = require("./stryker.config.json"); c.mutator = { excludedMutations: ["StringLiteral"] }; require("node:fs").writeFileSync(process.argv[1], JSON.stringify(c));' "$work/other.stryker.json"
+  node "$M/plan.mjs" --config "$work/other.stryker.json" --shards 2 --weights "$work/W1.json" --out "$work/plan2" | tee "$work/plan2.txt"
+  grep -q 'not shown to come from the same Stryker config and versions' "$work/plan2.txt"
+  node -e 'const p = require(process.argv[1]); if (Object.keys(p.splits).length !== 0) throw new Error("a file was cut under another config");' "$work/plan2/plan.json"
+  echo "split canary passed"
+}
+
+# Sourced by a test, which calls `reused` alone.
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  main "$@"
+fi
