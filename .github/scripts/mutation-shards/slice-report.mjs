@@ -14,9 +14,11 @@ import { parseArgs, readJson } from './lib.mjs';
 
 /** The report with only the files of `slice`, and the names of the files it dropped. */
 export function sliceReport(report, slice) {
-  const wanted = new Set(slice.files);
+  // A file cut into line ranges sits in `ranges`, not in `files`; the shard still reports it whole.
+  const listed = [...new Set([...slice.files, ...(slice.ranges ?? []).map((r) => r.file)])];
+  const wanted = new Set(listed);
   const present = Object.keys(report.files ?? {});
-  const missing = slice.files.filter((file) => !present.includes(file));
+  const missing = listed.filter((file) => !present.includes(file));
   if (missing.length > 0) throw new Error(`Shard ${slice.index} did not report ${missing.slice(0, 5).join(', ')}${missing.length > 5 ? ', ...' : ''}, which its slice lists.`);
   const files = Object.fromEntries(Object.entries(report.files).filter(([file]) => wanted.has(file)));
   return { report: { ...report, files }, dropped: present.filter((file) => !wanted.has(file)) };
