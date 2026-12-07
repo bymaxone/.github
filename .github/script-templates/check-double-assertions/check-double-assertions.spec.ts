@@ -192,6 +192,18 @@ describe('check-double-assertions', () => {
       'a union of only nested disjoint intersections',
       'const a = value as ((string & (number & {})) | never) as boolean'
     ],
+    [
+      'a union holding a nested any intersection beside a disjoint primitive',
+      'const a = value as ((string & (number & any)) | number) as boolean'
+    ],
+    [
+      'a union holding an any two intersections down',
+      'const a = value as ((string & ({} & (number & any))) | number) as boolean'
+    ],
+    [
+      'a union holding a parenthesized nested any listed first',
+      "const a = value as ((((any & 'a')) & 'b') | number) as boolean"
+    ],
     ['an any inner hop', 'const a = value as any as string'],
     ['a never inner hop', 'const a = value as never as string'],
     ['a parenthesized any', 'const a = value as (any) as string'],

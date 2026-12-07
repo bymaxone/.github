@@ -120,10 +120,16 @@ function primitiveOf(node) {
   return null
 }
 
-/** The members of an intersection, with those of an intersection nested in it, which TypeScript flattens too. */
+/**
+ * The members of an intersection, with those of an intersection nested in it, which TypeScript flattens too. A
+ * nested one that is already `any` stays one member: TypeScript resolves it before the outer one sees its parts.
+ */
 function intersectionMembers(node) {
   const type = unwrapType(node)
-  return ts.isIntersectionTypeNode(type) ? type.types.flatMap(intersectionMembers) : [type]
+  if (!ts.isIntersectionTypeNode(type)) return [type]
+  return type.types.flatMap((member) =>
+    collapse(member) === 'any' ? [member] : intersectionMembers(member)
+  )
 }
 
 /** Whether two members of an intersection name disjoint primitives, so that the intersection is `never`. */
