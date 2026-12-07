@@ -20,7 +20,7 @@
  *
  * The baseline records how many sites each file holds and is checked from both sides: a new site
  * fails, and so does an entry above what the file holds. With `--base <ref>` it may not gain or
- * raise an entry either.
+ * raise an entry either, and a revision without the file counts as an empty baseline.
  *
  * Usage: node scripts/check-descriptor-literals.mjs [--root <dir>] [--baseline <file>]
  *                                                  [--base <ref>] [--write-baseline]
@@ -345,7 +345,7 @@ function parseBaseline(text, path) {
   return table
 }
 
-/** The baseline table at a git revision, or `null` when that revision has no baseline file. */
+/** The baseline table at a git revision, empty when that revision has no baseline file. */
 function baselineAt(root, ref, path) {
   try {
     execFileSync('git', ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], {
@@ -360,7 +360,7 @@ function baselineAt(root, ref, path) {
   try {
     execFileSync('git', ['cat-file', '-e', spec], { cwd: root, stdio: 'ignore' })
   } catch {
-    return null
+    return new Map()
   }
   return parseBaseline(execFileSync('git', ['show', spec], { cwd: root, encoding: 'utf8' }), spec)
 }

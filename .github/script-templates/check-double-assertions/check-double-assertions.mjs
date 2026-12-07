@@ -16,7 +16,8 @@
  *   entry at zero is removed, so a fixed file cannot quietly regress later.
  *
  * With `--base <ref>` the baseline is also compared with the one at that revision, because the
- * baseline in a change is the change's own file and could otherwise admit the site it adds.
+ * baseline in a change is the change's own file and could otherwise admit the site it adds. A
+ * revision without the file counts as an empty baseline.
  *
  * The check reads the syntax tree, so a string or a comment that mentions the pattern is not a
  * site, and a double assertion split over lines, wrapped in parentheses, written in angle brackets or
@@ -214,7 +215,7 @@ function parseBaseline(text, path) {
   return table
 }
 
-/** The baseline table at a git revision, or `null` when that revision has no baseline file. */
+/** The baseline table at a git revision, empty when that revision has no baseline file. */
 function baselineAt(root, ref, path) {
   try {
     execFileSync('git', ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], {
@@ -224,11 +225,12 @@ function baselineAt(root, ref, path) {
   } catch {
     throw new Error(`${ref}: not a revision in this repository`)
   }
-  const spec = `${ref}:${relative(root, path).split('\\').join('/')}`
+  // `./` reads the path from `root`; without it git reads it from the top of the repository.
+  const spec = `${ref}:./${relative(root, path).split('\\').join('/')}`
   try {
     execFileSync('git', ['cat-file', '-e', spec], { cwd: root, stdio: 'ignore' })
   } catch {
-    return null
+    return new Map()
   }
   return parseBaseline(execFileSync('git', ['show', spec], { cwd: root, encoding: 'utf8' }), spec)
 }

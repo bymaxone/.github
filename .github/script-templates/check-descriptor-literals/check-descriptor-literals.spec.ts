@@ -356,11 +356,33 @@ describe('check-descriptor-literals: the baseline', () => {
     expect(result.output).toContain('src/a.ts is recorded at 2 sites, above 1')
   })
 
+  /**
+   * A base without the file holds an empty baseline,
+   * so the change that introduces the file cannot list its own site.
+   */
+  it('treats a base revision without the baseline file as an empty baseline', () => {
+    const root = repo({ 'src/a.ts': SITE })
+    spawnSync('git', ['rm', '-q', '--cached', 'scripts/descriptor-literal-baseline.json'], {
+      cwd: root,
+      env: ENV
+    })
+    commitBase(root)
+    setBaseline(root, { files: { 'src/a.ts': 1 } })
+
+    const result = run(root, '--base', 'HEAD')
+
+    expect(result.status).toBe(1)
+    expect(result.output).toContain('src/a.ts is on the baseline but the base revision does not')
+    expect(run(root).status).toBe(0)
+  })
+
   /** A mistyped or missing ref must fail loudly rather than skip the base comparison. */
   it('refuses an unknown base revision and an option with no value', () => {
     const root = repo({ 'src/a.ts': 'export {}\n' })
 
-    expect(run(root, '--base', 'no-such-ref').status).not.toBe(0)
+    const unknown = run(root, '--base', 'no-such-ref')
+    expect(unknown.status).not.toBe(0)
+    expect(unknown.output).toContain('not a revision in this repository')
     expect(run(root, '--base').output).toContain('--base needs a value.')
   })
 

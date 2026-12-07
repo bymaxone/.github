@@ -65,7 +65,9 @@ is not on a baseline that can only shrink (`scripts/descriptor-literal-baseline.
 plain fix is `{ __proto__: null, value }`. Specs, `__tests__`, `__mocks__` and `test/` directories are not read. It
 needs `typescript`, and its spec a jest that matches `src/**/*.spec.ts`. Wire it as
 `"check:descriptor-literals": "node scripts/check-descriptor-literals.mjs"` and run it in the CI job that runs the other
-`check:*` scripts, with `--base origin/<default branch>` on pull requests.
+`check:*` scripts, with `--base origin/<default branch>` on pull requests. With `--base`, a revision without the baseline file counts as an empty baseline, so the change that introduces the file
+may list no entry. To adopt the gate over sites that already exist, fix them first, or merge the baseline with the gate
+wired without `--base` and add `--base` in a later change.
 
 ## check-descriptor-read
 
@@ -162,6 +164,9 @@ that can only shrink (`scripts/double-assertion-baseline.json`, written with `--
 the script against throwaway git repositories under the library's own jest, so it needs `typescript` and a jest
 that matches `src/**/*.spec.ts`. Wire it as `"check:double-assertions": "node scripts/check-double-assertions.mjs"`
 and run it in the CI job that runs the other `check:*` scripts, with `--base origin/<default branch>` on pull requests.
+With `--base`, a revision without the baseline file counts as an empty baseline, so the change that introduces the file
+may list no entry. To adopt the gate over sites that already exist, fix them first, or merge the baseline with the gate
+wired without `--base` and add `--base` in a later change.
 
 ## check-function-length
 
