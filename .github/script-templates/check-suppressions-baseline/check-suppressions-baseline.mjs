@@ -8,8 +8,8 @@
  * no longer matches a violation. Nothing in ESLint stops the file from being regenerated with
  * `--suppress-rule` after a new violation is added, which turns that violation into inherited debt. A
  * pull request is therefore compared with the baseline of its base revision: a count that rose, or an
- * entry the base does not have, fails. A base revision without a baseline imposes nothing, which is the
- * change that introduces it.
+ * entry the base does not have, fails. A base revision without a baseline counts as an empty one, so the
+ * change that introduces the file may list no suppression.
  *
  * Plain Node with no dependencies.
  *
@@ -74,11 +74,11 @@ export function growthOf(current, base) {
 }
 
 /**
- * The baseline at a git revision, or `null` when that revision has none.
+ * The baseline at a git revision; a revision without the baseline file holds no suppression.
  *
  * @param {string} root The repository root.
  * @param {string} ref The git revision.
- * @returns {Map<string, number> | null} The counts at that revision, or `null`.
+ * @returns {Map<string, number>} The counts at that revision.
  */
 function baselineAt(root, ref) {
   try {
@@ -92,7 +92,7 @@ function baselineAt(root, ref) {
   try {
     execFileSync('git', ['cat-file', '-e', `${ref}:${BASELINE}`], { cwd: root, stdio: 'ignore' })
   } catch {
-    return null
+    return new Map()
   }
   const text = execFileSync('git', ['show', `${ref}:${BASELINE}`], { cwd: root, encoding: 'utf8' })
   return parseSuppressions(text, `${ref}:${BASELINE}`)

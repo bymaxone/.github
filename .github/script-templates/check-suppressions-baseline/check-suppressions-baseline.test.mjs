@@ -174,14 +174,22 @@ describe('the command', () => {
     }
   })
 
-  /** A change that introduces the baseline has nothing to compare with and must not be blocked. */
-  it('imposes nothing when the base revision has no baseline, and when no base is given', () => {
-    const root = repository(null, baseline({ 'a.ts': 9 }))
+  /**
+   * A base revision without the baseline file holds an empty baseline. The change that introduces the
+   * file may list nothing: a suppression there would be a violation it adds, admitted by its own file.
+   */
+  it('treats a base revision without the baseline file as an empty baseline', () => {
+    const listing = repository(null, baseline({ 'a.ts': 9 }))
+    const empty = repository(null, baseline({}))
     try {
-      assert.equal(run(root, '--base', 'HEAD').status, 0)
-      assert.equal(run(root).status, 0)
+      const result = run(listing, '--base', 'HEAD')
+      assert.equal(result.status, 1)
+      assert.match(result.stderr, /a\.ts: 9 .* the base revision has 0/)
+      assert.equal(run(empty, '--base', 'HEAD').status, 0)
+      assert.equal(run(listing).status, 0)
     } finally {
-      rmSync(root, { recursive: true, force: true })
+      rmSync(listing, { recursive: true, force: true })
+      rmSync(empty, { recursive: true, force: true })
     }
   })
 
@@ -228,11 +236,13 @@ describe('the command', () => {
     }
   })
 
-  /** A mistyped ref must not be taken for a base without a baseline, which imposes nothing. */
+  /** A mistyped ref must not be taken for a base without a baseline, which holds an empty one. */
   it('exits non-zero for a base that is not a revision', () => {
     const root = repository(baseline({ 'a.ts': 1 }), baseline({ 'a.ts': 1 }))
     try {
-      assert.notEqual(run(root, '--base', 'no-such-ref').status, 0)
+      const result = run(root, '--base', 'no-such-ref')
+      assert.notEqual(result.status, 0)
+      assert.match(result.stderr, /not a revision in this repository/)
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
