@@ -197,8 +197,9 @@ regenerated with `--suppress-rule` after a new violation, which turns that viola
 with no dependencies; its test is a `node:test` file that builds throwaway git repositories. Wire it as
 `"check:suppressions": "node scripts/check-suppressions-baseline.mjs"` and run it in the CI job that runs the other
 `check:*` scripts with `--base origin/<default branch>` on pull requests, and the test with
-`node --test scripts/check-suppressions-baseline.test.mjs`. A base revision without the file imposes nothing, which is
-the change that introduces it. A library copies the template byte for byte.
+`node --test scripts/check-suppressions-baseline.test.mjs`. With `--base`, a revision without the file counts as an
+empty baseline, so the change that introduces the file may list no suppression. A library copies the template byte for
+byte.
 
 ## check-test-comments
 
@@ -209,7 +210,9 @@ script needs `typescript`. Wire it as
 `"check:test-comments": "node scripts/check-test-comments.mjs"` and run it in the CI job that runs the other `check:*`
 scripts, with `--base origin/<default branch>` on pull requests, and the test with
 `node --test scripts/check-test-comments.test.mjs`. Not handled, on purpose: `xit`/`fit`, a test call wrapped in
-`await`, `void` or parentheses, a locally shadowed `it`, and whether the comment states a scenario and a rule.
+`await`, `void` or parentheses, a locally shadowed `it`, and whether the comment states a scenario and a rule. With
+`--base`, a revision without the baseline file counts as an empty baseline, so the change that introduces the file may
+list no entry.
 
 ## check-trufflehog-version
 

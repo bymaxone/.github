@@ -614,13 +614,24 @@ describe('against a base revision', () => {
     }
   })
 
-  // Scenario: a base revision that has no baseline file. Expected: nothing is imposed, exit 0.
-  // Why: that is the change that introduces the baseline.
-  it('imposes nothing when the base has no baseline file', () => {
-    const root = repo({ 'src/a.spec.ts': BAD }, { files: { 'src/a.spec.ts': 1 } })
-    spawnSync('git', ['rm', '-q', '--cached', BASELINE], { cwd: root })
-    commitBase(root)
-    assert.equal(run(root, '--base', 'HEAD').status, 0)
+  // Scenario: a base revision that has no baseline file. Expected: it counts as an empty baseline, so a listed
+  // entry fails and an empty list passes. Why: an entry in the change that introduces the file would be an
+  // offender it adds, admitted by its own file.
+  it('treats a base revision without the baseline file as an empty baseline', () => {
+    const baseWithoutFile = (source, files) => {
+      const root = repo({ 'src/a.spec.ts': source }, { files })
+      spawnSync('git', ['rm', '-q', '--cached', BASELINE], { cwd: root })
+      commitBase(root)
+      return root
+    }
+
+    const listed = run(baseWithoutFile(BAD, { 'src/a.spec.ts': 1 }), '--base', 'HEAD')
+    assert.equal(listed.status, 1)
+    assert.match(
+      listed.output,
+      /src\/a\.spec\.ts is on the baseline but the base revision does not have it/
+    )
+    assert.equal(run(baseWithoutFile(`// Scenario.\n${BAD}`, {}), '--base', 'HEAD').status, 0)
   })
 })
 
