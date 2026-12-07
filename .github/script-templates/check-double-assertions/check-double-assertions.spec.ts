@@ -345,7 +345,29 @@ describe('check-double-assertions', () => {
       commitBase(root)
 
       expect(run(root, '--base', 'HEAD').status).toBe(0)
-      expect(run(root, '--base', 'no-such-ref').status).not.toBe(0)
+      const unknown = run(root, '--base', 'no-such-ref')
+      expect(unknown.status).not.toBe(0)
+      expect(unknown.output).toContain('not a revision in this repository')
+    })
+
+    /**
+     * A base without the file holds an empty baseline,
+     * so the change that introduces the file cannot list its own site.
+     */
+    it('treats a base revision without the baseline file as an empty baseline', () => {
+      const root = repo({ 'src/a.ts': SITE })
+      spawnSync('git', ['rm', '-q', '--cached', 'scripts/double-assertion-baseline.json'], {
+        cwd: root,
+        env: ENV
+      })
+      commitBase(root)
+      setBaseline(root, { files: { 'src/a.ts': 1 } })
+
+      const result = run(root, '--base', 'HEAD')
+
+      expect(result.status).toBe(1)
+      expect(result.output).toContain('the base revision does not have it')
+      expect(run(root).status).toBe(0)
     })
   })
 
