@@ -120,6 +120,12 @@ function primitiveOf(node) {
   return null
 }
 
+/** The members of an intersection, with those of an intersection nested in it, which TypeScript flattens too. */
+function intersectionMembers(node) {
+  const type = unwrapType(node)
+  return ts.isIntersectionTypeNode(type) ? type.types.flatMap(intersectionMembers) : [type]
+}
+
 /** Whether two members of an intersection name disjoint primitives, so that the intersection is `never`. */
 function hasDisjointValues(members) {
   const seen = members.map(primitiveOf).filter((p) => p !== null)
@@ -152,7 +158,7 @@ function collapse(node) {
   }
   if (ts.isIntersectionTypeNode(type)) {
     const parts = type.types.map(collapse)
-    if (parts.includes('never') || hasDisjointValues(type.types)) return 'never'
+    if (parts.includes('never') || hasDisjointValues(intersectionMembers(type))) return 'never'
     if (parts.includes('any')) return 'any'
     return parts.every((p) => p === 'unknown') ? 'unknown' : 'other'
   }

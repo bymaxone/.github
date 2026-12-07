@@ -172,6 +172,26 @@ describe('check-double-assertions', () => {
       'an intersection holding a union that holds any',
       'const a = value as (string & (any | number)) as number'
     ],
+    [
+      'a disjoint primitive one intersection down',
+      'const a = value as (string & (number & {})) as boolean'
+    ],
+    [
+      'a disjoint primitive two intersections down',
+      'const a = value as (string & ({} & ({} & number))) as boolean'
+    ],
+    [
+      'two disjoint literals each inside its own intersection',
+      "const a = value as (({} & 'a') & ({} & 'b')) as number"
+    ],
+    [
+      'disjoint primitives behind extra parentheses at both depths',
+      'const a = value as (((string & {})) & ((((number)) & {}))) as boolean'
+    ],
+    [
+      'a union of only nested disjoint intersections',
+      'const a = value as ((string & (number & {})) | never) as boolean'
+    ],
     ['an any inner hop', 'const a = value as any as string'],
     ['a never inner hop', 'const a = value as never as string'],
     ['a parenthesized any', 'const a = value as (any) as string'],
@@ -225,6 +245,9 @@ describe('check-double-assertions', () => {
     'const a = value as (string & (string | never)) as number',
     "const a = value as ('a' & string) as number",
     "const a = value as ('a' & 'a') as number",
+    'const a = value as (string & (string & {})) as number',
+    "const a = value as ('a' & ({} & ('a' & string))) as number",
+    'const a = value as (string & ({} | (number & {}))) as boolean',
     'const a = value as (true & boolean) as string',
     'const a = value as (string & { brand: 1 }) as number',
     'const a = value as ((string & number) | string) as number',
