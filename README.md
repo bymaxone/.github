@@ -525,9 +525,7 @@ so they cannot differ from it.
 
 Each shard writes its score, counts by status and files to the job summary before uploading its
 report, and uploads a second time under `mutation-shard-N-retry` if the first upload fails; the
-aggregate takes exactly one of the two per shard and names any that is missing. Known limit: a
-file is never split, so a file that costs more than a share of the run (a quarter, with four
-shards) sets the wall time of the slowest shard whatever else is done.
+aggregate takes exactly one of the two per shard and names any that is missing.
 
 The `node-version-file` input belongs to the setup action the run uses,
 [`setup-node-pnpm`](.github/actions/setup-node-pnpm), which
