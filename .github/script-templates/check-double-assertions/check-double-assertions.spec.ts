@@ -219,6 +219,21 @@ describe('check-double-assertions', () => {
     expect(result.output).toContain('src/a.ts has 1 double-assertion site(s)')
   })
 
+  /** Visiting a nested intersection more than once per level multiplies the cost, and a short type stalls the gate. */
+  it('classifies a deeply nested intersection without visiting a level twice', () => {
+    const type = `${'({} & '.repeat(40)}string${')'.repeat(40)}`
+    const root = repo({ 'src/a.ts': `const a = value as (${type} & number) as boolean\n` })
+
+    const result = spawnSync(process.execPath, [SCRIPT, '--root', root], {
+      encoding: 'utf8',
+      env: ENV,
+      timeout: 20_000
+    })
+
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain('src/a.ts has 1 double-assertion site(s)')
+  })
+
   /** An angle-bracket assertion is not valid in TSX, so it cannot hide a site there, but the `as` spellings can. */
   it('counts a parenthesized unknown in a TSX file', () => {
     const result = run(repo({ 'src/view.tsx': 'export const a = value as (unknown) as string\n' }))
