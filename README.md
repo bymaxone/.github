@@ -510,9 +510,10 @@ durations (Stryker 9) is balanced by the test executions its mutants cost (`test
 report with neither by the number of mutants that cost a test run. With durations or test executions,
 a file the report gives no weight takes the median of the others.
 A file heavier than one shard's share (total weight over the shard count) is cut into line ranges,
-`file.ts:start-end`, placed like files, so one file cannot hold a shard at several times its share. A
+`file.ts:start-end`, placed like files. A
 cut falls only on a line no mutant spans, because Stryker selects a mutant for a range only when its whole
-location lies inside it, and a file is cut only when the previous report was measured on the file as it is
+location lies inside it, so the lines one mutant spans stay in one range, however far above a share that is.
+A file is cut only when the previous report was measured on the file as it is
 now (the report records each file's source) and by the same Stryker config and versions (the merge stamps the
 report with a hash of the effective config and the installed `@stryker-mutator/*` versions, and the plan compares it with
 its own); otherwise, or when no such line exists, the file stays whole and the plan says why; a weight that came from file size is never cut. The merge then takes the ranges of a
