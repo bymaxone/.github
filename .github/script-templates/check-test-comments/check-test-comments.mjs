@@ -26,7 +26,7 @@
  *
  * With `--base <ref>` the baseline is also compared with the one at that revision, because the baseline in a
  * change is the change's own file and could otherwise admit the offender it adds. A base revision without a
- * baseline file imposes nothing, which is the change that introduces it.
+ * baseline file counts as an empty baseline, so the change that introduces the file may list no entry.
  *
  * The check reads the syntax tree, so text inside a string or a template literal is never a comment.
  *
@@ -253,12 +253,12 @@ function parseBaseline(text, path) {
 }
 
 /**
- * The baseline table at a git revision, or `null` when that revision has no baseline file.
+ * The baseline table at a git revision; a revision without the baseline file holds an empty table.
  *
  * @param {string} root The repository root.
  * @param {string} ref The git revision.
  * @param {string} path The baseline file's path.
- * @returns {Map<string, number> | null} The table, or `null`.
+ * @returns {Map<string, number>} The table at that revision.
  */
 function baselineAt(root, ref, path) {
   try {
@@ -273,7 +273,7 @@ function baselineAt(root, ref, path) {
   try {
     execFileSync('git', ['cat-file', '-e', spec], { cwd: root, stdio: 'ignore' })
   } catch {
-    return null
+    return new Map()
   }
   return parseBaseline(execFileSync('git', ['show', spec], { cwd: root, encoding: 'utf8' }), spec)
 }

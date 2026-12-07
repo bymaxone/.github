@@ -25,6 +25,10 @@ A script or a spec that every library copies, kept here once so that a copy that
   spec with the repository's name. A spec that `testPathIgnorePatterns` of `jest.config.ts` keeps out of the unit
   suite takes no entry. The check reads that config as text: the exported object's own literal array of strings,
   with spreads of literal `const` arrays; any other form leaves the spec required.
+- Run `check-function-length`, `check-spec-headers`, `check-suppressions-baseline` and `check-test-comments` with
+  `--base` only where `--root` is the top of the repository. They look the base revision's baseline up by its path
+  from `--root`, which git reads from the top, so with `--root` on a subdirectory the comparison is not with that
+  subdirectory's baseline.
 
 ## check-abort-on-error
 
@@ -74,7 +78,10 @@ not own resolves through `Object.prototype`, where a plant can supply it. It sca
 or declaration files) and takes no configuration: `node scripts/check-descriptor-read.mjs [--root <dir>] [--json]`. The
 report is per field: a test of `value` does not clear a read of `get`. It exits 0 whatever it finds, and 2 when the
 root has no `src` directory. It needs `typescript` and carries no spec, so it gates nothing until a library adds one;
-run the test with `node --test scripts/check-descriptor-read.test.mjs`. Its header lists the known limits.
+run the test with `node --test scripts/check-descriptor-read.test.mjs`. It does not list a read of a descriptor that
+arrived through a parameter, a property, a return value or a later assignment, a read by a key that is not written
+out, or a read off `getOwnPropertyDescriptors`, and an own-field test anywhere in the same function clears a read,
+even one placed after it. Its header lists the known limits.
 
 ## check-prototype-restore
 
@@ -87,7 +94,9 @@ around that one, assigns, deletes or defines the same prototype and property. It
 `test/` (`*.spec.ts`, `*.test.ts`, `*.e2e-spec.ts`, `__tests__` and `test/` directories) and takes no configuration:
 `node scripts/check-prototype-restore.mjs [--root <dir>] [--json]`. It exits 0 whatever it finds, and 2 when the root has
 neither a `src` nor a `test` directory. It needs `typescript` and carries no spec, so it gates nothing until a library adds
-one; run the test with `node --test scripts/check-prototype-restore.test.mjs`. Its header lists the known limits.
+one; run the test with `node --test scripts/check-prototype-restore.test.mjs`. It does not see a plant made by a spy
+(`jest.spyOn`, `vi.stubGlobal`), `Object.setPrototypeOf`, `__proto__`, a destructuring target, a replaced
+`.prototype`, an alias of the prototype held in a variable, or a `delete`. Its header lists the known limits.
 
 ## check-builtin-calls
 
@@ -101,7 +110,9 @@ the running major is not the one `.nvmrc` or `engines.node` pins: run it on the 
 whatever it finds; `--strict` exits 1 while anything is listed or stale, and it exits 2 when the scan cannot run.
 `node scripts/check-builtin-calls.mjs [--root <dir>] [--config <path>] [--strict] [--json]`. The mutant side of Stryker's
 `stryMutAct_*()` conditionals is skipped. The scan is syntactic, with no receiver type, so a first
-run is an inventory to size the exemption list, not a list of defects. It needs `typescript`; run its test with
+run is an inventory to size the exemption list, not a list of defects. It also does not see a call through an alias
+(`const keys = Object.keys`), a destructured binding or a computed key, so an empty report does not show that the
+sources call no built-in. It needs `typescript`; run its test with
 `node --test scripts/check-builtin-calls.test.mjs`. Its header lists the known limits.
 
 ## check-guard-live-reads
@@ -130,7 +141,9 @@ module's exported functions, and the functions they reach by name in the listed 
 read by name, and every iteration that is not an indexed loop.
 Over the whole guard it lists a key count that does not cover both string and symbol keys, and a
 `$$jest-protect-from-deletion` exemption made by the key's text or with no read of `enumerable`. Code Stryker
-instrumented is read as the original. The script's header and its test list the exact rules and limits.
+instrumented is read as the original. Beyond the entries, a function that only a property, a namespace import or a
+module not listed in `guard` reaches is not read, so nothing it looks up is listed; a member call that reaches it
+is. The script's header and its test list the exact rules and limits.
 
 The configuration is `scripts/guard-shape.json` (or the path given as the first argument): `guard`, the guard module
 or an array of modules judged as one guard, and `entries`, optional. An entry that is no function of a guard module is
@@ -171,7 +184,9 @@ With `--base`, a revision without the baseline file counts as an empty baseline,
 Fails when a comment in a production source under `src/` that opens a Stryker directive is one Stryker cannot parse,
 names a mutator the installed Stryker does not have, or disables without a reason on its line: a directive that is
 wrong either silences nothing or reaches the report without its justification. The script and its test hold which
-files and comment forms it reads. It needs `@stryker-mutator/core` and `typescript` installed and has no baseline. Wire it as
+files and comment forms it reads. A `// webpackIgnore:` or `// webpackChunkName:` line right under a directive is read
+as the rest of its reason and fails the check; write it as a block comment, or move it. It needs
+`@stryker-mutator/core` and `typescript` installed and has no baseline. Wire it as
 `"check:mutants": "node scripts/check-mutation-directives.mjs"`, run it in the CI job that runs the other `check:*`
 scripts, and run its test with `node --test scripts/check-mutation-directives.test.mjs`.
 
@@ -202,8 +217,10 @@ regenerated with `--suppress-rule` after a new violation, which turns that viola
 with no dependencies; its test is a `node:test` file that builds throwaway git repositories. Wire it as
 `"check:suppressions": "node scripts/check-suppressions-baseline.mjs"` and run it in the CI job that runs the other
 `check:*` scripts with `--base origin/<default branch>` on pull requests, and the test with
-`node --test scripts/check-suppressions-baseline.test.mjs`. A base revision without the file imposes nothing, which is
-the change that introduces it. A library copies the template byte for byte.
+`node --test scripts/check-suppressions-baseline.test.mjs`. With `--base`, a revision without the file counts as an
+empty baseline, so the change that introduces the file may list no suppression. To adopt the gate over suppressions
+that already exist, remove them first, or merge the file with the gate wired without `--base` and add `--base` in a
+later change. A library copies the template byte for byte.
 
 ## check-test-comments
 
@@ -214,7 +231,10 @@ script needs `typescript`. Wire it as
 `"check:test-comments": "node scripts/check-test-comments.mjs"` and run it in the CI job that runs the other `check:*`
 scripts, with `--base origin/<default branch>` on pull requests, and the test with
 `node --test scripts/check-test-comments.test.mjs`. Not handled, on purpose: `xit`/`fit`, a test call wrapped in
-`await`, `void` or parentheses, a locally shadowed `it`, and whether the comment states a scenario and a rule.
+`await`, `void` or parentheses, a locally shadowed `it`, and whether the comment states a scenario and a rule. With
+`--base`, a revision without the baseline file counts as an empty baseline, so the change that introduces the file may
+list no entry. To adopt the gate over uncommented tests, comment them first, or merge the baseline with the gate wired
+without `--base` and add `--base` in a later change.
 
 ## check-trufflehog-version
 
