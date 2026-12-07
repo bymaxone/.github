@@ -240,7 +240,9 @@ describe('the command', () => {
   it('exits non-zero for a base that is not a revision', () => {
     const root = repository(baseline({ 'a.ts': 1 }), baseline({ 'a.ts': 1 }))
     try {
-      assert.notEqual(run(root, '--base', 'no-such-ref').status, 0)
+      const result = run(root, '--base', 'no-such-ref')
+      assert.notEqual(result.status, 0)
+      assert.match(result.stderr, /not a revision in this repository/)
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
