@@ -14,13 +14,13 @@ overrides:
   # advisory, and forcing them onto 5.x breaks `minimatch.braceExpand`.
   'brace-expansion@5': '^5.0.12'
   # GHSA-g3hv-75wg-m249 (medium): `minimatch` denial of service, fixed in 11.0.1. GHSA-cf2h-pxjq-68xw
-  # (high), fixed in 11.0.7; GHSA-c859-jr93-m5j4 and GHSA-hqmv-qgp3-jx75 (medium), fixed in 11.0.8.
-  # Dev tooling only.
+  # (high), fixed in 11.0.7; GHSA-c859-jr93-m5j4 and GHSA-hqmv-qgp3-jx75 (medium), fixed in 11.0.8;
+  # GHSA-3924-r96c-gp9w (low), fixed in 11.0.10. Dev tooling only.
   # `glob` 10 does NOT work on minimatch 11: it returns no matches and says nothing. So every
   # parent that still pulls glob 10 moves off it instead: `test-exclude` 7 (jest coverage, through
   # babel-plugin-istanbul) to the 8 line, which uses glob 13, and `glob@10` itself to 13. The
   # minimatch selector stops at 10 on purpose: forcing 11 onto 7 to 9 is what breaks glob 10.
-  'minimatch@>=10.0.0 <11.0.8': '>=11.0.8'
+  'minimatch@>=10.0.0 <11.0.10': '>=11.0.10'
   'test-exclude@^7': '^8'
   # GHSA-3g3m-2fjr-6pw4 (medium): `glob` AbortSignal cancellation bypass, fixed in 14.0.2. Dev tooling
   # only (jest and its coverage tooling). The parents' own ranges stop at glob 13, so only a floor
