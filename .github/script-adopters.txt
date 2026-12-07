@@ -91,6 +91,10 @@ bymaxone/nest-notification check-trufflehog-version
 bymaxone/nest-storage check-trufflehog-version
 bymaxone/nest-cache check-trufflehog-version
 bymaxone/nest-logger check-trufflehog-version
+bymaxone/nest-realtime check-spec-headers
+bymaxone/nest-realtime commitlint-no-ai-attribution
+bymaxone/nest-storage commitlint-no-ai-attribution
+bymaxone/nest-ai-tokens commitlint-no-ai-attribution
 bymaxone/nest-ai-tokens check-mutation-directives
 bymaxone/nest-auth check-mutation-directives
 bymaxone/nest-cache check-mutation-directives
