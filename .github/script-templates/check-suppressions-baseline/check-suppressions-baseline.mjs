@@ -89,13 +89,15 @@ function baselineAt(root, ref) {
   } catch {
     throw new Error(`${ref}: not a revision in this repository`)
   }
+  // `./` reads the path from `root`; without it git reads it from the top of the repository.
+  const spec = `${ref}:./${BASELINE}`
   try {
-    execFileSync('git', ['cat-file', '-e', `${ref}:${BASELINE}`], { cwd: root, stdio: 'ignore' })
+    execFileSync('git', ['cat-file', '-e', spec], { cwd: root, stdio: 'ignore' })
   } catch {
     return new Map()
   }
-  const text = execFileSync('git', ['show', `${ref}:${BASELINE}`], { cwd: root, encoding: 'utf8' })
-  return parseSuppressions(text, `${ref}:${BASELINE}`)
+  const text = execFileSync('git', ['show', spec], { cwd: root, encoding: 'utf8' })
+  return parseSuppressions(text, spec)
 }
 
 /**
