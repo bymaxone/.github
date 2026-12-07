@@ -351,6 +351,20 @@ describe('check-double-assertions', () => {
     })
 
     /**
+     * In a monorepo the baseline path is relative to the package, so reading it from the
+     * repository top would miss it and refuse every entry the base does have.
+     */
+    it('compares with the base revision when the root is below the repository top', () => {
+      const top = repo({
+        'pkg/src/a.ts': SITE,
+        'pkg/scripts/double-assertion-baseline.json': JSON.stringify({ files: { 'src/a.ts': 1 } })
+      })
+      commitBase(top)
+
+      expect(run(join(top, 'pkg'), '--base', 'HEAD').status).toBe(0)
+    })
+
+    /**
      * A base without the file holds an empty baseline,
      * so the change that introduces the file cannot list its own site.
      */
