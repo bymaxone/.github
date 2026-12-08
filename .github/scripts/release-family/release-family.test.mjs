@@ -163,9 +163,11 @@ test('the template egress is read only from a publish job that blocks with a lis
 });
 
 test('the rule does not depend on any comment, not even the version comment (a parsed file has none)', () => {
-  const bare = template.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n').replace(new RegExp(` # v2\\.23\\.0`, 'g'), '');
+  const bare = template.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n').replace(/ # v\d+\.\d+\.\d+/g, '');
+  assert.doesNotMatch(bare, / # v\d/);
   assert.deepEqual(check(bare), []);
-  const words = template.replace(new RegExp(` # v2\\.23\\.0`, 'g'), ' # the audit step, version two, minor twenty-three');
+  const words = template.replace(/ # v\d+\.\d+\.\d+/g, ' # the audit step, version two, minor twenty-three');
+  assert.doesNotMatch(words, / # v\d/);
   assert.deepEqual(check(words), []);
 });
 
