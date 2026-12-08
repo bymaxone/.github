@@ -114,7 +114,7 @@ jobs:
         # runs (.github/scripts/release-alias-egress/audited-hosts.json; a test keeps the list covering every host
         # in them). The job calls only the GitHub API, with the App token it mints. A host this list misses fails
         # the run before `v1` moves, visibly, and is added here.
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: block
           allowed-endpoints: >
