@@ -81,7 +81,7 @@ on:
       node-version:
         description: Node.js version every job installs. Not used when `node-version-file` is set.
         type: string
-        default: '24'
+        default: '26'
       node-version-file:
         description: >-
           File, relative to the repository root, that names the Node.js version. When set it decides
@@ -563,13 +563,13 @@ jobs:
             echo "::warning title=mutation-pr::No baseline under this selection hash: the shards measure cold. Run mutation-full on the default branch, with the same selection-files, to save one." | tee -a "$GITHUB_STEP_SUMMARY"
           fi
 
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mutation-pr-plan${{ needs.changes.outputs.suffix }}
           path: ${{ runner.temp }}/mutation-plan/plan.json
           if-no-files-found: error
 
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mutation-pr-tools${{ needs.changes.outputs.suffix }}
           path: ${{ runner.temp }}/mutation-pr-tools
@@ -652,7 +652,7 @@ jobs:
           # only a shard's own files.
           node "$tools/slice-report.mjs" --report "reports/stryker-shard-$SHARD.json" --plan "$plan" --index "$SHARD"
 
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mutation-shard-${{ matrix.shard }}${{ needs.changes.outputs.suffix }}
           path: ${{ needs.changes.outputs.prefix }}reports/stryker-shard-${{ matrix.shard }}.json

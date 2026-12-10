@@ -165,7 +165,7 @@ to your repo's `.github/dependabot.yml`.
 
 | Input                   | Default           | Notes                                          |
 | ----------------------- | ----------------- | ---------------------------------------------- |
-| `node-version`          | `24`              |                                                |
+| `node-version`          | `26`              |                                                |
 | `library-repo`          | `""`              | sibling `file:` library to check out + build   |
 | `has-web`               | `true`            | web build + web coverage + Playwright e2e      |
 | `run-format-check`      | `true`            | `pnpm format:check`                            |
@@ -191,7 +191,7 @@ visibility-gated `security` job.
 
 | Input                   | Default         | Notes                                                                      |
 | ----------------------- | --------------- | -------------------------------------------------------------------------- |
-| `node-version`          | `24`            | not used when `node-version-file` is set                                   |
+| `node-version`          | `26`            | not used when `node-version-file` is set                                   |
 | `node-version-file`     | `""`            | a file in the repository naming the Node version (`.nvmrc`, `.node-version`, `.tool-versions`, `package.json`); when set it wins over `node-version` wherever Node is set up, and with `mutation-dispatch` a change to it counts as a verdict file, and a path that goes through a symlink (the file, a link on the way to it, or a linked directory) always counts, since retargeting a link moves the version under a name git does not list; a path that is not a regular file inside the workspace makes the mutation job run, so the setup reports it instead of the job skipping quietly |
 | `library-repo`          | `""`            | sibling `file:` library to check out + build (usually empty for a library) |
 | `run-format-check`      | `true`          | `pnpm format:check`                                                        |
@@ -460,7 +460,7 @@ out-of-memory restart of a worker as the target. With a checker configured, Stry
 | `inventory-exempt` | `scripts/mutation-inventory.exempt.json` | spec files the run may leave out, as `[{ "file", "reason" }]` |
 | `inventory-jest-config` | `jest.config.ts`      | the unit Jest config whose tests the mutation run must have run |
 | `inventory-node-options` | `""`                 | Node flags the unit suite needs, such as `--experimental-vm-modules` |
-| `node-version`    | `24`                       | the Node the run uses; pass the version the library's CI runs. A change to this value in the caller's workflow file is not a change the run can see, so use `node-version-file` to have a version change counted |
+| `node-version`    | `26`                       | the Node the run uses; pass the version the library's CI runs. A change to this value in the caller's workflow file is not a change the run can see, so use `node-version-file` to have a version change counted |
 | `node-version-file` | `""`                   | a file in the repository naming the version; when set it wins over `node-version`, the file, and the target it points to when it is a symlink, count as a change that can move the score whatever `score-paths` says (a link in the middle of a chain of links is not followed), and a path with a `..` component, one that resolves outside the workspace, or one that is not a regular file fails the run, which the schedule never skips past |
 | `working-directory` | `.`                      | the package to mutate, a directory inside the checkout; the run and the paths it reads are relative to it, and in `score-paths` `:/` names a path from the repository root. Dependencies are installed from the repository root, so the supported layout is a pnpm workspace with the root lockfile; a standalone package with a lockfile of its own is not supported. A value that is not a directory inside the checkout fails the run before it starts. The check uses `realpath -e`, so this input needs a Linux runner. With `shards` above 1, a `full-command` other than the default together with a non-default `working-directory` fails the run, since a sharded run does not run that command |
 | `incremental-file` | `reports/stryker-incremental.json` | where the cold run leaves Stryker's incremental file, relative to `working-directory`; it must be the `incrementalFile` of the caller's Stryker configuration. The restore path of a per-push job must name the same file, spelled as the section on a caller with several scopes shows |

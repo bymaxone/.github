@@ -79,7 +79,7 @@ jobs:
           echo "::error title=security::dependency-review: false is only for a private repository without Code Security. Remove the input: the review is free on a public repository."
           exit 1
 
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Review dependency changes
@@ -106,7 +106,7 @@ jobs:
             *) echo "::error title=security::signatures must be off, warn or enforce."; exit 1 ;;
           esac
 
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -149,7 +149,7 @@ jobs:
     steps:
       - name: Harden runner
         # Egress is audited, not blocked: the report lists every host the job reached.
-        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
 
@@ -182,7 +182,7 @@ jobs:
 
       # No credential is left in `.git/config`: the mount hands the tree to a third-party image with
       # network access, and the scan needs no git remote.
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -246,7 +246,7 @@ jobs:
       # can start a workflow command.
       - name: Semgrep scan
         env:
-          SEMGREP_IMAGE: semgrep/semgrep:1.184.0-nonroot@sha256:f62960e8bc7c3d6bf2f5acebdb8e25add95e1efbc93a479c3ed3d5366619ac24
+          SEMGREP_IMAGE: semgrep/semgrep:1.189.0-nonroot@sha256:53864f6c866bafe12fb1563940bae79512eef9fa910c5ffd560cb9465ca3a34e
           SEMGREP_MODE: ${{ inputs.semgrep }}
         run: |
           set -uo pipefail

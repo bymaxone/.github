@@ -318,6 +318,15 @@ test('a caller with a setup of its own stays a cold run here', () => {
   assert.equal(inputs['node-version-file'].default, '');
 });
 
+// The setup action's default is the value OWN_SETUP and the full run are held to above, so a reusable
+// workflow that defaults to another Node would install one version and be judged against another.
+test('every reusable workflow defaults to the Node the setup action installs', () => {
+  const node = load('../actions/setup-node-pnpm/action.yml').inputs['node-version'].default;
+  for (const file of ['node-ci.yml', 'node-lib-ci.yml', 'mutation-pr.yml', 'mutation-full.yml']) {
+    assert.equal(call(load(file)).inputs['node-version'].default, node, file);
+  }
+});
+
 test('a library that opted in dispatches the full run instead of a cold run here', () => {
   assert.deepEqual(baselineStep([configChange], { dispatch: 'true' }), { baseline: 'dropped', output: 'dispatch=true' });
   assert.deepEqual(baselineStep([sourceChange], { key: () => '', dispatch: 'true' }), { baseline: 'dropped', output: 'dispatch=true' });
