@@ -181,3 +181,15 @@ test('the plan waits for the build and test job, so a failing build spends no ru
   assert.match(jobs.mutation.if, /^always\(\)/);
   assert.deepEqual(jobs.mutation.needs, ['mutation-plan', 'mutation-shard']);
 });
+
+test('every toolchain step denies warnings through rustflags alone, which cargo-mutants can cap', () => {
+  const steps = Object.values(jobs)
+    .flatMap((job) => job.steps ?? [])
+    .filter((s) => s.uses?.startsWith('actions-rust-lang/setup-rust-toolchain@'));
+  assert.ok(steps.length > 0);
+  for (const s of steps) {
+    assert.equal(s.with?.rustflags, '-D warnings');
+    // Unset, the action exports CARGO_BUILD_WARNINGS=deny, and a mutant with an unused item stops building.
+    assert.equal(s.with?.['build-warnings'], '');
+  }
+});

@@ -52,7 +52,11 @@ main() {
     --shards "$work/cold-shard-1.json" "$work/cold-shard-2.json"
 
   echo "== plan weighted by the baseline, run, merge"
-  node "$M/plan.mjs" --config stryker.config.json --shards 2 --weights "$work/W0.json" --out "$work/plan1" | tee "$work/plan1.txt"
+  # The planner prefers each mutant's duration, and on a fixture this small the timings would decide
+  # which file is cut. Tests run per mutant are the same on every runner.
+  node -e 'const fs = require("node:fs"); const [from, to] = process.argv.slice(1); const r = JSON.parse(fs.readFileSync(from, "utf8")); for (const f of Object.values(r.files)) for (const m of f.mutants) delete m.duration; fs.writeFileSync(to, JSON.stringify(r));' "$work/W0.json" "$work/W0.untimed.json"
+  node "$M/plan.mjs" --config stryker.config.json --shards 2 --weights "$work/W0.untimed.json" --out "$work/plan1" | tee "$work/plan1.txt"
+  grep -q 'weight source: tests' "$work/plan1.txt"
   grep -q "$FILE is split into" "$work/plan1.txt"
   shards "$work/plan1" split
   node "$M/merge.mjs" --plan "$work/plan1/plan.json" --config stryker.config.json --out "$work/W1.json" \
