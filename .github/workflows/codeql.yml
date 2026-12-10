@@ -143,7 +143,7 @@ jobs:
         # init action — but this one gates whether a security step executes at all,
         # and the bracket form removes the question rather than settling it.
         if: ${{ inputs['harden-runner'] }}
-        uses: step-security/harden-runner@bf7454d06d71f1098171f2acdf0cd4708d7b5920 # v2.20.0
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           # Blocked only where the hosts were read from real runs: the `javascript-typescript` and
           # `actions` legs with `build-mode: none`, which fetches nothing of the caller's. Any other
@@ -199,13 +199,13 @@ jobs:
       # this replaces sat on v4.37.0, v4.37.1 and v4.37.4 — centralising on the
       # oldest would have been a downgrade for three repositories.
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@f205ea1c3313d32999d8d6a48b4f6530d4437b38 # v4.37.4
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ inputs['build-mode'] }}
           queries: ${{ inputs.queries }}
 
       - name: Perform CodeQL analysis
-        uses: github/codeql-action/analyze@f205ea1c3313d32999d8d6a48b4f6530d4437b38 # v4.37.4
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           category: /language:${{ matrix.language }}

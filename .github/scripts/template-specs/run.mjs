@@ -24,7 +24,7 @@ const TSCONFIG = {
   compilerOptions: {
     target: 'ES2022',
     module: 'CommonJS',
-    moduleResolution: 'node',
+    moduleResolution: 'bundler',
     strict: true,
     noUncheckedIndexedAccess: true,
     noImplicitOverride: true,

@@ -9,7 +9,7 @@ inputs:
   node-version:
     description: Node.js version to install.
     required: false
-    default: "24"
+    default: "26"
   node-version-file:
     description: >-
       File, relative to the workspace, that names the Node.js version (`.nvmrc`, `.node-version`,
@@ -48,7 +48,7 @@ runs:
     # pnpm MUST come before setup-node so `cache: pnpm` can find the binary.
     # The version is read from the workspace `packageManager` field.
     - name: Set up pnpm
-      uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
+      uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
     # setup-node reads the file relative to the workspace. A path that leaves it, directly or
     # through a symlink, would let the version come from a file the repository does not hold.
@@ -82,7 +82,7 @@ runs:
     # setup-node prefers `node-version` when both are given, so the version is left empty
     # whenever the file is set.
     - name: Set up Node
-      uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: ${{ inputs.node-version-file == '' && inputs.node-version || '' }}
         node-version-file: ${{ inputs.node-version-file }}
@@ -111,7 +111,7 @@ runs:
 
     - name: Check out the library source
       if: inputs.library-repo != ''
-      uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
         repository: ${{ inputs.library-repo }}

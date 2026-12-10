@@ -61,7 +61,7 @@ test('every pull request runs the root fixture suite, with no filter and no cond
     '      - uses: pnpm/action-setup@SHA',
     '      - uses: actions/setup-node@SHA',
     '        with:',
-    '          node-version: 24',
+    '          node-version: 26',
     '          package-manager-cache: false',
     '      - name: Install the fixture dependencies',
     '        run: pnpm install --frozen-lockfile',

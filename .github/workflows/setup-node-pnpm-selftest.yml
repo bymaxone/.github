@@ -31,7 +31,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # 22, not the action's default of 24, so the assertion below can tell the file was used.
+      # 22, not the action's default of 26, so the assertion below can tell the file was used.
       - name: Write the fixtures
         run: |
           set -euo pipefail
