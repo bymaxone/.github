@@ -25,10 +25,6 @@ A script or a spec that every library copies, kept here once so that a copy that
   spec with the repository's name. A spec that `testPathIgnorePatterns` of `jest.config.ts` keeps out of the unit
   suite takes no entry. The check reads that config as text: the exported object's own literal array of strings,
   with spreads of literal `const` arrays; any other form leaves the spec required.
-- Run `check-function-length`, `check-spec-headers`, `check-suppressions-baseline` and `check-test-comments` with
-  `--base` only where `--root` is the top of the repository. They look the base revision's baseline up by its path
-  from `--root`, which git reads from the top, so with `--root` on a subdirectory the comparison is not with that
-  subdirectory's baseline.
 
 ## check-abort-on-error
 
