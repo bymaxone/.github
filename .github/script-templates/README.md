@@ -164,6 +164,16 @@ With `--base`, a revision without the baseline file counts as an empty baseline,
 may list no entry. To adopt the gate over sites that already exist, fix them first, or merge the baseline with the gate
 wired without `--base` and add `--base` in a later change.
 
+## check-file-length
+
+Fails when a tracked source file is longer than 800 lines, unless it is on a baseline that can only shrink
+(`scripts/file-length-baseline.json`, `{ "files": { "<path>": <length> } }`). The same file may list
+`"generated": ["src/server/openapi/generated/"]`: directory prefixes ending in `generated/` whose files are not
+counted. With `--base <ref>` an entry the base revision did not have, or a raised one, fails; a revision without the
+file counts as an empty baseline, so the change that introduces the file may list no entry. Wire it as
+`"check:file-length": "node scripts/check-file-length.mjs"` and run it in the CI job that runs the other `check:*`
+scripts, with `--base` on a pull request.
+
 ## check-function-length
 
 Fails when a function, a method or a test body in a tracked `src/` or `test/` TypeScript file spans more than 50
@@ -360,6 +370,7 @@ reads the `file` of each entry; the reason is the line below.
 | `check-mutation-directives` | none | Its test is `scripts/check-mutation-directives.test.mjs`, not a `src/` spec, so the mutation inventory does not list it. |
 | `git-env-isolation` | none | Its test is `scripts/git-env-isolation.test.mjs`, not a `src/` spec, so the mutation inventory does not list it. |
 | `check-guard-shape` | `src/check-guard-shape.spec.ts` | Runs `scripts/check-guard-shape.mjs` as a child process and imports nothing from `src/`, so it judges no mutant. |
+| `check-file-length` | `src/check-file-length.spec.ts` | Runs `scripts/check-file-length.mjs` as a child process and imports nothing from `src/`, so it judges no mutant. |
 | `check-function-length` | `src/check-function-length.spec.ts`, `src/check-function-length.baseline.spec.ts`, `src/check-function-length.key.spec.ts` | Runs `scripts/check-function-length.mjs` (or `scripts/function-length-key.mjs`) as a child process and imports nothing from `src/`, so it judges no mutant. |
 | `check-spec-headers` | `src/check-spec-headers.spec.ts` | Runs `scripts/check-spec-headers.mjs` as a child process and imports nothing from `src/`, so it judges no mutant. |
 | `stryker-scope` | `src/stryker-scope.spec.ts` | Reads the repository's tsup and Stryker configuration and its source closure as files and imports nothing it mutates, so it judges no mutant. |

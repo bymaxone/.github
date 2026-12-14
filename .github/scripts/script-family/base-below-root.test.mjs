@@ -46,6 +46,12 @@ const CASES = {
     paths: ['src/a.ts', 'src/b.ts'],
     baseline: counts
   },
+  'check-file-length': {
+    file: 'scripts/file-length-baseline.json',
+    source: 'x\n'.repeat(801),
+    paths: ['src/a.ts', 'src/b.ts'],
+    baseline: (...paths) => ({ files: Object.fromEntries(paths.map((path) => [path, 801])) })
+  },
   'check-function-length': {
     file: 'scripts/function-length-baseline.json',
     source: LONG,
