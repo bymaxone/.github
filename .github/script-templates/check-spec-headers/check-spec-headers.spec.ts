@@ -385,6 +385,23 @@ describe('check-spec-headers', () => {
       expect(run(root, '{"files":[]}', '--base', 'HEAD').status).toBe(0)
     })
 
+    // Scenario: `--root` is a package below the repository top, whose baseline the base revision has.
+    // Expected: it passes. Why: read from the top, the file is missed and every listed spec refused.
+    it('compares with the base revision when the root is below the repository top', () => {
+      const top = scratch({
+        'pkg/src/old.spec.ts': HEADERLESS,
+        'pkg/baseline.json': '{"files":["src/old.spec.ts"]}'
+      })
+      execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'base'], {
+        cwd: top,
+        env: ENV
+      })
+
+      const result = run(join(top, 'pkg'), '{"files":["src/old.spec.ts"]}', '--base', 'HEAD')
+
+      expect(result.status).toBe(0)
+    })
+
     // Scenario: `--base` is the last argument, so it has no value. Expected: exit 2 naming the
     // option. Why: a truncated invocation must not read as "no base revision" and skip the widening check.
     it('refuses an option that has no value', () => {
