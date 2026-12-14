@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -56,9 +56,9 @@ test('the command line orders the shards by number and names each one', (t) => {
   ]);
 });
 
-// The sampler against a `ps` and a /proc of its own.
+// The sampler against a `ps` and a /proc of its own. A `cwd` is relative to the directory it runs in.
 function sample(t, processes) {
-  const dir = scratch(t);
+  const dir = realpathSync(scratch(t));
   const bin = join(dir, 'bin');
   const proc = join(dir, 'proc');
   mkdirSync(bin);
@@ -66,7 +66,7 @@ function sample(t, processes) {
   writeFileSync(join(proc, 'meminfo'), 'MemTotal: 16384000 kB\nMemAvailable: 2048000 kB\nSwapCached: 0 kB\nSwapTotal: 4194304 kB\nSwapFree: 3145728 kB\n');
   for (const { pid, cwd } of processes) {
     mkdirSync(join(proc, String(pid)));
-    if (cwd) symlinkSync(cwd, join(proc, String(pid), 'cwd'));
+    if (cwd !== undefined) symlinkSync(join(dir, cwd), join(proc, String(pid), 'cwd'));
   }
   stub(bin, 'ps', `cat <<'PS'\n${processes.map((p) => `${p.pid} ${p.rss} ${p.args}`).join('\n')}\nPS`);
   const run = spawnSync('bash', [script('./sample.sh')], { encoding: 'utf8', cwd: dir, env: { PATH: `${bin}:${process.env.PATH}`, PROC_ROOT: proc } });
@@ -78,9 +78,10 @@ const worker = 'node /x/child-proxy/child-process-proxy-worker.js';
 
 test('a sample records swap in use and tells the test runner from the checker by its sandbox', (t) => {
   const out = sample(t, [
-    { pid: 10, rss: 204800, args: 'node /x/@stryker-mutator/core/bin/stryker.js run .stryker-shard-1.json' },
-    { pid: 11, rss: 1048576, args: worker, cwd: '/work/repo' },
-    { pid: 12, rss: 6291456, args: worker, cwd: '/work/repo/.stryker-tmp/sandbox-AbC' },
+    // Stryker titles its main process, so this is all `ps` shows of it.
+    { pid: 10, rss: 204800, args: 'stryker' },
+    { pid: 11, rss: 1048576, args: worker, cwd: '.' },
+    { pid: 12, rss: 6291456, args: worker, cwd: '.stryker-tmp/sandbox-AbC' },
     { pid: 13, rss: 102400, args: 'node /usr/bin/pnpm exec stryker run .stryker-shard-1.json' },
   ]);
   assert.match(out, / rss_mib=7468 avail_mib=2000 /);
@@ -92,10 +93,19 @@ test('a sample records swap in use and tells the test runner from the checker by
 
 test('with no worker in a sandbox neither is called checker or runner', (t) => {
   const out = sample(t, [
-    { pid: 11, rss: 2048, args: worker, cwd: '/work/repo' },
+    { pid: 11, rss: 2048, args: worker, cwd: '.' },
     { pid: 12, rss: 4096, args: worker },
   ]);
   assert.match(out, / procs=worker:2,worker:4\n$/);
+});
+
+test('the test runner is found in a sandbox under any temporary directory name', (t) => {
+  const out = sample(t, [
+    { pid: 11, rss: 2048, args: worker, cwd: '.' },
+    { pid: 12, rss: 4096, args: worker, cwd: 'build/stryker/sandbox-AbC' },
+    { pid: 13, rss: 8192, args: worker, cwd: 'sandbox-DeF' },
+  ]);
+  assert.match(out, / procs=checker:2,runner:4,runner:8\n$/);
 });
 
 test('a sample with no Stryker process still carries every field', (t) => {

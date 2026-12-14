@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # One line of a shard's memory and disk, appended every 15 s to reports/shard-N.resources.
-# `procs` lists the resident set of each Stryker process. A worker whose directory is a sandbox is
-# the test runner and the other worker is the checker; with no worker in a sandbox (in place, or
+# `procs` lists the resident set of each Stryker process. A worker in a sandbox under the directory
+# this runs in is the test runner and the other worker is the checker; with no worker in a sandbox (in place, or
 # before the runner moved there) neither can be told apart and each is `worker`.
 set -u
 proc=${PROC_ROOT:-/proc}
+here=$(pwd -P)
 
 table=$(ps -eo pid=,rss=,args= 2>/dev/null || true)
 total=$(awk '{s += $2} END {printf "%d", s / 1024}' <<<"$table")
@@ -16,11 +17,12 @@ while read -r pid rss args; do
   case "$args" in
     *child-process-proxy-worker*)
       case "$(readlink "$proc/$pid/cwd" 2>/dev/null || true)" in
-        */.stryker-tmp/*) workers+=("runner:$((rss / 1024))"); sandboxed=1 ;;
+        "$here"/sandbox-* | "$here"/*/sandbox-*) workers+=("runner:$((rss / 1024))"); sandboxed=1 ;;
         *) workers+=("other:$((rss / 1024))") ;;
       esac
       ;;
-    *bin/stryker*' run '*) procs+="stryker:$((rss / 1024))," ;;
+    # Stryker titles its main process, which replaces the arguments `ps` shows.
+    stryker) procs+="stryker:$((rss / 1024))," ;;
   esac
 done <<<"$table"
 other=worker
