@@ -175,6 +175,9 @@ file counts as an empty baseline, so the change that introduces the file may lis
 `"check:file-length": "node scripts/check-file-length.mjs"` and run it in the CI job that runs the other `check:*`
 scripts, with `--base` on a pull request.
 
+When recopying over a script that names its generated directories itself (a `GENERATED_OUTPUT` list or a `GENERATED`
+pattern), first list each directory in the baseline's `generated`: the template exempts nothing else.
+
 ## check-function-length
 
 Fails when a function, a method or a test body in a tracked `src/` or `test/` TypeScript file spans more than 50
