@@ -139,7 +139,7 @@ test('the tooling fetch is the same, and fails closed, in the plan, shard and ag
   assert.match(fetch, /%\{http_code\}/);
   assert.match(fetch, /\[ "\$status" = 200 \]/, 'a non-200 answer stops the job');
   assert.match(fetch, /-n "\$GH_TOKEN"/, 'an empty token stops the job');
-  assert.match(fetch, /for script in plan shard-config collect merge score; do/, 'every script the jobs run is required to exist after the extraction');
+  assert.match(fetch, /for script in plan instrument shard-config collect merge score; do/, 'every script the jobs run is required to exist after the extraction');
   assert.match(workflow, /Tooling commit: \$\{\{ job\.workflow_sha \}\}/, 'a run still says which code scored it');
 });
 

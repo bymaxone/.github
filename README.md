@@ -513,10 +513,18 @@ A file heavier than one shard's share (total weight over the shard count) is cut
 `file.ts:start-end`, placed like files. A
 cut falls only on a line no mutant spans, because Stryker selects a mutant for a range only when its whole
 location lies inside it, so the lines one mutant spans stay in one range, however far above a share that is.
-A file is cut only when the previous report was measured on the file as it is
-now (the report records each file's source) and by the same Stryker config and versions (the merge stamps the
-report with a hash of the effective config and the installed `@stryker-mutator/*` versions, and the plan compares it with
-its own); otherwise, or when no such line exists, the file stays whole and the plan says why; a weight that came from file size is never cut. The merge then takes the ranges of a
+Where the mutants lie, and how many there are, is read from the file's current source with the
+caller's own instrumenter (the `@stryker-mutator/instrumenter` beside its `core`, with its `mutator`
+plugins and excluded mutations), with no test run, so an edited file is still cut. The cost of each
+mutant comes from the report only when the report was measured on that source, by the same Stryker
+config and versions (the merge stamps the report with a hash of the effective config and the installed
+`@stryker-mutator/*` versions, and the plan compares it with its own); otherwise each range takes the
+share, by mutant count, of the weight the report gives the file, which is less even. As a control, a
+file the report measured as it is now must be instrumented to the report's own mutants, and the plan
+log says whether that passed, failed or had no file to run on. If it fails, or the instrumenter cannot
+be loaded or run, only a file whose report matches its source and config is cut, from the report.
+A file stays whole when no line can be cut, and the plan says why; with a weight that came from file
+size nothing is cut. The merge then takes the ranges of a
 split file from several shards and fails unless their mutant counts add up to what the plan counted.
 With no previous report it falls back to file size. The plan prints which weight it used and the
 predicted weight of each shard, so a run's shard times can be compared with it. Each

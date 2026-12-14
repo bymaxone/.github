@@ -800,7 +800,7 @@ jobs:
           top=$(tar -tzf "$archive" | sed -n 1p)
           [[ "$top" =~ ^[^/]+-${WORKFLOW_SHA:0:7}/$ ]] || fail "The archive's top directory '$top' does not name commit ${WORKFLOW_SHA:0:7}."
           tar -xzf "$archive" -C "$tooling" --strip-components=1 "${top}.github/scripts/mutation-shards"
-          for script in plan shard-config collect merge score; do
+          for script in plan instrument shard-config collect merge score; do
             [ -f "$tooling/.github/scripts/mutation-shards/$script.mjs" ] || fail "$script.mjs is not in the tooling at $WORKFLOW_SHA."
           done
           echo "MUTATION_TOOLS=$tooling/.github/scripts/mutation-shards" >> "$GITHUB_ENV"
@@ -978,7 +978,7 @@ jobs:
           top=$(tar -tzf "$archive" | sed -n 1p)
           [[ "$top" =~ ^[^/]+-${WORKFLOW_SHA:0:7}/$ ]] || fail "The archive's top directory '$top' does not name commit ${WORKFLOW_SHA:0:7}."
           tar -xzf "$archive" -C "$tooling" --strip-components=1 "${top}.github/scripts/mutation-shards"
-          for script in plan shard-config collect merge score; do
+          for script in plan instrument shard-config collect merge score; do
             [ -f "$tooling/.github/scripts/mutation-shards/$script.mjs" ] || fail "$script.mjs is not in the tooling at $WORKFLOW_SHA."
           done
           echo "MUTATION_TOOLS=$tooling/.github/scripts/mutation-shards" >> "$GITHUB_ENV"
@@ -1262,7 +1262,7 @@ jobs:
           top=$(tar -tzf "$archive" | sed -n 1p)
           [[ "$top" =~ ^[^/]+-${WORKFLOW_SHA:0:7}/$ ]] || fail "The archive's top directory '$top' does not name commit ${WORKFLOW_SHA:0:7}."
           tar -xzf "$archive" -C "$tooling" --strip-components=1 "${top}.github/scripts/mutation-shards"
-          for script in plan shard-config collect merge score; do
+          for script in plan instrument shard-config collect merge score; do
             [ -f "$tooling/.github/scripts/mutation-shards/$script.mjs" ] || fail "$script.mjs is not in the tooling at $WORKFLOW_SHA."
           done
           echo "MUTATION_TOOLS=$tooling/.github/scripts/mutation-shards" >> "$GITHUB_ENV"

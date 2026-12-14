@@ -10,10 +10,15 @@
 // the mutants of the file; when it has no durations, the test executions those mutants cost
 // (`testsCompleted`), then the number of mutants that cost a test run; and bytes of source where
 // there is no report. A file the report has no weight for takes the median.
+//
+// A file heavier than a shard's share is cut into line ranges. Where its mutants lie is read from its
+// current source with the caller's own instrumenter (instrument.mjs), so an edit does not stop the
+// cut; the report's per-mutant cost is used only when it was measured on that source.
 import { appendFileSync, mkdirSync, readFileSync, statSync, writeFileSync, existsSync, realpathSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join, resolve, sep } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
+import { callerInstrumenter, instrumentHeavy, measuredAsNow, mutantKey, sameMutants } from './instrument.mjs';
 import { FINGERPRINT_KEY, TESTED, holdsUnsafeGlob, loadStrykerConfig, mutantSetFingerprint, parseArgs, readJson, resolveFromCaller, strykerVersions } from './lib.mjs';
 
 async function loadMinimatch() {
@@ -185,19 +190,37 @@ export function chooseCuts(located, pieces) {
 }
 
 /**
+ * The report's cost of each instrumented mutant, when the report measured this very source and holds
+ * these very mutants; otherwise null, and the file's own weight is shared out by mutant count.
+ */
+function measuredCosts(mutants, entry, cost) {
+  if (!sameMutants(mutants, entry.mutants)) return null;
+  const byKey = new Map();
+  for (const m of entry.mutants) {
+    const key = mutantKey(m);
+    if (!byKey.has(key)) byKey.set(key, []);
+    byKey.get(key).push(cost(m));
+  }
+  return mutants.map((m) => byKey.get(mutantKey(m)).shift());
+}
+
+/**
  * Splits each file heavier than total/shards into line ranges, so one file cannot make a shard
  * heavier than a shard's fair share. Returns `{ units, splits, notes }`: `units` is the list to
  * partition (a whole file, or one range of a split file) with the weight of each, and `splits` records,
- * per split file, the mutants the planning report holds and the ranges that cover its lines.
+ * per split file, the mutants the merge must count and the ranges that cover its lines.
  *
- * A file is split only when the planning report came from the same Stryker config and versions
- * (its fingerprint equals the current one) and was measured on the file as it is now: the report
- * records each file's source, and a report of an older version has the locations of that version, so a
- * cut chosen from them could cross a mutant of the current one. A file whose recorded source differs,
- * or has none, stays whole, as does a file whose mutants have no usable location, and a plan with no
+ * A file in `instrumented` is cut where its current source has its mutants, and `mutants` is their
+ * count. Its ranges weigh the report's per-mutant cost when the report measured that source under the
+ * same Stryker config and versions; otherwise each weighs its share, by mutant count, of the file's
+ * weight, so that a range is comparable with a whole file of the same report.
+ *
+ * A file not in `instrumented` is cut only from such a report, because a report of another version has
+ * the locations of that version, and a cut chosen from them could cross a mutant of the current one. It
+ * otherwise stays whole, as does a file whose mutants have no usable location, and a plan with no
  * report or only the size of the files has nothing to cut by.
  */
-export function splitHeavyFiles({ files, weights, source, report, readSource, shards, weightOf, fingerprint }) {
+export function splitHeavyFiles({ files, weights, source, report, readSource, shards, weightOf, fingerprint, instrumented = null }) {
   const whole = () => ({ units: files.map((file) => ({ key: file, file, weight: weightOf(file) })), splits: Object.create(null), notes: [] });
   if (!weights || !report || !MUTANT_COST[source] || shards < 2) return whole();
   const total = files.reduce((n, f) => n + weightOf(f), 0);
@@ -210,40 +233,43 @@ export function splitHeavyFiles({ files, weights, source, report, readSource, sh
   for (const file of files) {
     const weight = weightOf(file);
     const entry = Object.hasOwn(report.files ?? {}, file) ? report.files[file] : undefined;
+    const keepWhole = (why) => {
+      if (why) notes.push(`${file} is heavier than a shard's share, but ${why}, so it stays whole.`);
+      units.push({ key: file, file, weight });
+    };
     if (!(weight > fair) || !entry) {
-      units.push({ key: file, file, weight });
-      continue;
-    }
-    // The report counts a file's mutants under the config and Stryker versions it ran with. Another
-    // set would make the merge fail its count on an unchanged file, and every later run would read the
-    // same report and fail again, so a report that cannot be shown to match stays unsplit.
-    if (typeof fingerprint !== 'string' || report[FINGERPRINT_KEY] !== fingerprint) {
-      notes.push(`${file} is heavier than a shard's share, but the planning report was not shown to come from the same Stryker config and versions, so it stays whole.`);
-      units.push({ key: file, file, weight });
+      keepWhole();
       continue;
     }
     const current = readSource(file);
-    if (typeof entry.source !== 'string' || current === undefined || entry.source !== current) {
-      notes.push(`${file} is heavier than a shard's share, but the planning report was not measured on its current source, so it stays whole.`);
-      units.push({ key: file, file, weight });
+    const fresh = instrumented?.get(file);
+    // Without the instrumenter only the report can say where the mutants are and how many there are.
+    // Another Stryker config or version would make the merge fail its count on an unchanged file, and
+    // every later run would read the same report and fail again.
+    if (!fresh && (typeof fingerprint !== 'string' || report[FINGERPRINT_KEY] !== fingerprint)) {
+      keepWhole('the planning report was not shown to come from the same Stryker config and versions');
       continue;
     }
+    if (current === undefined || (!fresh && !measuredAsNow(report, fingerprint, file, current))) {
+      keepWhole('the planning report was not measured on its current source');
+      continue;
+    }
+    const mutants = fresh ?? entry.mutants;
+    const costs = fresh ? (measuredAsNow(report, fingerprint, file, current) ? measuredCosts(fresh, entry, cost) : null) : mutants.map(cost);
     const located = [];
-    for (const m of entry.mutants) {
+    for (const [i, m] of mutants.entries()) {
       const at = lineOf(m);
       if (!at) break;
-      located.push({ ...at, cost: cost(m) });
+      located.push({ ...at, cost: costs ? costs[i] : 1 });
     }
-    if (located.length !== entry.mutants.length) {
-      notes.push(`${file} is heavier than a shard's share, but its mutants carry no usable location, so it stays whole.`);
-      units.push({ key: file, file, weight });
+    if (located.length !== mutants.length) {
+      keepWhole('its mutants carry no usable location');
       continue;
     }
     const pieces = Math.min(shards, Math.ceil(weight / fair));
     const cuts = chooseCuts(located, pieces);
     if (cuts.length === 0) {
-      notes.push(`${file} is heavier than a shard's share, but no line can be cut without crossing a mutant, so it stays whole.`);
-      units.push({ key: file, file, weight });
+      keepWhole('no line can be cut without crossing a mutant');
       continue;
     }
     const lines = lastLine(current, located);
@@ -253,11 +279,13 @@ export function splitHeavyFiles({ files, weights, source, report, readSource, sh
       const start = bounds[i] + 1;
       const end = bounds[i + 1];
       const inside = located.filter((m) => m.start >= start && m.end <= end);
-      ranges.push({ file, start, end, weight: inside.reduce((n, m) => n + m.cost, 0) });
+      const sum = inside.reduce((n, m) => n + m.cost, 0);
+      ranges.push({ file, start, end, weight: costs ? sum : Math.round((weight * sum) / located.length) });
     }
     splits[file] = { mutants: located.length, lines, ranges: ranges.map(({ start, end }) => ({ start, end })) };
     for (const r of ranges) units.push({ key: `${file}:${r.start}-${r.end}`, file, range: { file, start: r.start, end: r.end }, weight: r.weight });
-    notes.push(`${file} is split into ${ranges.length} line ranges: ${ranges.map((r) => `${r.start}-${r.end} (${r.weight})`).join(', ')}.`);
+    const basis = costs ? "weighted by the report's cost of each mutant" : "weighted by mutant count from the report's weight of the file";
+    notes.push(`${file} is split into ${ranges.length} line ranges: ${ranges.map((r) => `${r.start}-${r.end} (${r.weight})`).join(', ')}; ${located.length} mutants, ${basis}.`);
   }
   return { units, splits, notes };
 }
@@ -351,8 +379,10 @@ async function main() {
   const readSource = (f) => (existsSync(f) ? readFileSync(f, 'utf8') : undefined);
   const versions = strykerVersions();
   const fingerprint = versions ? mutantSetFingerprint(config, versions) : undefined;
-  const { units, splits, notes } = splitHeavyFiles({ files, weights, source, report, readSource, shards, weightOf, fingerprint });
-  for (const note of notes) console.log(note);
+  const instrument = callerInstrumenter(config);
+  const { instrumented, notes: control } = await instrumentHeavy({ files, weightOf, shards, report, readSource, fingerprint, instrument });
+  const { units, splits, notes } = splitHeavyFiles({ files, weights, source, report, readSource, shards, weightOf, fingerprint, instrumented });
+  for (const note of [...control, ...notes]) console.log(note);
   const slices = toSlices(units, shards);
   assertPlan(files, slices, splits);
 
