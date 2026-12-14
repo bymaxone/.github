@@ -424,10 +424,6 @@ describe('check-function-length', () => {
     })
 
     /**
-     * The baseline is part of the change under review, so without this a change
-     * could list the long function it introduces.
-     */
-    /**
      * A package's baseline and sources are read relative to it,
      * and a base in the earlier key format makes the script read both.
      */
@@ -445,6 +441,10 @@ describe('check-function-length', () => {
       expect(run(root, '--base', 'HEAD').status).toBe(0)
     })
 
+    /**
+     * The baseline is part of the change under review, so without this a change
+     * could list the long function it introduces.
+     */
     it('refuses a baseline entry the base did not have', () => {
       const root = repo({ 'src/a.ts': declaration('big', 60) })
       commitBase(root)
