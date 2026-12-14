@@ -6,7 +6,7 @@
 // Some of the scripts read the TypeScript syntax tree: the repo-guards workflow fetches `typescript` before this runs.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -82,75 +82,6 @@ test('check-mutation-directives reads a webpack magic comment under a directive 
     assert.match(output, /src\/a\.ts/);
   }
 });
-
-/** The base baseline is the repository top's: a decoy there admits what the package's own base baseline does not. */
-const BASELINES = [
-  {
-    gate: 'check-function-length',
-    path: 'scripts/function-length-baseline.json',
-    source: { 'src/a.ts': `export function long() {\n${'  void 0\n'.repeat(60)}}\n` },
-    empty: { functions: {} }
-  },
-  {
-    gate: 'check-spec-headers',
-    path: 'scripts/spec-header-baseline.json',
-    source: { 'src/a.spec.ts': "it('a', () => {})\n" },
-    empty: { files: [] },
-    listed: { files: ['src/a.spec.ts'] }
-  },
-  {
-    gate: 'check-suppressions-baseline',
-    path: 'eslint-suppressions.json',
-    source: { 'src/a.ts': 'export const a = 1\n' },
-    empty: {},
-    listed: { 'src/a.ts': { 'no-console': { count: 1 } } }
-  },
-  {
-    gate: 'check-test-comments',
-    path: 'scripts/test-comment-baseline.json',
-    source: { 'src/a.spec.ts': "it('a', () => {})\n" },
-    empty: { files: {} },
-    listed: { files: { 'src/a.spec.ts': 1 } }
-  }
-];
-
-for (const { gate, path, source, empty, listed } of BASELINES) {
-  test(`${gate} --root on a subdirectory compares with the baseline at the repository top`, () => {
-    withLibrary(gate, {}, (repo) => {
-      const git = (...args) => {
-        const result = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: repo, env: ENV, encoding: 'utf8' });
-        assert.equal(result.status, 0, result.stderr);
-      };
-      const pkg = join(repo, 'pkg');
-      const check = (...args) => run(repo, gate, ['--root', pkg, ...args]);
-      const json = (table) => `${JSON.stringify(table)}\n`;
-      git('init', '-q');
-      write(pkg, { ...source, [path]: json(empty) });
-      git('add', 'pkg');
-
-      // What the change would list: the function-length baseline is only ever written by the script.
-      let widened = listed;
-      if (widened === undefined) {
-        assert.equal(check('--write-baseline').status, 0);
-        widened = JSON.parse(readFileSync(join(pkg, path), 'utf8'));
-        write(pkg, { [path]: json(empty) });
-      }
-      write(repo, { [path]: json(widened) });
-      git('add', path, `pkg/${path}`);
-      git('commit', '-qm', 'base');
-      write(pkg, { [path]: json(widened) });
-
-      const against = check('--base', 'HEAD');
-      assert.equal(against.status, 0, against.output);
-
-      // Control: with nothing permissive at the top, the same change fails, so the comparison does run.
-      write(repo, { [path]: json(empty) });
-      git('commit', '-qam', 'empty top');
-      const control = check('--base', 'HEAD');
-      assert.equal(control.status, 1, control.output);
-    });
-  });
-}
 
 test('check-builtin-calls does not see a call through an alias, a destructured binding or a computed key', () => {
   const listed = (text) =>
