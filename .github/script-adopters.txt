@@ -112,3 +112,16 @@ bymaxone/nest-config git-env-isolation
 bymaxone/nest-realtime git-env-isolation
 bymaxone/nest-subscription git-env-isolation
 bymaxone/nest-telemetry git-env-isolation
+bymaxone/icons check-file-length
+bymaxone/nest-ai-tokens check-file-length
+bymaxone/nest-auth check-file-length
+bymaxone/nest-cache check-file-length
+bymaxone/nest-config check-file-length
+bymaxone/nest-core check-file-length
+bymaxone/nest-logger check-file-length
+bymaxone/nest-notification check-file-length
+bymaxone/nest-queue check-file-length
+bymaxone/nest-realtime check-file-length
+bymaxone/nest-storage check-file-length
+bymaxone/nest-subscription check-file-length
+bymaxone/nest-telemetry check-file-length

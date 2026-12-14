@@ -1,0 +1,6 @@
+{
+  "files": [
+    { "source": "check-file-length.mjs", "target": "scripts/check-file-length.mjs" },
+    { "source": "check-file-length.spec.ts", "target": "src/check-file-length.spec.ts" }
+  ]
+}

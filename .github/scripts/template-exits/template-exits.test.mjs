@@ -28,6 +28,7 @@ const USAGE_REASON = 'a usage error prints one short line naming the option';
 const ALLOWED = [
   ['script-templates/check-descriptor-literals/check-descriptor-literals.mjs', USAGE, USAGE_REASON],
   ['script-templates/check-double-assertions/check-double-assertions.mjs', USAGE, USAGE_REASON],
+  ['script-templates/check-file-length/check-file-length.mjs', USAGE, USAGE_REASON],
   ['script-templates/check-function-length/check-function-length.mjs', USAGE, USAGE_REASON],
   ['script-templates/check-spec-headers/check-spec-headers.mjs', USAGE, USAGE_REASON],
   ['script-templates/check-suppressions-baseline/check-suppressions-baseline.mjs', USAGE, USAGE_REASON],
