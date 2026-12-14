@@ -20,10 +20,11 @@ A script or a spec that every library copies, kept here once so that a copy that
   commands and the summary it writes. A problem the new bytes add fails that library's job. A problem the
   library's own copy already has is a notice. A private adopter cannot be read by the job: it is a notice, and
   the pull request carries that library's result by hand, run the same way.
-- Every spec a template carries judges no mutant, so an adopter whose unit suite runs it lists it in
-  `scripts/mutation-inventory.exempt.json` (see the table at the end); the family check reports an unlisted
-  spec with the repository's name. A spec that `testPathIgnorePatterns` of `jest.config.ts` keeps out of the unit
-  suite takes no entry. The check reads that config as text: the exported object's own literal array of strings,
+- Wire a template's spec the way the repository wires its other tooling specs. Every spec a template carries judges
+  no mutant. Where `testPathIgnorePatterns` of `jest.config.ts` keeps it out of the unit suite (through a list such
+  as `REPOSITORY_SPECS`), it takes no exempt entry. Where the unit suite runs it, list it in
+  `scripts/mutation-inventory.exempt.json` (see the table at the end); the family check reports an unlisted spec with
+  the repository's name. The check reads that config as text: the exported object's own literal array of strings,
   with spreads of literal `const` arrays; any other form leaves the spec required.
 
 ## check-abort-on-error

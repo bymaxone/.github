@@ -427,6 +427,24 @@ describe('check-function-length', () => {
      * The baseline is part of the change under review, so without this a change
      * could list the long function it introduces.
      */
+    /**
+     * A package's baseline and sources are read relative to it,
+     * and a base in the earlier key format makes the script read both.
+     */
+    it('compares with the base revision when the root is below the repository top', () => {
+      const top = repo({
+        'pkg/src/a.ts': declaration('big', 60),
+        'pkg/scripts/function-length-baseline.json': JSON.stringify({
+          functions: { 'src/a.ts::big': 60 }
+        })
+      })
+      commitBase(top)
+      const root = join(top, 'pkg')
+      writeBaseline(root, { [fnKey('big')]: 60 })
+
+      expect(run(root, '--base', 'HEAD').status).toBe(0)
+    })
+
     it('refuses a baseline entry the base did not have', () => {
       const root = repo({ 'src/a.ts': declaration('big', 60) })
       commitBase(root)

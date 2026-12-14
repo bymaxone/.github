@@ -292,6 +292,18 @@ describe('check-file-length', () => {
       )
     })
 
+    // In a monorepo the baseline path is relative to the package: read from the repository top it would be
+    // missed, and every entry the base does have refused.
+    it('compares with the base revision when the root is below the repository top', () => {
+      const top = repo({
+        'pkg/src/big.ts': lines(950),
+        'pkg/scripts/file-length-baseline.json': JSON.stringify({ files: { 'src/big.ts': 950 } })
+      })
+      commitBase(top)
+
+      expect(run(join(top, 'pkg'), '--base', 'HEAD').status).toBe(0)
+    })
+
     // Lowering an entry is the baseline shrinking, which is allowed.
     it('passes an entry lowered below the base', () => {
       const root = repo(big(950), { files: { 'src/big.ts': 950 } })
