@@ -519,7 +519,7 @@ plugins and excluded mutations), with no test run, so an edited file is still cu
 mutant comes from the report only when the report was measured on that source, by the same Stryker
 config and versions (the merge stamps the report with a hash of the effective config and the installed
 `@stryker-mutator/*` versions, and the plan compares it with its own); otherwise each range takes the
-share, by mutant count, of the weight the report gives the file, which is less even. As a control, a
+share, by mutant count, of the file's weight, which is less even. As a control, a
 file the report measured as it is now must be instrumented to the report's own mutants, and the plan
 log says whether that passed, failed or had no file to run on. If it fails, or the instrumenter cannot
 be loaded or run, only a file whose report matches its source and config is cut, from the report.
