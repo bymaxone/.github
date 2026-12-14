@@ -135,7 +135,7 @@ JS
 
   echo "== a different Stryker config cuts from the current source, unchecked"
   node -e 'const c = require("./stryker.config.json"); c.mutator = { excludedMutations: ["StringLiteral"] }; require("node:fs").writeFileSync(process.argv[1], JSON.stringify(c));' "$work/other.stryker.json"
-  node "$M/plan.mjs" --config "$work/other.stryker.json" --shards 2 --weights "$work/W1.json" --out "$work/plan4" | tee "$work/plan4.txt"
+  node "$M/plan.mjs" --config "$work/other.stryker.json" --shards 2 --weights "$work/W0.untimed.json" --out "$work/plan4" | tee "$work/plan4.txt"
   grep -q 'Instrumentation control not run' "$work/plan4.txt"
   grep -q "$FILE is split into .*weighted by mutant count" "$work/plan4.txt"
   # An excluded mutation is still listed, as Ignored, so the count is the baseline's.
