@@ -12,6 +12,7 @@ import { FINGERPRINT_KEY, mutantSetFingerprint, strykerVersions } from './lib.mj
 import { assertPlan, chooseCuts, lastLine, splitHeavyFiles, toSlices, weightFunction, weightsFromReport } from './plan.mjs';
 import { buildShardConfig } from './shard-config.mjs';
 import { mergeReports } from './merge.mjs';
+import { callerInstrumenter, instrumentHeavy, sameMutants } from './instrument.mjs';
 
 const SOURCE = Array.from({ length: 40 }, (_, i) => `line ${i + 1}`).join('\n');
 
@@ -109,6 +110,160 @@ test('an edited file with a stale report stays whole, and the plan says why', ()
   assert.deepEqual({ ...splits }, {});
   assert.ok(units.some((u) => u.key === 'heavy.ts' && !u.range));
   assert.match(notes.join('\n'), /heavy\.ts is heavier than a shard's share, but the planning report was not measured on its current source/);
+});
+
+// An edit of heavy.ts: a line added on top, so every mutant moved down, and one new mutant at the end.
+const EDITED = `an added line\n${SOURCE}`;
+const editedMutants = [...Array.from({ length: 7 }, (_, i) => mutant(i, 5 * (i + 1) + 1, 5 * (i + 1) + 1)), mutant(7, 41, 41)].map(
+  ({ mutatorName, replacement, location }) => ({ mutatorName, replacement, location }),
+);
+
+// The planner's two steps, with an instrumenter that answers `mutantsOf` for each file.
+async function instrumentedPlan({ report, current = SOURCE, light = 'x', fingerprint = 'fp-1', shards = 4, mutantsOf }) {
+  const { source, weights } = weightsFromReport(report);
+  const files = ['heavy.ts', 'light.ts'];
+  const weightOf = weightFunction(weights, () => 1);
+  const readSource = (f) => (f === 'heavy.ts' ? current : light);
+  const asked = [];
+  const instrument = async (file, content) => {
+    asked.push(file);
+    assert.equal(content, readSource(file), 'the current source is instrumented');
+    return mutantsOf(file);
+  };
+  const { instrumented, notes: control } = await instrumentHeavy({ files, weightOf, shards, report, readSource, fingerprint, instrument });
+  const result = splitHeavyFiles({ files, weights, source, report, readSource, shards, weightOf, fingerprint, instrumented });
+  return { files, shards, asked, control: control.join('\n'), instrumented, ...result };
+}
+
+test('an edited heavy file is split from its current source, weighted by mutant count in the unit of the report', async () => {
+  const report = reportOf(lines(7));
+  const result = await instrumentedPlan({ report, current: EDITED, mutantsOf: (f) => (f === 'heavy.ts' ? editedMutants : report.files[f].mutants) });
+  const split = result.splits['heavy.ts'];
+  assert.ok(split, 'the edited file is split');
+  assert.equal(split.mutants, 8, 'the count is the current one, not the report\'s 7');
+  assert.equal(split.lines, 41);
+  for (const m of editedMutants) assert.equal(containing(split.ranges, m).length, 1, `mutant at line ${m.location.start.line}`);
+  const ranges = result.units.filter((u) => u.range);
+  // The file weighs 700 ms in the report; its ranges share that by count, so they stay comparable with light.ts.
+  assert.ok(Math.abs(ranges.reduce((n, u) => n + u.weight, 0) - 700) <= ranges.length, 'the ranges share the file weight');
+  assert.match(result.notes.join('\n'), /heavy\.ts is split into .*8 mutants, weighted by mutant count/);
+  assertPlan(result.files, toSlices(result.units, result.shards), result.splits);
+  assert.deepEqual(result.asked, ['light.ts', 'heavy.ts'], 'an unchanged file is instrumented as the control');
+  assert.match(result.control, /control passed: .* light\.ts\./);
+});
+
+test('an unchanged heavy file is cut by the report\'s durations, and is its own control', async () => {
+  // One slow mutant at the top: by duration the cut follows it, by count it would be the middle.
+  const heavy = lines(6).map((m, i) => ({ ...m, duration: i === 0 ? 500 : 100 }));
+  const report = reportOf(heavy);
+  const result = await instrumentedPlan({ report, shards: 2, mutantsOf: (f) => report.files[f].mutants });
+  assert.deepEqual(result.splits['heavy.ts'].ranges, [{ start: 1, end: 5 }, { start: 6, end: 40 }]);
+  assert.deepEqual(result.units.filter((u) => u.range).map((u) => u.weight), [500, 500]);
+  assert.match(result.notes.join('\n'), /6 mutants, weighted by the report's cost of each mutant/);
+  assert.deepEqual(result.asked, ['heavy.ts']);
+  assert.match(result.control, /control passed: .* heavy\.ts\./);
+});
+
+test('with no file measured on its current source the control is not run, the plan says so and still splits', async () => {
+  for (const [why, args] of [
+    ['every file edited', { current: EDITED, light: 'y' }],
+    ['another Stryker config', { current: EDITED, fingerprint: 'fp-2' }],
+    ['no fingerprint for the current run', { current: EDITED, fingerprint: null }],
+  ]) {
+    const result = await instrumentedPlan({ report: reportOf(lines(7)), ...args, mutantsOf: () => editedMutants });
+    assert.equal(result.splits['heavy.ts']?.mutants, 8, `${why}: split`);
+    assert.deepEqual(result.asked, ['heavy.ts'], `${why}: nothing to check against`);
+    assert.match(result.control, /control not run/, why);
+  }
+});
+
+test('an instrumenter that does not give the report\'s mutants for an unchanged file is not cut from', async () => {
+  const report = reportOf(lines(7));
+  const result = await instrumentedPlan({ report, current: EDITED, mutantsOf: (f) => (f === 'heavy.ts' ? editedMutants : [mutant(0, 1, 1), mutant(1, 1, 1)]) });
+  assert.equal(result.instrumented, null);
+  assert.match(result.control, /control failed: .* light\.ts/);
+  assert.deepEqual({ ...result.splits }, {}, 'the edited file stays whole');
+  assert.match(result.notes.join('\n'), /not measured on its current source/);
+  // An unchanged heavy file that differs is still cut from the report, which is what Stryker itself wrote.
+  const unchanged = await instrumentedPlan({ report, mutantsOf: () => editedMutants });
+  assert.match(unchanged.control, /control failed: .* heavy\.ts/);
+  assert.equal(unchanged.splits['heavy.ts'].mutants, 7);
+});
+
+test('an instrumenter that fails is a note, never a failed plan', async () => {
+  const fail = () => {
+    throw new Error('Cannot find module\nrequire stack');
+  };
+  const edited = await instrumentedPlan({ report: reportOf(lines(7)), current: EDITED, mutantsOf: fail });
+  assert.deepEqual({ ...edited.splits }, {});
+  assert.match(edited.control, /could not be instrumented \(Cannot find module\), so only a file unchanged since the report/);
+  const unchanged = await instrumentedPlan({ report: reportOf(lines(7)), mutantsOf: fail });
+  assert.equal(unchanged.splits['heavy.ts'].mutants, 7);
+});
+
+test('nothing is instrumented with one shard or with no file above a share', async () => {
+  const report = reportOf(lines(7));
+  const none = () => assert.fail('the instrumenter was called');
+  assert.deepEqual((await instrumentedPlan({ report, shards: 1, mutantsOf: none })).asked, []);
+  const flat = { ...report, files: { 'heavy.ts': report.files['light.ts'], 'light.ts': report.files['light.ts'] } };
+  assert.deepEqual((await instrumentedPlan({ report: flat, current: 'x', shards: 2, mutantsOf: none })).asked, []);
+});
+
+test('the merge fails when the shards do not report the count the instrumenter gave', async () => {
+  const { splits, shards, units } = await instrumentedPlan({ report: reportOf(lines(7)), current: EDITED, shards: 2, mutantsOf: (f) => (f === 'heavy.ts' ? editedMutants : [mutant(0, 1, 1)]) });
+  const plan = { splits, shards: toSlices(units, shards) };
+  const run = (slice, dropped) => {
+    const held = slice.ranges.flatMap((r) => editedMutants.filter((m) => containing([r], m).length === 1)).slice(dropped);
+    const files = Object.fromEntries(slice.files.map((f) => [f, { language: 'typescript', source: 'x', mutants: [mutant(0, 1, 1)] }]));
+    if (held.length) files['heavy.ts'] = { language: 'typescript', source: EDITED, mutants: held.map((m, i) => ({ ...m, id: String(i), status: 'Killed' })) };
+    return { config: {}, files, testFiles: {} };
+  };
+  assert.equal(mergeReports(plan.shards.map((s) => run(s, 0)), plan, {}).files['heavy.ts'].mutants.length, 8, 'control: the full set merges');
+  const short = plan.shards.map((s, i) => run(s, i === plan.shards.findIndex((x) => x.ranges.length) ? 1 : 0));
+  assert.throws(() => mergeReports(short, plan, {}), /report 7 mutants, but the plan counted 8/);
+});
+
+test('mutants are compared as a multiset of location, mutator and replacement', () => {
+  const [a, b] = lines(2);
+  assert.ok(sameMutants([a, b, b], [b, a, b]));
+  assert.ok(!sameMutants([a, a, b], [a, b, b]));
+  assert.ok(!sameMutants([a], [{ ...a, replacement: 'y' }]));
+  assert.ok(!sameMutants([a], [{ ...a, mutatorName: 'Other' }]));
+});
+
+test('the instrumenter is the one beside the caller\'s core, given its mutator options, counting from 1', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'instrumenter-'));
+  const install = (at, name, code) => {
+    mkdirSync(at, { recursive: true });
+    writeFileSync(join(at, 'package.json'), JSON.stringify({ name, version: '1.0.0', type: 'module', main: 'index.js' }));
+    writeFileSync(join(at, 'index.js'), code);
+  };
+  writeFileSync(join(dir, 'package.json'), '{}');
+  const scope = join(dir, 'node_modules', '@stryker-mutator');
+  install(join(scope, 'core'), '@stryker-mutator/core', '');
+  // A copy hoisted to the root, which the run would not use.
+  install(join(scope, 'instrumenter'), '@stryker-mutator/instrumenter', 'throw new Error("the hoisted copy was loaded");');
+  install(
+    join(scope, 'core', 'node_modules', '@stryker-mutator', 'instrumenter'),
+    '@stryker-mutator/instrumenter',
+    `export class Instrumenter {
+       constructor(logger) { this.logger = logger; }
+       async instrument(files, options) {
+         this.logger.debug('x');
+         return { mutants: [{ mutatorName: files[0].content, replacement: JSON.stringify([files[0].name, files[0].mutate, options]), location: { start: { line: 0, column: 0 }, end: { line: 2, column: 4 } } }] };
+       }
+     }`,
+  );
+  const [got] = await callerInstrumenter({ mutator: { excludedMutations: ['StringLiteral'], plugins: ['jsx'] } }, dir)('src/a.ts', 'body');
+  assert.deepEqual(got.location, { start: { line: 1, column: 1 }, end: { line: 3, column: 5 } });
+  assert.equal(got.mutatorName, 'body');
+  assert.deepEqual(JSON.parse(got.replacement), [join(dir, 'src/a.ts'), true, { plugins: ['jsx'], excludedMutations: ['StringLiteral'], ignorers: [] }]);
+  const [bare] = await callerInstrumenter({}, dir)('a.ts', 'body');
+  assert.deepEqual(JSON.parse(bare.replacement)[2], { plugins: null, excludedMutations: [], ignorers: [] });
+  // An ignorer changes which mutants exist, and it is not loaded here: no list is better than a wrong one.
+  await assert.rejects(callerInstrumenter({ ignorers: ['no-logs'] }, dir)('a.ts', 'body'), /ignorers/);
+  const [empty] = await callerInstrumenter({ ignorers: [] }, dir)('a.ts', 'body');
+  assert.equal(empty.mutatorName, 'body');
 });
 
 test('a report that records no source for the file cannot be trusted to place a cut', () => {

@@ -426,7 +426,7 @@ jobs:
           top=$(tar -tzf "$archive" | sed -n 1p)
           [[ "$top" =~ ^[^/]+-${WORKFLOW_SHA:0:7}/$ ]] || fail "The archive's top directory '$top' does not name commit ${WORKFLOW_SHA:0:7}."
           tar -xzf "$archive" -C "$scratch" --strip-components=1 "${top}.github/scripts/mutation-shards"
-          for script in lib plan shard-config slice-report collect merge score; do
+          for script in lib plan instrument shard-config slice-report collect merge score; do
             [ -f "$scratch/.github/scripts/mutation-shards/$script.mjs" ] || fail "$script.mjs is not in the tooling at $WORKFLOW_SHA."
           done
           cp "$scratch"/.github/scripts/mutation-shards/*.mjs "$tools"/
