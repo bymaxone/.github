@@ -28,7 +28,7 @@ const ENV = Object.fromEntries(
   Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_'))
 )
 
-/** A text of `lines` lines, each ending in a line feed. */
+/** A text of `count` lines, each ending in a line feed. */
 const lines = (count: number): string => 'x\n'.repeat(count)
 
 /** Lays out a git repository holding `files` (path to text), all added to the index. */
@@ -77,7 +77,6 @@ afterAll(() => {
 describe('check-file-length', () => {
   // Files of 800 lines and fewer pass: the limit allows the line it names.
   it('passes when every source file is within the limit, 800 lines included', () => {
-    // 800 is allowed; the limit is exclusive of the line it names.
     const result = run(repo({ 'src/a.ts': lines(800), 'src/b.ts': lines(3) }))
 
     expect(result.status).toBe(0)
@@ -101,7 +100,7 @@ describe('check-file-length', () => {
     expect(result.output).toContain('src/big.ts has 801 lines')
   })
 
-  // Every source extension is measured, wherever the file sits.
+  // Every source extension is measured, in any source directory.
   it.each(['src/a.ts', 'src/a.tsx', 'scripts/a.mjs', 'scripts/a.cjs', 'test/a.js', 'src/a.mts'])(
     'checks %s',
     (path) => {
@@ -210,9 +209,8 @@ describe('check-file-length', () => {
     expect(run(root, '--baseline', other).status).toBe(0)
   })
 
-  // A missing value fails: the default would skip the comparison a caller asked for.
+  // A missing value fails instead of falling back to a default the caller did not ask for.
   it.each(['--baseline', '--base'])('refuses %s without a value', (name) => {
-    // Falling back to the default would skip the comparison a caller asked for.
     const result = run(repo({ 'src/a.ts': lines(3) }), name)
 
     expect(result.status).toBe(2)

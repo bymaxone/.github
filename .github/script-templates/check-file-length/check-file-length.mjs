@@ -17,6 +17,7 @@
  * The baseline may also list `"generated"`: directory prefixes, each ending in `generated/`, whose files
  * are not counted. A script writes them and another check compares them byte for byte, so splitting one by
  * hand is not a remedy. A prefix and not a marker in the file, so a file cannot exempt itself by its header.
+ * `--base` does not compare this list: a new prefix is judged in review.
  *
  * With `--base <ref>` the baseline is also compared with the one at that revision, because the
  * baseline in a change is the change's own file and could otherwise admit the offender it adds: an
