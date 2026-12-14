@@ -45,7 +45,8 @@ function main(paths) {
   }
   for (const path of [...paths].sort((a, b) => shardNumber(a) - shardNumber(b))) {
     const number = shardNumber(path);
-    const label = Number.isFinite(number) ? `shard ${number}` : basename(path);
+    // A name that is not a shard's is printed into a markdown summary, so only plain characters stay.
+    const label = Number.isFinite(number) ? `shard ${number}` : basename(path).replace(/[^A-Za-z0-9._-]/g, '') || 'shard ?';
     console.log(summaryLines(label, readSamples(readFileSync(path, 'utf8'))).join('\n'));
   }
 }

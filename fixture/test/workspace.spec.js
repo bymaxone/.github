@@ -19,7 +19,7 @@ require('../src/text');
 
 // Tracked top-level entries.
 const OWN = new Set([
-  '.github', '.gitignore', 'AGENTS.md', 'LICENSE', 'README.md', 'agents', 'fixture',
+  '.github', '.gitignore', 'AGENTS.md', 'CHANGELOG.md', 'LICENSE', 'README.md', 'agents', 'fixture',
   'jest.config.js', 'jest.stryker.config.js', 'package.json',
   'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'profile', 'stryker.config.json', 'template-specs',
 ]);

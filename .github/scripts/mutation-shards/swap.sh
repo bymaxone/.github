@@ -24,9 +24,20 @@ if [ "$add" -lt 1024 ]; then
   echo "swap: none added, the runner already has ${total} MiB of the ${ceiling} MiB ceiling."
   exit 0
 fi
+# A file already there is never written to or removed: it may be live swap.
+if [ -e "$file" ] || awk -v f="$file" '$1 == f {found = 1} END {exit !found}' "$proc/swaps" 2>/dev/null; then
+  echo "swap: none added, $file already exists or is in use."
+  exit 0
+fi
 free_mib=$(df -Pm "$dir" 2>/dev/null | awk 'NR == 2 {print $4}')
-if [ -z "$free_mib" ] || [ "$free_mib" -lt $((add + reserve)) ]; then
-  echo "swap: none added, $dir has ${free_mib:-unknown} MiB free and ${add} MiB plus ${reserve} MiB of reserve are needed."
+case "$free_mib" in
+  '' | *[!0-9]*)
+    echo "swap: none added, the free space of $dir could not be read."
+    exit 0
+    ;;
+esac
+if [ "$free_mib" -lt $((add + reserve)) ]; then
+  echo "swap: none added, $dir has ${free_mib} MiB free and ${add} MiB plus ${reserve} MiB of reserve are needed."
   exit 0
 fi
 if sudo fallocate -l "${add}M" "$file" && sudo chmod 600 "$file" && sudo mkswap "$file" && sudo swapon "$file"; then

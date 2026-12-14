@@ -56,6 +56,18 @@ test('the command line orders the shards by number and names each one', (t) => {
   ]);
 });
 
+test('a label taken from a file name keeps only plain characters', (t) => {
+  const dir = scratch(t);
+  const paths = ['a b`$(x)<i>.resources', '<>'].map((name) => join(dir, name));
+  for (const path of paths) writeFileSync(path, `${line(4000)}\n`);
+  const run = spawnSync('node', [script('./memory.mjs'), ...paths], { encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(
+    run.stdout.trim().split('\n').map((l) => l.split(':')[0]).sort(),
+    ['- abxi.resources', '- shard ?'],
+  );
+});
+
 // The sampler against a `ps` and a /proc of its own. A `cwd` is relative to the directory it runs in.
 function sample(t, processes) {
   const dir = realpathSync(scratch(t));
@@ -113,8 +125,10 @@ test('a sample with no Stryker process still carries every field', (t) => {
 });
 
 // The swap step against stubbed system commands; `calls` is what it asked sudo to do.
-function swap(t, { swapKib, freeMib, refuse }) {
+function swap(t, { swapKib, freeMib, refuse, leftover, active }) {
   const dir = scratch(t);
+  if (leftover) writeFileSync(join(dir, 'mutation-swapfile'), '');
+  if (active) writeFileSync(join(dir, 'swaps'), `Filename Type Size Used Priority\n${join(dir, 'mutation-swapfile')} file 1 0 -2\n`);
   const bin = join(dir, 'bin');
   mkdirSync(bin);
   writeFileSync(join(dir, 'meminfo'), swapKib === undefined ? '' : `SwapTotal: ${swapKib} kB\n`);
@@ -146,6 +160,23 @@ test('the swap step adds nothing at the ceiling, on a full disk, or when the swa
     const { out, calls } = swap(t, input);
     assert.deepEqual(calls, []);
     assert.match(out, said);
+  }
+});
+
+test('a free space that is not a number adds nothing', (t) => {
+  for (const freeMib of ['-', '1.5T']) {
+    const { out, calls } = swap(t, { swapKib: 0, freeMib });
+    assert.deepEqual(calls, [], freeMib);
+    assert.match(out, /swap: none added, the free space of .* could not be read/);
+  }
+});
+
+test('a swapfile that already exists or is active is left alone', (t) => {
+  for (const state of [{ leftover: true }, { active: true }]) {
+    const { out, calls, file } = swap(t, { swapKib: 0, freeMib: 60000, ...state });
+    assert.deepEqual(calls, [], 'nothing is created, formatted or removed');
+    assert.match(out, /swap: none added, .*mutation-swapfile already exists or is in use/);
+    assert.equal(existsSync(file), Boolean(state.leftover));
   }
 });
 
