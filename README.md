@@ -447,7 +447,9 @@ times the wall time of the last cold run (the slowest shard, when sharded), with
 minutes in a comment beside the value. Size `concurrency` per shard from the peak memory measured on a cold run, with no
 out-of-memory restart of a worker as the target. Each shard raises the runner's swap to at most
 8 GiB when the disk can spare it, and the run summary gives each shard's lowest available memory,
-with a warning under 1 GiB. With a checker configured, Stryker 9.6.1 treats
+with a warning under 1 GiB. In its list of largest processes,
+`worker` is one sampled before any Stryker sandbox existed, and a test runner sampled as it starts can count as
+`checker`. With a checker configured, Stryker 9.6.1 treats
 `concurrency` 1 and 2 alike: one checker and one test runner, then two test runners once checking ends.
 
 | Input             | Default                    | What it does                                                                      |
