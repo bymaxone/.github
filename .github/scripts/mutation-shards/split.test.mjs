@@ -260,6 +260,10 @@ test('the instrumenter is the one beside the caller\'s core, given its mutator o
   assert.deepEqual(JSON.parse(got.replacement), [join(dir, 'src/a.ts'), true, { plugins: ['jsx'], excludedMutations: ['StringLiteral'], ignorers: [] }]);
   const [bare] = await callerInstrumenter({}, dir)('a.ts', 'body');
   assert.deepEqual(JSON.parse(bare.replacement)[2], { plugins: null, excludedMutations: [], ignorers: [] });
+  // An ignorer changes which mutants exist, and it is not loaded here: no list is better than a wrong one.
+  await assert.rejects(callerInstrumenter({ ignorers: ['no-logs'] }, dir)('a.ts', 'body'), /ignorers/);
+  const [empty] = await callerInstrumenter({ ignorers: [] }, dir)('a.ts', 'body');
+  assert.equal(empty.mutatorName, 'body');
 });
 
 test('a report that records no source for the file cannot be trusted to place a cut', () => {

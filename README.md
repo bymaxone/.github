@@ -521,8 +521,8 @@ config and versions (the merge stamps the report with a hash of the effective co
 `@stryker-mutator/*` versions, and the plan compares it with its own); otherwise each range takes the
 share, by mutant count, of the file's weight, which is less even. As a control, a
 file the report measured as it is now must be instrumented to the report's own mutants, and the plan
-log says whether that passed, failed or had no file to run on. If it fails, or the instrumenter cannot
-be loaded or run, only a file whose report matches its source and config is cut, from the report.
+log says whether that passed, failed or had no file to run on. If it fails, the instrumenter cannot
+be loaded or run, or the config lists `ignorers`, only a file whose report matches its source and config is cut, from the report.
 A file stays whole when no line can be cut, and the plan says why; with a weight that came from file
 size nothing is cut. The merge then takes the ranges of a
 split file from several shards and fails unless their mutant counts add up to what the plan counted.

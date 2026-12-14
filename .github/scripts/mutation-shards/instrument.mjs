@@ -29,8 +29,8 @@ const LOGGER = {
  *
  * The instrumenter is resolved from beside the caller's `@stryker-mutator/core`, never from the
  * workspace root, so it is the version the run itself will use. It takes the caller's `mutator`
- * plugins and excluded mutations. `ignorers` are not loaded: a mutant they ignore is still listed,
- * so it moves neither the count nor a location.
+ * plugins and excluded mutations. `ignorers` are not loaded, and they can change which mutants
+ * exist, so for a config that lists any the returned function throws.
  */
 export function callerInstrumenter(config, cwd = process.cwd()) {
   let loading;
@@ -42,6 +42,7 @@ export function callerInstrumenter(config, cwd = process.cwd()) {
   };
   const at = (position) => ({ line: position.line + 1, column: position.column + 1 });
   return async (file, content) => {
+    if (config.ignorers?.length) throw new Error('the config lists ignorers, which can change which mutants exist');
     loading ??= load();
     const instrumenter = await loading;
     const { mutants } = await instrumenter.instrument([{ name: resolve(cwd, file), mutate: true, content }], {
