@@ -800,8 +800,8 @@ jobs:
           top=$(tar -tzf "$archive" | sed -n 1p)
           [[ "$top" =~ ^[^/]+-${WORKFLOW_SHA:0:7}/$ ]] || fail "The archive's top directory '$top' does not name commit ${WORKFLOW_SHA:0:7}."
           tar -xzf "$archive" -C "$tooling" --strip-components=1 "${top}.github/scripts/mutation-shards"
-          for script in plan instrument shard-config collect merge score; do
-            [ -f "$tooling/.github/scripts/mutation-shards/$script.mjs" ] || fail "$script.mjs is not in the tooling at $WORKFLOW_SHA."
+          for script in plan.mjs instrument.mjs shard-config.mjs collect.mjs merge.mjs score.mjs memory.mjs sample.sh swap.sh; do
+            [ -f "$tooling/.github/scripts/mutation-shards/$script" ] || fail "$script is not in the tooling at $WORKFLOW_SHA."
           done
           echo "MUTATION_TOOLS=$tooling/.github/scripts/mutation-shards" >> "$GITHUB_ENV"
 
@@ -978,8 +978,8 @@ jobs:
           top=$(tar -tzf "$archive" | sed -n 1p)
           [[ "$top" =~ ^[^/]+-${WORKFLOW_SHA:0:7}/$ ]] || fail "The archive's top directory '$top' does not name commit ${WORKFLOW_SHA:0:7}."
           tar -xzf "$archive" -C "$tooling" --strip-components=1 "${top}.github/scripts/mutation-shards"
-          for script in plan instrument shard-config collect merge score; do
-            [ -f "$tooling/.github/scripts/mutation-shards/$script.mjs" ] || fail "$script.mjs is not in the tooling at $WORKFLOW_SHA."
+          for script in plan.mjs instrument.mjs shard-config.mjs collect.mjs merge.mjs score.mjs memory.mjs sample.sh swap.sh; do
+            [ -f "$tooling/.github/scripts/mutation-shards/$script" ] || fail "$script is not in the tooling at $WORKFLOW_SHA."
           done
           echo "MUTATION_TOOLS=$tooling/.github/scripts/mutation-shards" >> "$GITHUB_ENV"
 
@@ -992,6 +992,11 @@ jobs:
         with:
           name: mutation-plan${{ steps.paths.outputs.suffix }}
           path: ${{ runner.temp }}/mutation-plan
+
+      - name: Raise the runner's swap
+        # A shard's peak is its worst mutant, so fewer files per shard would not lower it.
+        # It logs what the runner has, adds up to 8 GiB in total, and never fails the shard.
+        run: bash "$MUTATION_TOOLS/swap.sh" || echo "::warning title=Mutation shard swap::the swap step failed; the shard runs without it."
 
       - name: Run this shard cold
         env:
@@ -1011,12 +1016,7 @@ jobs:
           # Memory and disk into the log every 15 s: a lost runner leaves no other trace.
           sample() {
             while :; do
-              printf '%s rss_mib=%s avail_mib=%s tmp_mib=%s disk_free_gib=%s\n' \
-                "$(date -u +%H:%M:%S)" \
-                "$(ps -eo rss= | awk '{s += $1} END {printf "%d", s / 1024}')" \
-                "$(awk '/MemAvailable/ {printf "%d", $2 / 1024}' /proc/meminfo)" \
-                "$(du -sm .stryker-tmp 2>/dev/null | cut -f1 || true)" \
-                "$(df -BG --output=avail . | tail -1 | tr -dc 0-9)"
+              bash "$tools/sample.sh"
               sleep 15
             done
           }
@@ -1061,6 +1061,18 @@ jobs:
           else
             echo "::warning title=Mutation shard $SHARD::its score could not be written to the summary."
           fi
+
+      - name: Write this shard's memory to the summary
+        # A shard that ran out of memory is the one this line is for, so it is written on failure too.
+        if: always()
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          set -euo pipefail
+          tools="${MUTATION_TOOLS-}"
+          [ -n "$tools" ] && [ -f "reports/shard-$SHARD.resources" ] || { echo "No memory samples for shard $SHARD."; exit 0; }
+          node "$tools/memory.mjs" "reports/shard-$SHARD.resources" | tee -a "$GITHUB_STEP_SUMMARY" ||
+            echo "::warning title=Mutation shard $SHARD::its memory could not be written to the summary."
 
       - name: Upload this shard's report
         id: upload
@@ -1262,8 +1274,8 @@ jobs:
           top=$(tar -tzf "$archive" | sed -n 1p)
           [[ "$top" =~ ^[^/]+-${WORKFLOW_SHA:0:7}/$ ]] || fail "The archive's top directory '$top' does not name commit ${WORKFLOW_SHA:0:7}."
           tar -xzf "$archive" -C "$tooling" --strip-components=1 "${top}.github/scripts/mutation-shards"
-          for script in plan instrument shard-config collect merge score; do
-            [ -f "$tooling/.github/scripts/mutation-shards/$script.mjs" ] || fail "$script.mjs is not in the tooling at $WORKFLOW_SHA."
+          for script in plan.mjs instrument.mjs shard-config.mjs collect.mjs merge.mjs score.mjs memory.mjs sample.sh swap.sh; do
+            [ -f "$tooling/.github/scripts/mutation-shards/$script" ] || fail "$script is not in the tooling at $WORKFLOW_SHA."
           done
           echo "MUTATION_TOOLS=$tooling/.github/scripts/mutation-shards" >> "$GITHUB_ENV"
 
@@ -1365,6 +1377,10 @@ jobs:
               echo "- $(basename "$meta" .meta): $(grep -m1 wall= "$meta"); $(grep -m1 peak_rss_mib "$meta"); $(grep -m1 dry_run= "$meta" | cut -c1-160)"
             done
             echo "- total: wall $((now - start)) s since the run started, user CPU ${total_user} s across all shards"
+            mapfile -t samples < <(find "$RUNNER_TEMP/mutation-shards" -name 'shard-*.resources')
+            if [ -n "${MUTATION_TOOLS-}" ] && [ "${#samples[@]}" -gt 0 ]; then
+              node "$MUTATION_TOOLS/memory.mjs" "${samples[@]}" || echo "- memory: the samples could not be read."
+            fi
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Save the incremental baseline for the week's pushes
