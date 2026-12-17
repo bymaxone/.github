@@ -125,3 +125,4 @@ bymaxone/nest-realtime check-file-length
 bymaxone/nest-storage check-file-length
 bymaxone/nest-subscription check-file-length
 bymaxone/nest-telemetry check-file-length
+bymaxone/nest-database no-ai-attribution-caller
