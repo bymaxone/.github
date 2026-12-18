@@ -36,6 +36,12 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+/**
+ * Limits on every child process. A hung one is killed outright, since a child can ignore
+ * SIGTERM, and the call then fails with ETIMEDOUT.
+ */
+const CHILD_LIMITS = { timeout: 30_000, killSignal: 'SIGKILL' }
+
 /** Shortest text, outside the layer marker, that can still state a purpose. */
 const MIN_PURPOSE_LENGTH = 20
 
@@ -161,20 +167,26 @@ export function parseBaseline(text, path) {
 function baselineAt(root, ref, path) {
   try {
     execFileSync('git', ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], {
+      ...CHILD_LIMITS,
       cwd: root,
       stdio: 'ignore'
     })
-  } catch {
-    throw new Error(`${ref}: not a revision in this repository`)
+  } catch (error) {
+    if (error.code === 'ETIMEDOUT') throw error
+    throw new Error(`${ref}: not a revision in this repository`, { cause: error })
   }
   // `./` reads the path from `root`; without it git reads it from the top of the repository.
   const spec = `${ref}:./${relative(root, path).split('\\').join('/')}`
   try {
-    execFileSync('git', ['cat-file', '-e', spec], { cwd: root, stdio: 'ignore' })
-  } catch {
+    execFileSync('git', ['cat-file', '-e', spec], { ...CHILD_LIMITS, cwd: root, stdio: 'ignore' })
+  } catch (error) {
+    if (error.code === 'ETIMEDOUT') throw error
     return new Set()
   }
-  return parseBaseline(execFileSync('git', ['show', spec], { cwd: root, encoding: 'utf8' }), spec)
+  return parseBaseline(
+    execFileSync('git', ['show', spec], { ...CHILD_LIMITS, cwd: root, encoding: 'utf8' }),
+    spec
+  )
 }
 
 /**
@@ -184,7 +196,11 @@ function baselineAt(root, ref, path) {
  * @returns {Map<string, string>} The offenders.
  */
 export function offendersOf(root) {
-  const listing = execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' })
+  const listing = execFileSync('git', ['ls-files', '-z'], {
+    ...CHILD_LIMITS,
+    cwd: root,
+    encoding: 'utf8'
+  })
   const offenders = new Map()
   for (const path of listing.split('\0').filter((file) => SPEC_FILE.test(file))) {
     const problem = headerProblem(readFileSync(join(root, path), 'utf8'))

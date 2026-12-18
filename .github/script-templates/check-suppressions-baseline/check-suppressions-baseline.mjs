@@ -24,6 +24,12 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+/**
+ * Limits on every child process. A hung one is killed outright, since a child can ignore
+ * SIGTERM, and the call then fails with ETIMEDOUT.
+ */
+const CHILD_LIMITS = { timeout: 30_000, killSignal: 'SIGKILL' }
+
 /** The baseline's name at the repository root, which ESLint reads by default. */
 const BASELINE = 'eslint-suppressions.json'
 
@@ -83,20 +89,23 @@ export function growthOf(current, base) {
 function baselineAt(root, ref) {
   try {
     execFileSync('git', ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], {
+      ...CHILD_LIMITS,
       cwd: root,
       stdio: 'ignore'
     })
-  } catch {
-    throw new Error(`${ref}: not a revision in this repository`)
+  } catch (error) {
+    if (error.code === 'ETIMEDOUT') throw error
+    throw new Error(`${ref}: not a revision in this repository`, { cause: error })
   }
   // `./` reads the path from `root`; without it git reads it from the top of the repository.
   const spec = `${ref}:./${BASELINE}`
   try {
-    execFileSync('git', ['cat-file', '-e', spec], { cwd: root, stdio: 'ignore' })
-  } catch {
+    execFileSync('git', ['cat-file', '-e', spec], { ...CHILD_LIMITS, cwd: root, stdio: 'ignore' })
+  } catch (error) {
+    if (error.code === 'ETIMEDOUT') throw error
     return new Map()
   }
-  const text = execFileSync('git', ['show', spec], { cwd: root, encoding: 'utf8' })
+  const text = execFileSync('git', ['show', spec], { ...CHILD_LIMITS, cwd: root, encoding: 'utf8' })
   return parseSuppressions(text, spec)
 }
 

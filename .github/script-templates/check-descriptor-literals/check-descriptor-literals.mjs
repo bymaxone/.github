@@ -32,6 +32,12 @@ import { join, relative, resolve } from 'node:path'
 
 import ts from 'typescript'
 
+/**
+ * Limits on every child process. A hung one is killed outright, since a child can ignore
+ * SIGTERM, and the call then fails with ETIMEDOUT.
+ */
+const CHILD_LIMITS = { timeout: 30_000, killSignal: 'SIGKILL' }
+
 /** Shipped TypeScript: under `src/`, and not a declaration file. */
 const SOURCE = /^src\/.*(?<!\.d)\.tsx?$/
 
@@ -303,7 +309,11 @@ function siteCount(checker, file) {
 
 /** Sites per tracked source file, for the files that hold at least one. */
 function sitesByFile(root) {
-  const listing = execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' })
+  const listing = execFileSync('git', ['ls-files', '-z'], {
+    ...CHILD_LIMITS,
+    cwd: root,
+    encoding: 'utf8'
+  })
   const paths = listing.split('\0').filter((p) => SOURCE.test(p) && !SPEC.test(p))
   const program = ts.createProgram(
     paths.map((p) => join(root, p)),
@@ -349,20 +359,26 @@ function parseBaseline(text, path) {
 function baselineAt(root, ref, path) {
   try {
     execFileSync('git', ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], {
+      ...CHILD_LIMITS,
       cwd: root,
       stdio: 'ignore'
     })
-  } catch {
-    throw new Error(`${ref}: not a revision in this repository`)
+  } catch (error) {
+    if (error.code === 'ETIMEDOUT') throw error
+    throw new Error(`${ref}: not a revision in this repository`, { cause: error })
   }
   // `./` reads the path from `root`; without it git reads it from the top of the repository.
   const spec = `${ref}:./${relative(root, path).split('\\').join('/')}`
   try {
-    execFileSync('git', ['cat-file', '-e', spec], { cwd: root, stdio: 'ignore' })
-  } catch {
+    execFileSync('git', ['cat-file', '-e', spec], { ...CHILD_LIMITS, cwd: root, stdio: 'ignore' })
+  } catch (error) {
+    if (error.code === 'ETIMEDOUT') throw error
     return new Map()
   }
-  return parseBaseline(execFileSync('git', ['show', spec], { cwd: root, encoding: 'utf8' }), spec)
+  return parseBaseline(
+    execFileSync('git', ['show', spec], { ...CHILD_LIMITS, cwd: root, encoding: 'utf8' }),
+    spec
+  )
 }
 
 /** Problems with how the baseline differs from the base revision's: it may only lose or lower entries. */
