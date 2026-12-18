@@ -63,17 +63,6 @@ function holdsLimits(argument, file) {
   })
 }
 
-/** The identifiers an expression mentions. */
-function names(node) {
-  const found = new Set()
-  const visit = (child) => {
-    if (ts.isIdentifier(child)) found.add(child.text)
-    ts.forEachChild(child, visit)
-  }
-  visit(node)
-  return found
-}
-
 /** What is wrong with the child processes a source file starts, one line each. */
 export function problemsIn(file, source) {
   const tree = parse(file, source)
@@ -87,6 +76,7 @@ export function problemsIn(file, source) {
       const named = clause?.name === undefined && clause?.namedBindings !== undefined && ts.isNamedImports(clause.namedBindings)
       if (!named) problems.push(`${at(node)}: import the starters by name, so every call can be found`)
       for (const element of named ? clause.namedBindings.elements : []) {
+        if (element.propertyName?.text === 'default') problems.push(`${at(element)}: import the starters by name, so every call can be found`)
         if (STARTERS.has((element.propertyName ?? element.name).text)) bound.add(element.name.text)
       }
     }
@@ -150,7 +140,7 @@ for (const file of FILES) {
  */
 export function rethrowsIn(file, source) {
   const tree = parse(file, source)
-  const found = { rethrows: 0, throwsAfter: 0, withoutCause: [] }
+  const found = { rethrows: 0, throwsAfter: 0, unpaired: [], withoutCause: [] }
   const caughtBy = (node) => {
     for (let up = node.parent; up !== undefined; up = up.parent) {
       if (ts.isCatchClause(up)) return up.variableDeclaration?.name.getText()
@@ -165,14 +155,22 @@ export function rethrowsIn(file, source) {
         if (!rethrown || !statement.expression.getText().includes('ETIMEDOUT')) return
         found.rethrows += 1
         const next = node.statements[index + 1]
-        if (next === undefined || !ts.isThrowStatement(next)) return
+        const place = (at) => `${file}:${tree.getLineAndCharacterOfPosition(at.getStart()).line + 1}`
+        // The probe that asks whether a file exists at the base returns after its rethrow; only a rethrow
+        // that falls through to something else has nothing to read.
+        if (next !== undefined && ts.isReturnStatement(next)) return
+        if (next === undefined || !ts.isThrowStatement(next)) {
+          found.unpaired.push(place(statement))
+          return
+        }
         found.throwsAfter += 1
         const options = ts.isNewExpression(next.expression) ? next.expression.arguments?.[1] : undefined
         const cause = options !== undefined && ts.isObjectLiteralExpression(options)
           ? options.properties.find((entry) => entry.name?.getText() === 'cause')
           : undefined
-        if (cause?.initializer?.getText() !== caughtBy(node)) {
-          found.withoutCause.push(`${file}:${tree.getLineAndCharacterOfPosition(next.getStart()).line + 1}`)
+        const caught = caughtBy(node)
+        if (caught === undefined || cause?.initializer?.getText() !== caught) {
+          found.withoutCause.push(place(next))
         }
       })
     }
@@ -188,8 +186,9 @@ for (const file of FILES) {
     const found = rethrowsIn(file, readFileSync(join(TEMPLATES, file), 'utf8'))
     if (found.rethrows > 0) rethrowing += 1
     assert.deepEqual(found.withoutCause, [])
-    // A rethrow with no throw after it would leave the check with nothing to read.
-    if (found.rethrows > 0) assert.ok(found.throwsAfter > 0, `${file}: a timeout rethrow is not followed by a throw`)
+    // A rethrow with no throw right after it would leave the check with nothing to read.
+    assert.deepEqual(found.unpaired, [])
+    if (found.rethrows > 0) assert.ok(found.throwsAfter > 0, `${file}: no throw follows a timeout rethrow`)
   })
 }
 
@@ -200,10 +199,15 @@ test('the scan finds the timeout rethrows', () => {
 test('the scan refuses a throw after a timeout rethrow that drops the cause', () => {
   const body = (throwing) => `function f() {\n  try {\n    g()\n  } catch (error) {\n    if (error.code === 'ETIMEDOUT') throw error\n    ${throwing}\n  }\n}\n`
   const kept = rethrowsIn('a.mjs', body('throw new Error(\n      `no revision`,\n      { cause: error }\n    )'))
-  assert.deepEqual([kept.rethrows, kept.throwsAfter, kept.withoutCause], [1, 1, []])
+  assert.deepEqual([kept.rethrows, kept.throwsAfter, kept.unpaired, kept.withoutCause], [1, 1, [], []])
   assert.equal(rethrowsIn('a.mjs', body('throw new Error(`no revision`)')).withoutCause.length, 1)
   assert.equal(rethrowsIn('a.mjs', body('throw new Error(`no revision`, { cause: other })')).withoutCause.length, 1)
-  assert.equal(rethrowsIn('a.mjs', body('return new Map()')).throwsAfter, 0)
+  assert.equal(rethrowsIn('a.mjs', body('return new Map()')).unpaired.length, 0)
+  assert.equal(rethrowsIn('a.mjs', body('log(error)')).unpaired.length, 1)
+  const two = `function f() { try { g() } catch (error) { if (a.code === 'ETIMEDOUT') throw error; if (error.code === 'ETIMEDOUT') throw error; throw new Error('x', { cause: error }) } }`
+  assert.equal(rethrowsIn('a.mjs', two).unpaired.length, 1)
+  const outside = `function f(error) { if (error.code === 'ETIMEDOUT') throw error; throw new Error('x') }`
+  assert.equal(rethrowsIn('a.mjs', outside).withoutCause.length, 1)
 })
 
 test('the scan refuses a child process that is not bounded', () => {
@@ -222,6 +226,8 @@ test('the scan refuses a child process that is not bounded', () => {
   const typed = "const CHILD_LIMITS = { timeout: 60_000, killSignal: 'SIGKILL' } as const;\n"
   assert.deepEqual(problemsIn('a.spec.ts', `${head}${typed}run('git', [], CHILD_LIMITS)`), [])
   assert.match(problemsIn('a.ts', `${head}${typed}run('git', [], CHILD_LIMITS)`).join('\n'), /timeout of 30000 ms/)
+  const renamed = "import { default as cp } from 'node:child_process'"
+  assert.match(problemsIn('a.mjs', renamed).join('\n'), /import the starters by name/)
   const namespace = "import * as cp from 'node:child_process'\ncp.spawnSync('git')"
   assert.match(problemsIn('a.mjs', namespace).join('\n'), /import the starters by name/)
   const refused = {
