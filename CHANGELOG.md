@@ -2,11 +2,14 @@
 
 Releases before 1.25.1 are described on the [releases page](https://github.com/bymaxone/.github/releases).
 
-## Unreleased
+## 1.25.2
 
 - Every child process the script templates start (the scripts, and the specs and tests that run them)
   has a timeout and is killed with SIGKILL when it passes it, so a hung `git` or `node` fails the
   gate with `ETIMEDOUT` and no longer holds the job. A copy changes, so each adopter recopies it.
+  A script's limit is 30 s and a spec's is 60 s, so a script whose `git` hangs fails and kills it before
+  the spec that runs it gives up and leaves it behind; a spec that started the script with `spawn` sees a
+  `null` close code and a `SIGKILL` signal, not `ETIMEDOUT`.
 
 Inputs and check names are unchanged.
 

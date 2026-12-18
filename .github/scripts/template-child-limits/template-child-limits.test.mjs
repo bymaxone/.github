@@ -28,9 +28,40 @@ const TEMPLATES = fileURLToPath(new URL('../../script-templates/', import.meta.u
 /** The calls of `node:child_process` that start a process. */
 const STARTERS = new Set(['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'execFileSync', 'fork'])
 
-/** The bounds a file's timeout must sit within, in milliseconds. */
-const LOWEST = 10_000
-const HIGHEST = 120_000
+/** The modules whose starters are scanned; a file that loads one any way but a named import is refused. */
+const CHILD_PROCESS = new Set(['node:child_process', 'child_process'])
+
+/** The timeout a file carries, in milliseconds: a spec or test waits on a script, so it waits longer. */
+function expectedTimeout(file) {
+  return /\.(test|spec)\.[cm]?[jt]s$/.test(file) ? 60_000 : 30_000
+}
+
+/** A parsed source file, read as TypeScript when its name says so. */
+function parse(file, source) {
+  const kind = /\.[cm]?ts$/.test(file) ? ts.ScriptKind.TS : ts.ScriptKind.JS
+  return ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, kind)
+}
+
+/**
+ * Whether an argument is `CHILD_LIMITS`, or an object that spreads it and lets nothing after it
+ * loosen it. A shorter timeout is a tighter bound and stays; zero, a longer one, another signal and a
+ * second spread do not.
+ */
+function holdsLimits(argument, file) {
+  if (ts.isIdentifier(argument)) return argument.text === 'CHILD_LIMITS'
+  if (!ts.isObjectLiteralExpression(argument)) return false
+  const spread = argument.properties.findIndex(
+    (entry) => ts.isSpreadAssignment(entry) && ts.isIdentifier(entry.expression) && entry.expression.text === 'CHILD_LIMITS'
+  )
+  if (spread < 0) return false
+  return argument.properties.slice(spread + 1).every((entry) => {
+    const name = entry.name !== undefined && (ts.isIdentifier(entry.name) || ts.isStringLiteral(entry.name)) ? entry.name.text : undefined
+    if (name === undefined || name === 'killSignal') return false
+    if (name !== 'timeout') return true
+    const shorter = ts.isPropertyAssignment(entry) ? Number(entry.initializer.getText().replaceAll('_', '')) : Number.NaN
+    return shorter > 0 && shorter <= expectedTimeout(file)
+  })
+}
 
 /** The identifiers an expression mentions. */
 function names(node) {
@@ -45,29 +76,34 @@ function names(node) {
 
 /** What is wrong with the child processes a source file starts, one line each. */
 export function problemsIn(file, source) {
-  const kind = extname(file) === '.ts' ? ts.ScriptKind.TS : ts.ScriptKind.JS
-  const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, kind)
+  const tree = parse(file, source)
   const problems = []
   const bound = new Set()
   let constant
   const at = (node) => `${file}:${tree.getLineAndCharacterOfPosition(node.getStart()).line + 1}`
   const visit = (node) => {
-    if (
-      ts.isImportDeclaration(node) &&
-      ['node:child_process', 'child_process'].includes(node.moduleSpecifier.text)
-    ) {
-      const clause = node.importClause
-      if (clause?.name || ts.isNamespaceImport(clause?.namedBindings)) {
-        problems.push(`${at(node)}: import the starters by name, so every call can be found`)
-      }
-      for (const element of clause?.namedBindings?.elements ?? []) {
+    if (ts.isStringLiteralLike(node) && CHILD_PROCESS.has(node.text)) {
+      const clause = ts.isImportDeclaration(node.parent) ? node.parent.importClause : undefined
+      const named = clause?.name === undefined && clause?.namedBindings !== undefined && ts.isNamedImports(clause.namedBindings)
+      if (!named) problems.push(`${at(node)}: import the starters by name, so every call can be found`)
+      for (const element of named ? clause.namedBindings.elements : []) {
         if (STARTERS.has((element.propertyName ?? element.name).text)) bound.add(element.name.text)
       }
     }
     if (ts.isVariableDeclaration(node) && node.name.getText() === 'CHILD_LIMITS') constant = node
+    if (ts.isIdentifier(node) && bound.has(node.text)) {
+      const parent = node.parent
+      const called = ts.isCallExpression(parent) && parent.expression === node
+      const spelled =
+        ts.isImportSpecifier(parent) ||
+        (ts.isPropertyAccessExpression(parent) && parent.name === node) ||
+        (ts.isPropertyAssignment(parent) && parent.name === node)
+      if (!called && !spelled) problems.push(`${at(node)}: ${node.text} is used without being called, so its calls cannot be found`)
+    }
     if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && bound.has(node.expression.text)) {
-      const used = node.arguments.some((argument) => names(argument).has('CHILD_LIMITS'))
-      if (!used) problems.push(`${at(node)}: ${node.expression.text} carries no CHILD_LIMITS`)
+      if (!node.arguments.some((argument) => holdsLimits(argument, file))) {
+        problems.push(`${at(node)}: ${node.expression.text} carries no CHILD_LIMITS, or something after it overrides one`)
+      }
     }
     ts.forEachChild(node, visit)
   }
@@ -83,8 +119,8 @@ export function problemsIn(file, source) {
       ? value.properties.find((entry) => entry.name?.getText() === name)?.initializer
       : undefined
   const timeout = Number(property('timeout')?.getText().replaceAll('_', ''))
-  if (!(timeout >= LOWEST && timeout <= HIGHEST)) {
-    problems.push(`${at(constant)}: CHILD_LIMITS needs a timeout between ${LOWEST} and ${HIGHEST} ms`)
+  if (timeout !== expectedTimeout(file)) {
+    problems.push(`${at(constant)}: CHILD_LIMITS needs a timeout of ${expectedTimeout(file)} ms`)
   }
   const signal = property('killSignal')
   if (signal === undefined || !ts.isStringLiteral(signal) || signal.text !== 'SIGKILL') {
@@ -93,9 +129,9 @@ export function problemsIn(file, source) {
   return problems
 }
 
-/** The `.mjs` and `.ts` files of every template, as `directory/file`. */
+/** The script and TypeScript files of every template, as `directory/file`. */
 const FILES = readdirSync(TEMPLATES, { recursive: true })
-  .filter((path) => ['.mjs', '.ts'].includes(extname(path)))
+  .filter((path) => ['.mjs', '.cjs', '.js', '.ts', '.mts', '.cts'].includes(extname(path)))
   .sort()
 
 test('there are template files to scan', () => {
@@ -108,18 +144,67 @@ for (const file of FILES) {
   })
 }
 
+/**
+ * The timeout rethrows of a file (`if (error.code === 'ETIMEDOUT') throw error`) and the throws that
+ * come right after them, with the ones that drop the caught error as their cause.
+ */
+export function rethrowsIn(file, source) {
+  const tree = parse(file, source)
+  const found = { rethrows: 0, throwsAfter: 0, withoutCause: [] }
+  const caughtBy = (node) => {
+    for (let up = node.parent; up !== undefined; up = up.parent) {
+      if (ts.isCatchClause(up)) return up.variableDeclaration?.name.getText()
+    }
+    return undefined
+  }
+  const visit = (node) => {
+    if (ts.isBlock(node)) {
+      node.statements.forEach((statement, index) => {
+        const then = ts.isIfStatement(statement) ? statement.thenStatement : undefined
+        const rethrown = then !== undefined && (ts.isThrowStatement(then) || (ts.isBlock(then) && then.statements.some(ts.isThrowStatement)))
+        if (!rethrown || !statement.expression.getText().includes('ETIMEDOUT')) return
+        found.rethrows += 1
+        const next = node.statements[index + 1]
+        if (next === undefined || !ts.isThrowStatement(next)) return
+        found.throwsAfter += 1
+        const options = ts.isNewExpression(next.expression) ? next.expression.arguments?.[1] : undefined
+        const cause = options !== undefined && ts.isObjectLiteralExpression(options)
+          ? options.properties.find((entry) => entry.name?.getText() === 'cause')
+          : undefined
+        if (cause?.initializer?.getText() !== caughtBy(node)) {
+          found.withoutCause.push(`${file}:${tree.getLineAndCharacterOfPosition(next.getStart()).line + 1}`)
+        }
+      })
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(tree)
+  return found
+}
+
+let rethrowing = 0
 for (const file of FILES) {
   test(`${file} keeps the caught error as the cause of the error it throws after a timeout rethrow`, () => {
-    const source = readFileSync(join(TEMPLATES, file), 'utf8')
-    const throwsAfter = [
-      ...source.matchAll(/code === 'ETIMEDOUT'\) throw error\n\s*(throw new Error\([^\n]*)/g)
-    ].map((match) => match[1])
-    assert.deepEqual(
-      throwsAfter.filter((line) => !line.includes('{ cause: error }')),
-      []
-    )
+    const found = rethrowsIn(file, readFileSync(join(TEMPLATES, file), 'utf8'))
+    if (found.rethrows > 0) rethrowing += 1
+    assert.deepEqual(found.withoutCause, [])
+    // A rethrow with no throw after it would leave the check with nothing to read.
+    if (found.rethrows > 0) assert.ok(found.throwsAfter > 0, `${file}: a timeout rethrow is not followed by a throw`)
   })
 }
+
+test('the scan finds the timeout rethrows', () => {
+  assert.ok(rethrowing >= 7, `only ${rethrowing} template files rethrow a timeout`)
+})
+
+test('the scan refuses a throw after a timeout rethrow that drops the cause', () => {
+  const body = (throwing) => `function f() {\n  try {\n    g()\n  } catch (error) {\n    if (error.code === 'ETIMEDOUT') throw error\n    ${throwing}\n  }\n}\n`
+  const kept = rethrowsIn('a.mjs', body('throw new Error(\n      `no revision`,\n      { cause: error }\n    )'))
+  assert.deepEqual([kept.rethrows, kept.throwsAfter, kept.withoutCause], [1, 1, []])
+  assert.equal(rethrowsIn('a.mjs', body('throw new Error(`no revision`)')).withoutCause.length, 1)
+  assert.equal(rethrowsIn('a.mjs', body('throw new Error(`no revision`, { cause: other })')).withoutCause.length, 1)
+  assert.equal(rethrowsIn('a.mjs', body('return new Map()')).throwsAfter, 0)
+})
 
 test('the scan refuses a child process that is not bounded', () => {
   const head = "import { execFileSync as run, spawn } from 'node:child_process'\n"
@@ -131,13 +216,44 @@ test('the scan refuses a child process that is not bounded', () => {
   assert.deepEqual(problemsIn('a.mjs', `${head}${limits}/x/.exec('a'); other('git')`), [])
   assert.match(problemsIn('a.mjs', `${head}run('git', [], CHILD_LIMITS)`).join('\n'), /no CHILD_LIMITS constant/)
   const slow = "const CHILD_LIMITS = { timeout: 600_000, killSignal: 'SIGKILL' };\n"
-  assert.match(problemsIn('a.mjs', `${head}${slow}run('git', [], CHILD_LIMITS)`).join('\n'), /timeout between/)
+  assert.match(problemsIn('a.mjs', `${head}${slow}run('git', [], CHILD_LIMITS)`).join('\n'), /timeout of 30000 ms/)
   const term = "const CHILD_LIMITS = { timeout: 30_000, killSignal: 'SIGTERM' };\n"
   assert.match(problemsIn('a.mjs', `${head}${term}run('git', [], CHILD_LIMITS)`).join('\n'), /SIGKILL/)
   const typed = "const CHILD_LIMITS = { timeout: 60_000, killSignal: 'SIGKILL' } as const;\n"
-  assert.deepEqual(problemsIn('a.ts', `${head}${typed}run('git', [], CHILD_LIMITS)`), [])
+  assert.deepEqual(problemsIn('a.spec.ts', `${head}${typed}run('git', [], CHILD_LIMITS)`), [])
+  assert.match(problemsIn('a.ts', `${head}${typed}run('git', [], CHILD_LIMITS)`).join('\n'), /timeout of 30000 ms/)
   const namespace = "import * as cp from 'node:child_process'\ncp.spawnSync('git')"
   assert.match(problemsIn('a.mjs', namespace).join('\n'), /import the starters by name/)
+  const refused = {
+    'a require': "const { spawnSync } = require('node:child_process')",
+    'a createRequire': "import { createRequire } from 'node:module'\ncreateRequire(import.meta.url)('child_process').spawnSync('git')",
+    'a dynamic import': "const { spawnSync } = await import('node:child_process')",
+    'a default import': "import cp from 'child_process'"
+  }
+  for (const [name, source] of Object.entries(refused)) {
+    assert.match(problemsIn('a.mjs', source).join('\n'), /import the starters by name/, name)
+  }
+  const aliases = [
+    'const run = spawn',
+    'const runs = [spawn]',
+    'const { x } = { spawn }',
+    'call(spawn)'
+  ]
+  for (const alias of aliases) {
+    assert.match(problemsIn('a.mjs', `${head}${limits}${alias}`).join('\n'), /spawn is used without being called/, alias)
+  }
+  const overridden = [
+    "run('git', [], { ...CHILD_LIMITS, timeout: 0 })",
+    "run('git', [], { ...CHILD_LIMITS, killSignal: 'SIGTERM' })",
+    "run('git', [], { ...CHILD_LIMITS, ['timeout']: 0 })",
+    "run('git', [], { ...CHILD_LIMITS, ...other })"
+  ]
+  for (const call of overridden) {
+    assert.match(problemsIn('a.mjs', `${head}${limits}${call}`).join('\n'), /something after it overrides/, call)
+  }
+  assert.deepEqual(problemsIn('a.mjs', `${head}${limits}run('git', [], { timeout: 0, ...CHILD_LIMITS, cwd: '.' })`), [])
+  assert.deepEqual(problemsIn('a.mjs', `${head}${limits}run('git', [], { ...CHILD_LIMITS, timeout: 20_000 })`), [])
+  assert.match(problemsIn('a.mjs', `${head}${limits}run('git', [], { ...CHILD_LIMITS, timeout: 31_000 })`).join('\n'), /overrides/)
 })
 
 /**

@@ -12,7 +12,10 @@ A script or a spec that every library copies, kept here once so that a copy that
   and `killSignal: 'SIGKILL'`: 30 s in a script, 60 s in a spec.
   SIGKILL, because a child can ignore the default SIGTERM and then outlast the limit. A script lets the
   `ETIMEDOUT` error end it rather than reading a git failure as a missing baseline, and a spec reads `result.error`
-  before `result.status`. `template-child-limits.test.mjs` fails a call without the constant.
+  before `result.status`. A spec that starts a script with `spawn` sees a `null` close code and a `SIGKILL` signal, not
+  `ETIMEDOUT`. SIGKILL reaches only the child it was sent to, so the script's limit sits under the spec's: a script
+  whose `git` hangs fails at 30 s and kills that `git` itself, before the spec's 60 s would orphan it.
+  `template-child-limits.test.mjs` fails a call without the constant, or one that loosens it.
 - A copy is never reformatted to suit the library, since an edit breaks the comparison. A library whose Prettier or ESLint
   configuration differs from the template's (for example `trailingComma: 'all'`) lists the copied files in `.prettierignore` and
   in its ESLint ignores instead.
