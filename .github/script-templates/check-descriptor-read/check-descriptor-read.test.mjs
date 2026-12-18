@@ -14,6 +14,18 @@ import { afterEach, describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { descriptorReads } from './check-descriptor-read.mjs'
 
+/**
+ * Limits on every child process. A hung one is killed outright, since a child can ignore
+ * SIGTERM, and the call then fails with ETIMEDOUT.
+ */
+const CHILD_LIMITS = { timeout: 60_000, killSignal: 'SIGKILL' }
+
+/** A finished child run, or its error: a timeout fails the case by name, not as a bare status. */
+function checked(result) {
+  if (result.error) throw result.error
+  return result
+}
+
 const SCRIPT = fileURLToPath(new URL('./check-descriptor-read.mjs', import.meta.url))
 const roots = []
 
@@ -35,7 +47,12 @@ function run(files, ...args) {
     mkdirSync(join(root, dirname(path)), { recursive: true })
     writeFileSync(join(root, path), text)
   }
-  return spawnSync(process.execPath, [SCRIPT, '--root', root, ...args], { encoding: 'utf8' })
+  return checked(
+    spawnSync(process.execPath, [SCRIPT, '--root', root, ...args], {
+      ...CHILD_LIMITS,
+      encoding: 'utf8'
+    })
+  )
 }
 
 describe('a read of value, get or set', () => {

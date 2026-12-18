@@ -13,6 +13,18 @@ import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { growthOf, parseSuppressions } from './check-suppressions-baseline.mjs'
 
+/**
+ * Limits on every child process. A hung one is killed outright, since a child can ignore
+ * SIGTERM, and the call then fails with ETIMEDOUT.
+ */
+const CHILD_LIMITS = { timeout: 60_000, killSignal: 'SIGKILL' }
+
+/** A finished child run, or its error: a timeout fails the case by name, not as a bare status. */
+function checked(result) {
+  if (result.error) throw result.error
+  return result
+}
+
 const SCRIPT = fileURLToPath(new URL('./check-suppressions-baseline.mjs', import.meta.url))
 
 // A git hook exports GIT_DIR, GIT_INDEX_FILE and others. Left set, the fixtures' git commands would write to
@@ -101,7 +113,8 @@ describe('a file or rule name that holds a tab', () => {
   /** The same collision checked through the real command and git, where CI would meet it. */
   it('fails the command for a new suppression that shares a tab-joined key with a base one', () => {
     const root = mkdtempSync(join(tmpdir(), 'suppressions-'))
-    const git = (...args) => execFileSync('git', args, { cwd: root, stdio: 'ignore' })
+    const git = (...args) =>
+      execFileSync('git', args, { ...CHILD_LIMITS, cwd: root, stdio: 'ignore' })
     try {
       git('init', '-q')
       git('config', 'user.email', 'test@example.com')
@@ -110,9 +123,12 @@ describe('a file or rule name that holds a tab', () => {
       git('add', '-A')
       git('commit', '-q', '-m', 'base')
       writeFileSync(join(root, 'eslint-suppressions.json'), newText)
-      const result = spawnSync('node', [SCRIPT, '--root', root, '--base', 'HEAD'], {
-        encoding: 'utf8'
-      })
+      const result = checked(
+        spawnSync('node', [SCRIPT, '--root', root, '--base', 'HEAD'], {
+          ...CHILD_LIMITS,
+          encoding: 'utf8'
+        })
+      )
       assert.equal(result.status, 1)
     } finally {
       rmSync(root, { recursive: true, force: true })
@@ -124,7 +140,8 @@ describe('the command', () => {
   /** A repository whose first commit holds `committed` and whose working tree holds `working`. */
   function repository(committed, working) {
     const root = mkdtempSync(join(tmpdir(), 'suppressions-'))
-    const git = (...args) => execFileSync('git', args, { cwd: root, stdio: 'ignore' })
+    const git = (...args) =>
+      execFileSync('git', args, { ...CHILD_LIMITS, cwd: root, stdio: 'ignore' })
     git('init', '-q')
     git('config', 'user.email', 'test@example.com')
     git('config', 'user.name', 'test')
@@ -136,7 +153,9 @@ describe('the command', () => {
   }
 
   const run = (root, ...args) =>
-    spawnSync('node', [SCRIPT, '--root', root, ...args], { encoding: 'utf8' })
+    checked(
+      spawnSync('node', [SCRIPT, '--root', root, ...args], { ...CHILD_LIMITS, encoding: 'utf8' })
+    )
 
   /** A list longer than the pipe holds still reaches its end: exiting at once could cut it short. */
   it('prints the whole list before it exits, read late through a pipe', async () => {
@@ -144,7 +163,11 @@ describe('the command', () => {
     const counts = Object.fromEntries(Array.from({ length: count }, (_, i) => [`src/f${i}.ts`, 1]))
     const root = repository(baseline({}), baseline(counts))
     try {
-      const child = spawn(process.execPath, [SCRIPT, '--root', root, '--base', 'HEAD'])
+      const child = spawn(
+        process.execPath,
+        [SCRIPT, '--root', root, '--base', 'HEAD'],
+        CHILD_LIMITS
+      )
       const closed = new Promise((done) => child.on('close', (code) => done(code)))
       // Read nothing for a while, so the pipe fills the way it does in front of a slow reader.
       await new Promise((done) => setTimeout(done, 1500))
@@ -199,9 +222,12 @@ describe('the command', () => {
     try {
       symlinkSync(dirname(SCRIPT), join(root, 'linked'), 'dir')
       const linked = join(root, 'linked', 'check-suppressions-baseline.mjs')
-      const result = spawnSync(process.execPath, [linked, '--root', root, '--base', 'HEAD'], {
-        encoding: 'utf8'
-      })
+      const result = checked(
+        spawnSync(process.execPath, [linked, '--root', root, '--base', 'HEAD'], {
+          ...CHILD_LIMITS,
+          encoding: 'utf8'
+        })
+      )
       assert.equal(result.status, 1)
       assert.match(result.stderr, /the base revision has 2/)
     } finally {
@@ -212,10 +238,12 @@ describe('the command', () => {
   /** Importing the module for its functions must not start the gate, print or fail the process. */
   it('does not run when it is only imported', () => {
     const importer = `await import(${JSON.stringify(new URL('./check-suppressions-baseline.mjs', import.meta.url).href)})`
-    const result = spawnSync(
-      process.execPath,
-      ['--input-type=module', '-e', importer, 'no-such-file'],
-      { cwd: tmpdir(), encoding: 'utf8' }
+    const result = checked(
+      spawnSync(process.execPath, ['--input-type=module', '-e', importer, 'no-such-file'], {
+        ...CHILD_LIMITS,
+        cwd: tmpdir(),
+        encoding: 'utf8'
+      })
     )
     assert.equal(result.status, 0)
     assert.equal(result.stdout + result.stderr, '')

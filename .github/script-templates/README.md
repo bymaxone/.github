@@ -8,6 +8,11 @@ A script or a spec that every library copies, kept here once so that a copy that
   [`script-adopters.txt`](../script-adopters.txt) in a pull request here. `script-family-check.yml` then
   compares its copy with the template every week.
 - Data a template reads (a baseline, a list of exclusions) stays in the library and is not compared.
+- Every child process a template starts, in a script or in a spec, carries `CHILD_LIMITS`, a constant at the top of the
+  file with a `timeout` and `killSignal: 'SIGKILL'`: 30 s in a script, 60 s in a spec, over a slowest measured call
+  of 1.5 s. SIGKILL, because a child can ignore the default SIGTERM and then outlast the limit. A script lets the
+  `ETIMEDOUT` error end it rather than reading a git failure as a missing baseline, and a spec reads `result.error`
+  before `result.status`. `template-child-limits.test.mjs` fails a call without the constant.
 - A copy is never reformatted to suit the library, since an edit breaks the comparison. A library whose Prettier or ESLint
   configuration differs from the template's (for example `trailingComma: 'all'`) lists the copied files in `.prettierignore` and
   in its ESLint ignores instead.

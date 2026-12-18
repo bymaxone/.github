@@ -12,6 +12,18 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
+/**
+ * Limits on every child process. A hung one is killed outright, since a child can ignore
+ * SIGTERM, and the call then fails with ETIMEDOUT.
+ */
+const CHILD_LIMITS = { timeout: 60_000, killSignal: 'SIGKILL' } as const
+
+/** A finished child run, or its error: a timeout fails the case by name, not as a bare status. */
+function checked<T extends { readonly error?: Error }>(result: T): T {
+  if (result.error) throw result.error
+  return result
+}
+
 const SCRIPT = resolve(__dirname, '..', 'scripts', 'check-spec-headers.mjs')
 const REPO_ROOT = resolve(__dirname, '..')
 
@@ -42,22 +54,24 @@ const HEADERLESS = 'import x from "x"\n'
 function scratch(files: Record<string, string>): string {
   const root = mkdtempSync(join(tmpdir(), 'spec-headers-spec-'))
   roots.push(root)
-  execFileSync('git', ['init', '-q'], { cwd: root, env: ENV })
+  execFileSync('git', ['init', '-q'], { ...CHILD_LIMITS, cwd: root, env: ENV })
   for (const [path, text] of Object.entries(files)) {
     mkdirSync(dirname(join(root, path)), { recursive: true })
     writeFileSync(join(root, path), text)
   }
-  execFileSync('git', ['add', '-A'], { cwd: root, env: ENV })
+  execFileSync('git', ['add', '-A'], { ...CHILD_LIMITS, cwd: root, env: ENV })
   return root
 }
 
 /** Runs the gate in `root` against a baseline file holding `baselineText`. */
 function run(root: string, baselineText: string, ...args: string[]): Result {
   writeFileSync(join(root, 'baseline.json'), baselineText)
-  const result = spawnSync(
-    process.execPath,
-    [SCRIPT, '--root', root, '--baseline', join(root, 'baseline.json'), ...args],
-    { encoding: 'utf8', env: ENV }
+  const result = checked(
+    spawnSync(
+      process.execPath,
+      [SCRIPT, '--root', root, '--baseline', join(root, 'baseline.json'), ...args],
+      { ...CHILD_LIMITS, encoding: 'utf8', env: ENV }
+    )
   )
   return { status: result.status, output: `${result.stdout}${result.stderr}` }
 }
@@ -81,16 +95,18 @@ describe('check-spec-headers', () => {
       writeFileSync(join(root, 'baseline.json'), '{"files":[]}')
       symlinkSync(dirname(SCRIPT), join(root, 'linked'), 'dir')
 
-      const result = spawnSync(
-        process.execPath,
-        [
-          join(root, 'linked', 'check-spec-headers.mjs'),
-          '--root',
-          root,
-          '--baseline',
-          join(root, 'baseline.json')
-        ],
-        { encoding: 'utf8', env: ENV }
+      const result = checked(
+        spawnSync(
+          process.execPath,
+          [
+            join(root, 'linked', 'check-spec-headers.mjs'),
+            '--root',
+            root,
+            '--baseline',
+            join(root, 'baseline.json')
+          ],
+          { ...CHILD_LIMITS, encoding: 'utf8', env: ENV }
+        )
       )
 
       expect(result.status).toBe(1)
@@ -102,10 +118,13 @@ describe('check-spec-headers', () => {
     it('does not run when it is only imported', () => {
       const importer = `await import(${JSON.stringify(pathToFileURL(SCRIPT).href)})`
 
-      const result = spawnSync(
-        process.execPath,
-        ['--input-type=module', '-e', importer, 'no-such-file'],
-        { cwd: tmpdir(), encoding: 'utf8', env: ENV }
+      const result = checked(
+        spawnSync(process.execPath, ['--input-type=module', '-e', importer, 'no-such-file'], {
+          ...CHILD_LIMITS,
+          cwd: tmpdir(),
+          encoding: 'utf8',
+          env: ENV
+        })
       )
 
       expect(result.status).toBe(0)
@@ -286,10 +305,13 @@ describe('check-spec-headers', () => {
     // Scenario: this repository's own tracked specs against the baseline it ships. Expected: pass. Why: the
     // baseline is the repository's own inherited list, whatever it holds, and it must stay exactly current.
     it('holds for this repository against its own shipped baseline', () => {
-      const result = spawnSync(process.execPath, [SCRIPT, '--root', REPO_ROOT], {
-        encoding: 'utf8',
-        env: ENV
-      })
+      const result = checked(
+        spawnSync(process.execPath, [SCRIPT, '--root', REPO_ROOT], {
+          ...CHILD_LIMITS,
+          encoding: 'utf8',
+          env: ENV
+        })
+      )
 
       expect({ status: result.status, output: `${result.stdout}${result.stderr}` }).toMatchObject({
         status: 0
@@ -338,8 +360,9 @@ describe('check-spec-headers', () => {
     it('fails an entry the base revision lacks and passes one it has', () => {
       const root = scratch({ 'src/old.spec.ts': HEADERLESS })
       writeFileSync(join(root, 'baseline.json'), '{"files":[]}')
-      execFileSync('git', ['add', '-A'], { cwd: root, env: ENV })
+      execFileSync('git', ['add', '-A'], { ...CHILD_LIMITS, cwd: root, env: ENV })
       execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'base'], {
+        ...CHILD_LIMITS,
         cwd: root,
         env: ENV
       })
@@ -351,14 +374,11 @@ describe('check-spec-headers', () => {
         'src/old.spec.ts is on the baseline but the base revision does not have it'
       )
       writeFileSync(join(root, 'baseline.json'), '{"files":["src/old.spec.ts"]}')
-      execFileSync('git', ['add', '-A'], { cwd: root, env: ENV })
+      execFileSync('git', ['add', '-A'], { ...CHILD_LIMITS, cwd: root, env: ENV })
       execFileSync(
         'git',
         ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'listed'],
-        {
-          cwd: root,
-          env: ENV
-        }
+        { ...CHILD_LIMITS, cwd: root, env: ENV }
       )
       expect(run(root, '{"files":["src/old.spec.ts"]}', '--base', 'HEAD').status).toBe(0)
     })
@@ -369,6 +389,7 @@ describe('check-spec-headers', () => {
     it('treats a base revision without the baseline file as an empty baseline', () => {
       const root = scratch({ 'src/old.spec.ts': HEADERLESS })
       execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'base'], {
+        ...CHILD_LIMITS,
         cwd: root,
         env: ENV
       })
@@ -393,6 +414,7 @@ describe('check-spec-headers', () => {
         'pkg/baseline.json': '{"files":["src/old.spec.ts"]}'
       })
       execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'base'], {
+        ...CHILD_LIMITS,
         cwd: top,
         env: ENV
       })
@@ -431,7 +453,7 @@ describe('check-spec-headers', () => {
  * does, so a run that exits before its output is written loses the rest.
  */
 async function runReadLate(args: string[]): Promise<Result> {
-  const child = spawn(process.execPath, [SCRIPT, ...args], { env: ENV })
+  const child = spawn(process.execPath, [SCRIPT, ...args], { ...CHILD_LIMITS, env: ENV })
   const closed = new Promise<number | null>((done) => {
     child.on('close', done)
   })
