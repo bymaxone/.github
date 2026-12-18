@@ -108,6 +108,19 @@ for (const file of FILES) {
   })
 }
 
+for (const file of FILES) {
+  test(`${file} keeps the caught error as the cause of the error it throws after a timeout rethrow`, () => {
+    const source = readFileSync(join(TEMPLATES, file), 'utf8')
+    const throwsAfter = [
+      ...source.matchAll(/code === 'ETIMEDOUT'\) throw error\n\s*(throw new Error\([^\n]*)/g)
+    ].map((match) => match[1])
+    assert.deepEqual(
+      throwsAfter.filter((line) => !line.includes('{ cause: error }')),
+      []
+    )
+  })
+}
+
 test('the scan refuses a child process that is not bounded', () => {
   const head = "import { execFileSync as run, spawn } from 'node:child_process'\n"
   const limits = "const CHILD_LIMITS = { timeout: 30_000, killSignal: 'SIGKILL' };\n"
