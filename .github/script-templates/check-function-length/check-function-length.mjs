@@ -315,7 +315,7 @@ function baselineAt(root, ref, path) {
     })
   } catch (error) {
     if (error.code === 'ETIMEDOUT') throw error
-    throw new Error(`${ref}: not a revision in this repository`)
+    throw new Error(`${ref}: not a revision in this repository`, { cause: error })
   }
   // `./` reads the path from `root`; without it git reads it from the top of the repository.
   const spec = `${ref}:./${relative(root, path).split('\\').join('/')}`
