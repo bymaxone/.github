@@ -448,8 +448,8 @@ minutes in a comment beside the value. Size `concurrency` per shard from the pea
 out-of-memory restart of a worker as the target. Each shard raises the runner's swap to at most
 8 GiB when the disk can spare it, and the run summary gives each shard's lowest available memory,
 with a warning under 1 GiB. In its list of largest processes,
-`worker` is one sampled before any Stryker sandbox existed, and a test runner sampled as it starts can count as
-`checker`. With a checker configured, Stryker 9.6.1 treats
+`worker` is a Stryker worker sampled while none was inside a sandbox, before the runner moved into one or in a run
+that uses none, and a test runner sampled as it starts can count as `checker`. With a checker configured, Stryker 9.6.1 treats
 `concurrency` 1 and 2 alike: one checker and one test runner, then two test runners once checking ends.
 
 | Input             | Default                    | What it does                                                                      |

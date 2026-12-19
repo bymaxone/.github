@@ -2,6 +2,15 @@
 
 Releases before 1.25.1 are described on the [releases page](https://github.com/bymaxone/.github/releases).
 
+## 1.25.5
+
+- The comment above `CHILD_LIMITS` in the script and spec templates says what a killed child looks like in both
+  cases: a synchronous call fails with `ETIMEDOUT`, while an asynchronous `spawn` closes with a null code and the
+  signal `SIGKILL` and emits no error. It said only the first, which a reader of a `spawn` call would take for the
+  second. The README note on the `worker` label of the shard memory line now covers every sample taken while no
+  worker is inside a sandbox, not only one taken before a sandbox exists. No code, input or check name changes; a
+  repository that copies a template picks the comment up at its next recopy.
+
 ## 1.25.4
 
 - The release family check gains an own-shape mode for a repository whose `release.yml` is not the template's shape
