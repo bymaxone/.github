@@ -82,7 +82,14 @@ jobs:
       - uses: bymaxone/.github/.github/actions/setup-node-pnpm@v1
 
       - name: Run the fixture cold, as the single job does
-        run: pnpm mutation:full
+        run: |
+          # Stryker 10 on Node 26 aborts ("Zone Allocation failed") while it serializes a large mutant plan on V8's
+          # fast JSON.stringify path. NODE_OPTIONS refuses --no-json-stringify-fast-path, so a preload switches it off;
+          # only serialization changes, not the score.
+          preload="$RUNNER_TEMP/no-json-stringify-fast-path.cjs"
+          printf '%s\n' "require('node:v8').setFlagsFromString('--no-json-stringify-fast-path')" > "$preload"
+          export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--require=$preload"
+          pnpm mutation:full
 
       - name: Check the run ran every unit test
         uses: bymaxone/.github/.github/actions/mutation-inventory@v1
@@ -227,6 +234,12 @@ jobs:
           # includes fixture/test/workspace.spec.js, and that spec fails on any other new entry.
           creuse="$RUNNER_TEMP/control.reuse"
           sreuse="$RUNNER_TEMP/sharded.reuse"
+          # Stryker 10 on Node 26 aborts ("Zone Allocation failed") while it serializes a large mutant plan on V8's
+          # fast JSON.stringify path. NODE_OPTIONS refuses --no-json-stringify-fast-path, so a preload switches it off;
+          # only serialization changes, not the score.
+          preload="$RUNNER_TEMP/no-json-stringify-fast-path.cjs"
+          printf '%s\n' "require('node:v8').setFlagsFromString('--no-json-stringify-fast-path')" > "$preload"
+          export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--require=$preload"
           reuse() {
             mkdir -p reports
             cp "$1" reports/stryker-incremental.json
@@ -301,6 +314,12 @@ jobs:
           set -euo pipefail
           tools="$GITHUB_WORKSPACE/.github/scripts/mutation-shards"
           root="$GITHUB_WORKSPACE/selftest-wd"
+          # Stryker 10 on Node 26 aborts ("Zone Allocation failed") while it serializes a large mutant plan on V8's
+          # fast JSON.stringify path. NODE_OPTIONS refuses --no-json-stringify-fast-path, so a preload switches it off;
+          # only serialization changes, not the score.
+          preload="$RUNNER_TEMP/no-json-stringify-fast-path.cjs"
+          printf '%s\n' "require('node:v8').setFlagsFromString('--no-json-stringify-fast-path')" > "$preload"
+          export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--require=$preload"
           pkg="$root/pkg"
           mkdir -p "$pkg/app/[id]" "$pkg/app/(group)"
           git -C "$root" init -q

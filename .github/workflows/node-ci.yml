@@ -552,7 +552,14 @@ jobs:
             stryker-incremental-
       - name: Run Stryker mutation
         if: steps.changes.outputs.run == 'true'
-        run: pnpm mutation
+        run: |
+          # Stryker 10 on Node 26 aborts ("Zone Allocation failed") while it serializes a large mutant plan on V8's
+          # fast JSON.stringify path. NODE_OPTIONS refuses --no-json-stringify-fast-path, so a preload switches it off;
+          # only serialization changes, not the score.
+          preload="$RUNNER_TEMP/no-json-stringify-fast-path.cjs"
+          printf '%s\n' "require('node:v8').setFlagsFromString('--no-json-stringify-fast-path')" > "$preload"
+          export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--require=$preload"
+          pnpm mutation
       - name: Upload mutation reports
         if: always() && steps.changes.outputs.run == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
