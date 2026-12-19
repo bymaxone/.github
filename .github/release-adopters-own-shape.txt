@@ -4,3 +4,4 @@
 # step with the id `forward-only` ahead of the first `npm publish`, written by the repository against its own
 # outputs and tested there. One owner/name per line; add a repository in the PR that adds its step, so the
 # first run after it is green. A repository in both lists is an error.
+bymaxone/nest-database
