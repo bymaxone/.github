@@ -1,0 +1,6 @@
+# Repositories whose release.yml has its own shape and so cannot carry the template's forward-only step
+# verbatim (see release-adopters.txt for the others). The family check (release-family-check.yml) applies
+# every rule of the template to them except that step; in its place a job that holds the OIDC token must carry a
+# step with the id `forward-only` ahead of the first `npm publish`, written by the repository against its own
+# outputs and tested there. One owner/name per line; add a repository in the PR that adds its step, so the
+# first run after it is green. A repository in both lists is an error.
