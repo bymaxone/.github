@@ -13,6 +13,11 @@
 # comment next to the pin is not part of a parsed file and is not checked. The step is checked, not
 # proven to run. The summary names the commit read for each repository.
 #
+# A repository in .github/release-adopters-own-shape.txt has a release.yml of its own shape: it gets every rule
+# above except the template's forward-only step, which it replaces with a step whose id is `forward-only`, in each
+# job that holds the token and ahead of the first `npm publish`. It is the adopter's to write against its own
+# outputs and to test; here it is only required to be there, live, and ahead of the first publish.
+#
 # It also reads .github/workflows/ci.yml at the same commit: a job that calls node-lib-ci.yml with
 # `run-mutation: true` passes `mutation-inventory: enforce` and `mutation-dispatch: true`, and a job
 # that needs it calls mutation-dispatch.yml under the `if` that workflow's header shows. The workflow
@@ -77,4 +82,5 @@ jobs:
           set -euo pipefail
           node .github/scripts/release-family/check-family.mjs \
             --list .github/release-adopters.txt \
+            --own-shape-list .github/release-adopters-own-shape.txt \
             --template .github/workflow-templates/npm-release.yml

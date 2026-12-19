@@ -2,6 +2,16 @@
 
 Releases before 1.25.1 are described on the [releases page](https://github.com/bymaxone/.github/releases).
 
+## 1.25.4
+
+- The release family check gains an own-shape mode for a repository whose `release.yml` is not the template's shape
+  and cannot carry its forward-only step verbatim. Such a
+  repository goes in the new `release-adopters-own-shape.txt` and gets every rule of the check, the pin, the egress
+  list of a job that holds the token and `GH_TELEMETRY` included, except that step, which it replaces with a step whose
+  id is `forward-only`, live and ahead of the first `npm publish`. The check requires the step to be there and where it
+  stands, not what it runs: the repository writes that against its own outputs and tests it. The list starts empty, so
+  no adopter changes and no check name or input does.
+
 ## 1.25.3
 
 - Every step that starts Stryker switches off V8's fast `JSON.stringify` path first. Stryker 10 on Node 26 aborts

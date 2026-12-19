@@ -3,7 +3,7 @@
 // through node-lib-ci.yml enforces the mutation inventory, there and in the full run it dispatches.
 // Layer: CI tooling for release-family-check.yml.
 //
-//   node check-family.mjs --list <file> --template <file> [--summary <file>]
+//   node check-family.mjs --list <file> --template <file> [--own-shape-list <file>] [--summary <file>]
 //
 // The adopters are public repositories, so `gh api` with the job's own token is enough. Each file is
 // read through the contents API with `ref=<commit sha>`, resolved from the default branch first, so a
@@ -127,7 +127,7 @@ function checkCi(repo, sha, fetch) {
 }
 
 /** One result per repository: `{ repo, sha, problems }`. */
-export function checkFamily(repos, expectedSha, fetch = gh, forward = null, egress = null, telemetry = null) {
+export function checkFamily(repos, expectedSha, fetch = gh, forward = null, egress = null, telemetry = null, ownShape = []) {
   return repos.map((repo) => {
     const got = readRelease(repo, fetch);
     if (got.error) return { repo, sha: got.sha ?? '-', problems: [{ job: '-', code: got.error }] };
@@ -136,16 +136,16 @@ export function checkFamily(repos, expectedSha, fetch = gh, forward = null, egre
     const release =
       parsed.error !== undefined
         ? [{ job: '-', code: 'unparseable', detail: clean(parsed.error) }]
-        : checkRelease(parsed.workflow, expectedSha, forward, egress, telemetry);
-    return { repo, sha: got.sha, problems: [...release, ...checkCi(repo, got.sha, fetch)] };
+        : checkRelease(parsed.workflow, expectedSha, forward, egress, telemetry, ownShape.includes(repo));
+    return { repo, sha: got.sha, ownShape: ownShape.includes(repo), problems: [...release, ...checkCi(repo, got.sha, fetch)] };
   });
 }
 
 export function report(results, expectedSha) {
   const lines = [`Template harden-runner pin: ${expectedSha}`, ''];
-  for (const { repo, sha, problems } of results) {
+  for (const { repo, sha, problems, ownShape } of results) {
     const state = problems.length === 0 ? 'ok' : problems.map((p) => `${p.job}:${p.code}${p.detail ? ` (${p.detail})` : ''}`).join(', ');
-    lines.push(`- ${repo} @ ${sha}: ${state}`);
+    lines.push(`- ${repo}${ownShape ? ' (own shape)' : ''} @ ${sha}: ${state}`);
   }
   return lines.join('\n');
 }
@@ -166,7 +166,11 @@ export function main(argv, env = process.env) {
   if (!egress) throw new Error('The publish job of the template does not block egress with a list.');
   const telemetry = telemetryRule(parseWorkflow(readFileSync(args.template, 'utf8')));
   if (telemetry === null) throw new Error('The template sets no GH_TELEMETRY in its workflow-level env.');
-  const results = checkFamily(readList(readFileSync(args.list, 'utf8')), expected, gh, forward, egress, telemetry);
+  const template = readList(readFileSync(args.list, 'utf8'));
+  const own = args['own-shape-list'] === undefined ? [] : readList(readFileSync(args['own-shape-list'], 'utf8'));
+  const twice = own.filter((repo) => template.includes(repo));
+  if (twice.length > 0) throw new Error('A repository is in both adopter lists.');
+  const results = checkFamily([...template, ...own], expected, gh, forward, egress, telemetry, own);
   const text = report(results, expected);
   console.log(text);
   const out = args.summary ?? env.GITHUB_STEP_SUMMARY;

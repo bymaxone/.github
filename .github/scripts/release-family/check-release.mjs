@@ -14,6 +14,12 @@
 // downloads the build's artifact, with only the template's own steps ahead of it. A copy that keeps the name and changes what the step does differs, and
 // the template's own test of that script (forward-only.test.mjs) is then a test of every copy.
 //
+// An adopter whose release.yml has its own shape (its own jobs, no `build` job to take a version from) cannot carry
+// that step verbatim. For such an adopter, `ownShape`, the job that holds the token must instead carry a step with
+// the id `forward-only` (OWN_FORWARD_ID) ahead of the first `npm publish`, live like the template's. That the step
+// is there and where it stands is what is checked; what it does is the adopter's own test to prove, since a
+// downgrade check that nothing requires is one that can be dropped unseen (DEC-238). Every other rule stays.
+//
 // The workflow is read by a real YAML parser (Ruby's Psych, which the GitHub-hosted Ubuntu images
 // ship), not by line rules: quoted keys, flow style, comments, anchors and aliases are then the
 // parser's problem, and the rule is plain checks on the resulting object. A comment is not part of
@@ -128,6 +134,30 @@ function checkForwardStep(job, { step: forward, before }) {
   return codes;
 }
 
+/** The id of the forward-only step an own-shape adopter writes against its own outputs. */
+export const OWN_FORWARD_ID = 'forward-only';
+
+const PUBLISH = /\b(?:npm|pnpm|yarn)\s+publish\b/;
+
+/**
+ * What is wrong with the forward-only step of one own-shape job that holds the token, as codes.
+ *   `no-own-forward-step`          no step carries the id `forward-only`;
+ *   `own-forward-step-conditional` it carries `if` or `continue-on-error`, so it may not run or may fail unnoticed;
+ *   `no-publish-step`              no step runs `npm publish` (or pnpm or yarn), so there is nothing to place it before;
+ *   `own-forward-step-late`        it is the first publishing step or comes after it, so no step stands ahead of the publish.
+ */
+function checkOwnForwardStep(job) {
+  const steps = Array.isArray(job.steps) ? job.steps : [];
+  const at = steps.findIndex((s) => isObject(s) && s.id === OWN_FORWARD_ID);
+  if (at === -1) return ['no-own-forward-step'];
+  const codes = [];
+  if ('if' in steps[at] || 'continue-on-error' in steps[at]) codes.push('own-forward-step-conditional');
+  const publishAt = steps.findIndex((s) => isObject(s) && typeof s.run === 'string' && PUBLISH.test(s.run));
+  if (publishAt === -1) codes.push('no-publish-step');
+  else if (at >= publishAt) codes.push('own-forward-step-late');
+  return codes;
+}
+
 const isHardenRunner = (step) => stepUses(step).startsWith(`${ACTION}@`);
 
 /** Whether the step's `with` audits egress, or blocks it with a list of endpoints: a block with no list is not one. */
@@ -201,7 +231,7 @@ export function pinnedSha(workflow) {
  * `telemetry-differs` (given `telemetry`, the workflow-level `env` does not set `GH_TELEMETRY` to the template's value, job '-',
  * or a job's own `env` or one of its steps' `env` sets it to another value, the job's id).
  */
-export function checkRelease(workflow, expectedSha, forward = null, egress = null, telemetry = null) {
+export function checkRelease(workflow, expectedSha, forward = null, egress = null, telemetry = null, ownShape = false) {
   if (!isObject(workflow)) return [{ job: '-', code: 'unparseable' }];
   const problems = [];
   if (telemetry !== null) {
@@ -215,7 +245,10 @@ export function checkRelease(workflow, expectedSha, forward = null, egress = nul
       problems.push({ job: id, code: 'no-steps' });
       continue;
     }
-    if (forward && holdsIdToken(workflow, job)) for (const code of checkForwardStep(job, forward)) problems.push({ job: id, code });
+    if (holdsIdToken(workflow, job)) {
+      const codes = ownShape ? checkOwnForwardStep(job) : forward ? checkForwardStep(job, forward) : [];
+      for (const code of codes) problems.push({ job: id, code });
+    }
     const first = steps[0];
     if (!isHardenRunner(first)) {
       problems.push({ job: id, code: steps.slice(1).some(isHardenRunner) ? 'not-first' : 'missing' });
