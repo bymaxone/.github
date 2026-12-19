@@ -22,6 +22,7 @@ bymaxone/nest-queue stryker-scope
 bymaxone/nest-realtime stryker-scope
 bymaxone/nest-config check-spec-headers
 bymaxone/nest-config check-double-assertions
+bymaxone/nest-database check-double-assertions
 bymaxone/nest-config published-surface-links
 bymaxone/nest-config stryker-scope
 bymaxone/nest-core no-ai-attribution-caller
@@ -33,6 +34,7 @@ bymaxone/rust-auth no-ai-attribution-caller
 bymaxone/nest-logger no-ai-attribution-caller
 bymaxone/nest-logger check-suppressions-baseline
 bymaxone/nest-realtime check-suppressions-baseline
+bymaxone/nest-database check-suppressions-baseline
 bymaxone/nest-config commitlint-no-ai-attribution
 bymaxone/nest-logger commitlint-no-ai-attribution
 bymaxone/nest-cache commitlint-no-ai-attribution
@@ -65,13 +67,16 @@ bymaxone/nest-realtime check-trufflehog-version
 bymaxone/nest-subscription check-trufflehog-version
 bymaxone/nest-telemetry check-trufflehog-version
 bymaxone/nest-subscription check-dist-fresh
+bymaxone/nest-database check-dist-fresh
 bymaxone/nest-subscription check-function-length
+bymaxone/nest-database check-function-length
 bymaxone/nest-subscription commitlint-no-ai-attribution
 bymaxone/nest-subscription no-ai-attribution-caller
 bymaxone/nest-subscription check-abort-on-error
 bymaxone/nest-core check-spec-headers
 bymaxone/nest-core check-trufflehog-version
 bymaxone/nest-storage stryker-scope
+bymaxone/nest-database stryker-scope
 bymaxone/nest-ai-tokens git-env-isolation
 bymaxone/nest-auth git-env-isolation
 bymaxone/nest-cache git-env-isolation
@@ -83,6 +88,7 @@ bymaxone/nest-auth check-trufflehog-version
 bymaxone/nest-config check-trufflehog-version
 bymaxone/nest-queue check-trufflehog-version
 bymaxone/nest-logger published-surface-links
+bymaxone/nest-database published-surface-links
 bymaxone/nest-storage check-spec-headers
 bymaxone/nest-config check-descriptor-literals
 bymaxone/nest-ai-tokens check-abort-on-error
@@ -92,10 +98,13 @@ bymaxone/nest-notification check-trufflehog-version
 bymaxone/nest-storage check-trufflehog-version
 bymaxone/nest-cache check-trufflehog-version
 bymaxone/nest-logger check-trufflehog-version
+bymaxone/nest-database check-trufflehog-version
 bymaxone/nest-realtime check-spec-headers
+bymaxone/nest-database check-spec-headers
 bymaxone/nest-realtime commitlint-no-ai-attribution
 bymaxone/nest-storage commitlint-no-ai-attribution
 bymaxone/nest-ai-tokens commitlint-no-ai-attribution
+bymaxone/nest-database commitlint-no-ai-attribution
 bymaxone/nest-ai-tokens check-mutation-directives
 bymaxone/nest-auth check-mutation-directives
 bymaxone/nest-cache check-mutation-directives
@@ -112,6 +121,7 @@ bymaxone/nest-config git-env-isolation
 bymaxone/nest-realtime git-env-isolation
 bymaxone/nest-subscription git-env-isolation
 bymaxone/nest-telemetry git-env-isolation
+bymaxone/nest-database git-env-isolation
 bymaxone/icons check-file-length
 bymaxone/nest-ai-tokens check-file-length
 bymaxone/nest-auth check-file-length
@@ -125,4 +135,5 @@ bymaxone/nest-realtime check-file-length
 bymaxone/nest-storage check-file-length
 bymaxone/nest-subscription check-file-length
 bymaxone/nest-telemetry check-file-length
+bymaxone/nest-database check-file-length
 bymaxone/nest-database no-ai-attribution-caller
