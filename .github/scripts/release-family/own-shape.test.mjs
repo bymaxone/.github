@@ -50,6 +50,8 @@ test('a step of the adopter\'s own, with the id, ahead of the first publish, is 
 test('a guard that is missing, late, conditional, or with nothing to stand before is reported', () => {
   assert.deepEqual(codes(own(wf(PUBLISH))), ['publish:no-own-forward-step']);
   assert.deepEqual(codes(own(wf(PUBLISH + GUARD))), ['publish:own-forward-step-late']);
+  // The publish step carrying the id is no guard: nothing stands ahead of it, so it is reported as late.
+  assert.deepEqual(codes(own(wf(`      - name: Publish\n        id: ${OWN_FORWARD_ID}\n        run: npm publish "$RUNNER_TEMP/p.tgz" --provenance\n`))), ['publish:own-forward-step-late']);
   // The first publish decides, so a dry run ahead of the guard makes it late.
   assert.deepEqual(codes(own(wf(`      - name: Dry\n        run: npm publish --dry-run\n${GUARD}${PUBLISH}`))), ['publish:own-forward-step-late']);
   assert.deepEqual(codes(own(wf(GUARD.replace('        run:', '        if: github.event_name == \'push\'\n        run:') + PUBLISH))), ['publish:own-forward-step-conditional']);

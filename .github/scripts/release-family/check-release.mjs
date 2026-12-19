@@ -144,7 +144,7 @@ const PUBLISH = /\b(?:npm|pnpm|yarn)\s+publish\b/;
  *   `no-own-forward-step`          no step carries the id `forward-only`;
  *   `own-forward-step-conditional` it carries `if` or `continue-on-error`, so it may not run or may fail unnoticed;
  *   `no-publish-step`              no step runs `npm publish` (or pnpm or yarn), so there is nothing to place it before;
- *   `own-forward-step-late`        it comes after the first step that publishes.
+ *   `own-forward-step-late`        it is the first publishing step or comes after it, so no step stands ahead of the publish.
  */
 function checkOwnForwardStep(job) {
   const steps = Array.isArray(job.steps) ? job.steps : [];
@@ -154,7 +154,7 @@ function checkOwnForwardStep(job) {
   if ('if' in steps[at] || 'continue-on-error' in steps[at]) codes.push('own-forward-step-conditional');
   const publishAt = steps.findIndex((s) => isObject(s) && typeof s.run === 'string' && PUBLISH.test(s.run));
   if (publishAt === -1) codes.push('no-publish-step');
-  else if (at > publishAt) codes.push('own-forward-step-late');
+  else if (at >= publishAt) codes.push('own-forward-step-late');
   return codes;
 }
 
