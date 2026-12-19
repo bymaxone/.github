@@ -637,6 +637,12 @@ jobs:
           tools="$RUNNER_TEMP/mutation-pr-tools"
           plan="$RUNNER_TEMP/mutation-plan/plan.json"
           mkdir -p reports/mutation
+          # Stryker 10 on Node 26 aborts ("Zone Allocation failed") while it serializes a large mutant plan on V8's
+          # fast JSON.stringify path. NODE_OPTIONS refuses --no-json-stringify-fast-path, so a preload switches it off;
+          # only serialization changes, not the score.
+          preload="$RUNNER_TEMP/no-json-stringify-fast-path.cjs"
+          printf '%s\n' "require('node:v8').setFlagsFromString('--no-json-stringify-fast-path')" > "$preload"
+          export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--require=$preload"
           warm=()
           if [ -n "$RESTORED" ] && [ -f "$INCREMENTAL_FILE" ]; then
             cp -- "$INCREMENTAL_FILE" "reports/stryker-shard-$SHARD.json"

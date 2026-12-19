@@ -2,6 +2,15 @@
 
 Releases before 1.25.1 are described on the [releases page](https://github.com/bymaxone/.github/releases).
 
+## 1.25.3
+
+- Every step that starts Stryker switches off V8's fast `JSON.stringify` path first. Stryker 10 on Node 26 aborts
+  with `Zone Allocation failed` while it serializes the checker group request of a large mutant plan, and Node
+  refuses `--no-json-stringify-fast-path` inside `NODE_OPTIONS`, so a small preload written under `RUNNER_TEMP`
+  sets the flag and is appended to the job's own `NODE_OPTIONS`, never replacing it. Only serialization changes: the score is the same measurement. A test
+  scans every workflow and action for a line that starts Stryker and fails when one lacks the snippet before it, so a
+  new step cannot be missed. No input, no check name and no caller change.
+
 ## 1.25.2
 
 - Every child process the script templates start (the scripts, and the specs and tests that run them)

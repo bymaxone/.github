@@ -492,7 +492,14 @@ jobs:
 
       - name: Run the full mutation suite
         if: steps.changed.outputs.run == 'true'
-        run: ${{ inputs.full-command }}
+        run: |
+          # Stryker 10 on Node 26 aborts ("Zone Allocation failed") while it serializes a large mutant plan on V8's
+          # fast JSON.stringify path. NODE_OPTIONS refuses --no-json-stringify-fast-path, so a preload switches it off;
+          # only serialization changes, not the score.
+          preload="$RUNNER_TEMP/no-json-stringify-fast-path.cjs"
+          printf '%s\n' "require('node:v8').setFlagsFromString('--no-json-stringify-fast-path')" > "$preload"
+          export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--require=$preload"
+          ${{ inputs.full-command }}
 
       - name: Check the mutation run ran every unit test
         # Before the baseline is saved, so that a report that cannot be read never becomes the
@@ -1023,6 +1030,13 @@ jobs:
           sample > "reports/shard-$SHARD.resources" &
           sampler=$!
           trap 'kill "$sampler" 2>/dev/null || true' EXIT
+
+          # Stryker 10 on Node 26 aborts ("Zone Allocation failed") while it serializes a large mutant plan on V8's
+          # fast JSON.stringify path. NODE_OPTIONS refuses --no-json-stringify-fast-path, so a preload switches it off;
+          # only serialization changes, not the score.
+          preload="$RUNNER_TEMP/no-json-stringify-fast-path.cjs"
+          printf '%s\n' "require('node:v8').setFlagsFromString('--no-json-stringify-fast-path')" > "$preload"
+          export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--require=$preload"
 
           TIMEFORMAT='wall=%R user=%U sys=%S'
           { time pnpm exec stryker run ".stryker-shard-$SHARD.json" 2>&1 | tee "reports/shard-$SHARD.log"; } \
