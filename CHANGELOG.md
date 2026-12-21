@@ -2,6 +2,14 @@
 
 Releases before 1.25.1 are described on the [releases page](https://github.com/bymaxone/.github/releases).
 
+## 1.25.10
+
+- Every `step-security/harden-runner` pin moves from v2.24.0 (`a0aec960`) to v2.24.1 (`2729a7c6`), in
+  `.github/workflow-templates/npm-release.yml` and in this repository's own workflows, so the template and the repository
+  agree. The release family check compares an adopter's pin with the template's, so a library that has not taken the new
+  pin is reported `publish:stale-sha` until its next CI pull request does.
+  No input, job or check name changes.
+
 ## 1.25.9
 
 - `mutation-full.yml` prints one line in the single job (when it runs mutants) and in every shard job, after Node is set up:
