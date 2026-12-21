@@ -11,12 +11,11 @@ Releases before 1.25.1 are described on the [releases page](https://github.com/b
   worker is inside a sandbox, not only one taken before a sandbox exists. No code, input or check name changes; a
   repository that copies a template picks the comment up at its next recopy.
 - New script template `check-api-surface`, the gate that compares the built public declarations with the previous
-  published version. Ten libraries carried a copy that had drifted: eight treated a first release (npm `E404`) as a
-  failure of the check, nine ran the nested `npm pack` with the `npm_config_dry_run` of a publish, one allowed its
-  children 120 s with no shared limit, and the spec sat at three depths. The template is the union of those, with
-  `CHILD_LIMITS` on the child process and a comment saying why the baseline is strictly below the current version. A
-  spec that walks up to find the script replaces the three locations. Nothing changes for a repository until it
-  recopies, and `script-family-check` reports each adopter as differing until then.
+  published version. The libraries' copies had drifted: some treated a first release (npm `E404`) as a failure of the check, some ran
+  the nested `npm pack` with the `npm_config_dry_run` of a publish, and the spec sat at different depths. The template
+  handles the first two, puts `CHILD_LIMITS` on the child process, and says why the baseline is strictly below the
+  current version. A spec that walks up to find the script replaces the locations. Nothing changes for a repository until it
+  recopies.
 
 ## 1.25.4
 
