@@ -137,3 +137,13 @@ bymaxone/nest-subscription check-file-length
 bymaxone/nest-telemetry check-file-length
 bymaxone/nest-database check-file-length
 bymaxone/nest-database no-ai-attribution-caller
+bymaxone/nest-auth check-api-surface
+bymaxone/nest-cache check-api-surface
+bymaxone/nest-config check-api-surface
+bymaxone/nest-logger check-api-surface
+bymaxone/nest-queue check-api-surface
+bymaxone/nest-realtime check-api-surface
+bymaxone/nest-storage check-api-surface
+bymaxone/nest-telemetry check-api-surface
+bymaxone/nest-notification check-api-surface
+bymaxone/nest-subscription check-api-surface

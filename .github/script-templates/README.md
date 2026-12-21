@@ -35,6 +35,20 @@ A script or a spec that every library copies, kept here once so that a copy that
   the repository's name. The check reads that config as text: the exported object's own literal array of strings,
   with spreads of literal `const` arrays; any other form leaves the spec required.
 
+## check-api-surface
+
+Compares the built public declarations (`dist/**/*.d.ts` and `.d.cts`) with those of the previous published version,
+after both are normalized (comments, formatting and a redundant export alias are ignored), and always prints what
+differs. A difference fails unless the CHANGELOG section of the released version holds an "Apply to a derived backend"
+note. A package never published (`npm view` answers E404) has nothing to compare against and passes. The baseline is the
+highest stable version strictly below the one in `package.json`: the gate runs on the release PR, where that version is
+not published yet. Run by hand between releases it compares against the version before the published one, a superset
+of what changed. `--against <dir or tarball>` names a baseline instead. The nested `npm pack` runs without
+`npm_config_dry_run`, which `npm publish --dry-run` exports and which makes a pack write no file. The script needs
+`typescript`. Wire it as `"check:api-surface": "node scripts/check-api-surface.mjs"` and run it only on a release pull
+request, where the version in `package.json` moved. The spec finds the script by walking up from its own directory, so
+a library whose spec sat deeper (`test/tooling/`, `src/server/`) moves it to `src/check-api-surface.spec.ts` when it adopts.
+
 ## check-abort-on-error
 
 Fails when a spec boots Nest through `NestFactory` without `abortOnError: false` written in the options at the call:
@@ -375,6 +389,7 @@ reads the `file` of each entry; the reason is the line below.
 
 | Template | Spec files | Reason |
 | --- | --- | --- |
+| `check-api-surface` | `src/check-api-surface.spec.ts` | Runs `scripts/check-api-surface.mjs` as a child process and imports nothing from `src/`, so it judges no mutant. |
 | `check-abort-on-error` | none | Its test is `scripts/check-abort-on-error.test.mjs`, not a `src/` spec, so the mutation inventory does not list it. |
 | `check-descriptor-literals` | `src/check-descriptor-literals.spec.ts` | Runs `scripts/check-descriptor-literals.mjs` as a child process and imports nothing from `src/`, so it judges no mutant. |
 | `check-dist-fresh` | none | Its test is `scripts/check-dist-fresh.test.mjs`, not a `src/` spec, so the mutation inventory does not list it. |

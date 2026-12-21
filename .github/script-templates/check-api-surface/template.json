@@ -1,0 +1,12 @@
+{
+  "files": [
+    {
+      "source": "check-api-surface.mjs",
+      "target": "scripts/check-api-surface.mjs"
+    },
+    {
+      "source": "check-api-surface.spec.ts",
+      "target": "src/check-api-surface.spec.ts"
+    }
+  ]
+}
