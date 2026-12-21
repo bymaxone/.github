@@ -2,6 +2,11 @@
 
 Releases before 1.25.1 are described on the [releases page](https://github.com/bymaxone/.github/releases).
 
+## 1.25.11
+
+- `script-adopters.txt` lists nest-subscription as an adopter of `check-test-comments`, so `script-family-check` compares
+  its copy with the template; a missing copy is red. No input, job or check name changes.
+
 ## 1.25.10
 
 - Every `step-security/harden-runner` pin moves from v2.24.0 (`a0aec960`) to v2.24.1 (`2729a7c6`), in
