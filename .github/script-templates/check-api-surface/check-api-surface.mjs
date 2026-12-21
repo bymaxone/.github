@@ -64,6 +64,28 @@ const DECLARATION_FILE_RE = /\.d\.c?ts$/
 const STABLE_VERSION_RE = /^(\d+)\.(\d+)\.(\d+)$/
 
 /**
+ * Prints one statement without comments, with every string literal rewritten to one quote style.
+ * The printer keeps the quotes of the source, and a formatter or bundler that changes only them
+ * leaves the types as they were.
+ *
+ * @param {import('typescript').Printer} printer - Printer that drops comments.
+ * @param {import('typescript').Statement} statement - Statement of `source`.
+ * @param {import('typescript').SourceFile} source - File that holds `statement`.
+ * @returns {string} The statement's text.
+ */
+function printStatement(printer, statement, source) {
+  const requote = (context) => {
+    const visit = (node) =>
+      ts.isStringLiteral(node)
+        ? ts.factory.createStringLiteral(node.text, false)
+        : ts.visitEachChild(node, visit, context)
+    return (root) => ts.visitNode(root, visit)
+  }
+  const [rewritten] = ts.transform(statement, [requote]).transformed
+  return printer.printNode(ts.EmitHint.Unspecified, rewritten, source)
+}
+
+/**
  * Prints one declaration file in a form that ignores comments and formatting.
  *
  * @param {string} text - Contents of a `.d.ts` or `.d.cts` file.
@@ -90,7 +112,7 @@ export function normalizeDeclarations(text) {
         specifiers.push(JSON.stringify([typeOnly, local, element.name.text]))
       }
     } else {
-      kept.push(printer.printNode(ts.EmitHint.Unspecified, statement, source))
+      kept.push(printStatement(printer, statement, source))
     }
   }
   const directives = referenceDirectives(text)
@@ -173,7 +195,7 @@ export function declarationsByName(text) {
         )
       }
     } else {
-      add(statementName(statement), printer.printNode(ts.EmitHint.Unspecified, statement, source))
+      add(statementName(statement), printStatement(printer, statement, source))
     }
   }
   add('reference directives', referenceDirectives(text).join('\n'))

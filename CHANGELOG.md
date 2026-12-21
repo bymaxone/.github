@@ -2,6 +2,13 @@
 
 Releases before 1.25.1 are described on the [releases page](https://github.com/bymaxone/.github/releases).
 
+## 1.25.6
+
+- `check-api-surface` ignores the quote style of a string literal. The printer keeps the quotes of the source, so a
+  formatter or bundler that changed only `'ready'` to `"ready"` made the gate demand a compatibility note for a
+  release with identical types. A literal with a different value still fails. A repository that copies the template
+  picks the change up at its next recopy.
+
 ## 1.25.5
 
 - The comment above `CHILD_LIMITS` in the script and spec templates says what a killed child looks like in both
