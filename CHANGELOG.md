@@ -2,6 +2,13 @@
 
 Releases before 1.25.1 are described on the [releases page](https://github.com/bymaxone/.github/releases).
 
+## 1.25.9
+
+- `mutation-full.yml` prints one line in the single job (when it runs mutants) and in every shard job, after Node is set up:
+  `runtime node=<version> icu=<version> locale=<tag>`. Two runs that disagree about a mutant can now be told apart by
+  the Node, ICU and default locale each ran on. A new test fails when either job lacks the step or its command
+  stops printing the line. No input, job or check name changes.
+
 ## 1.25.8
 
 - The spec of the `check-api-surface` script template now opens with `@fileoverview` and `@layer` tags, so a library that recopies it passes its own `check-spec-headers` gate. A new test fails when any
