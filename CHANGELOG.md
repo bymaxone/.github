@@ -12,6 +12,9 @@ Releases before 1.25.1 are described on the [releases page](https://github.com/b
   The release family check reports an adopter whose `ci.yml` sets the input to a script its `release.yml` gate step does
   not call (`package-gates-differs`). No existing job, input or check name changes, and a caller that does not set the
   input gets no new job.
+- The gate step of `workflow-templates/npm-release.yml` now runs `pnpm check:package` instead of four commands. A library
+  that recopies the template must define `check:package` in the same pull request, running its old `check:exports`,
+  `check:runtime`, dogfood smoke test and `size` commands in that order, or its release fails.
 
 ## 1.25.6
 
