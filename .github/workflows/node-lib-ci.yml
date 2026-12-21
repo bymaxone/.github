@@ -48,6 +48,15 @@ on:
         description: Run the build job.
         type: boolean
         default: true
+      package-gates-command:
+        description: >-
+          Command that checks the packed package: the same one the library's release workflow runs in its
+          gate step on the tarball (a package.json script, so both call one thing). When set, a job
+          `package-gates` builds, packs with `npm pack --ignore-scripts` as the release does, puts a
+          copy of the tarball at `PACKAGE_TARBALL` and runs it. Empty (the default) skips the job. It runs
+          as a shell command, so pass a literal and never text taken from an event (a PR title, a branch name).
+        type: string
+        default: ''
       peer-latest:
         description: >-
           Space-separated names of declared peerDependencies to test at the newest version their
@@ -392,6 +401,48 @@ jobs:
           library-repo: ${{ inputs.library-repo }}
           post-install: ${{ inputs.post-install }}
       - run: ${{ inputs.build-command }}
+
+  # What the release workflow runs on the tarball (type resolution, the dogfood smoke test, the size
+  # budget) reads the packed package, not dist/, and no other job here packs. A gate that went stale
+  # in a release workflow therefore passed every pull request and failed the release. This job packs
+  # the checked-out commit the way the release does and runs the caller's command on the tarball.
+  package-gates:
+    name: Package gates
+    needs: install
+    if: inputs.package-gates-command != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: bymaxone/.github/.github/actions/setup-node-pnpm@v1
+        with:
+          node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version-file }}
+          library-repo: ${{ inputs.library-repo }}
+          post-install: ${{ inputs.post-install }}
+      - run: ${{ inputs.build-command }}
+      - name: Pack
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/package"
+          gate="$RUNNER_TEMP/gate"
+          mkdir -p "$out" "$gate"
+          # The build above is what is packed, so no lifecycle script runs here, as in the release.
+          npm pack --ignore-scripts --pack-destination "$out" > "$RUNNER_TEMP/pack.log" 2>&1 || { cat "$RUNNER_TEMP/pack.log"; exit 1; }
+          set -- "$out"/*.tgz
+          if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
+            echo "::error title=package-gates::Packing must produce exactly one tarball."
+            exit 1
+          fi
+          # The gates get a copy: one that installs dependencies freshly never has the packed file within reach.
+          cp "$1" "$gate/"
+          set -- "$gate"/*.tgz
+          echo "PACKAGE_TARBALL=$1" >> "$GITHUB_ENV"
+          tar -tzf "$1" | sed 's/^/  /'
+      - name: Gates on the package
+        run: ${{ inputs.package-gates-command }}
 
   # The lockfile holds one version of each peer, while a consumer installs whatever the
   # declared range allows. It can turn red on a day nothing in the repository changed, and an

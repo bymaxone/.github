@@ -525,3 +525,52 @@ test('the family check reports a repository whose release.yml lacks GH_TELEMETRY
   const codes = checkFamily(['o/good', 'o/bare'], SHA, fetch, null, null, TELEMETRY).map((r) => r.problems.filter((p) => p.code.startsWith('telemetry')).map((p) => `${p.job}:${p.code}`));
   assert.deepEqual(codes, [[], ['-:telemetry-differs']]);
 });
+
+// The gate step of a copy that reads the tarball, with the script lines it runs.
+const withGates = (lines) =>
+  template.replace(/ {10}pnpm check:package\n/, lines.map((line) => `          ${line}\n`).join(''));
+
+test('the template calls one script on the tarball, and the family check reads a ci.yml against it', () => {
+  const sha = 'a'.repeat(40);
+  const gated = (command) => caller(`      package-gates-command: ${command}\n`);
+  const releases = {
+    same: template,
+    runform: withGates(['pnpm run check:package']),
+    other: withGates(['pnpm check:exports', 'pnpm size']),
+    inline: withGates(['node scripts/dogfood-smoke-test.mjs']),
+    nostep: template.replace(/PACKAGE_TARBALL/g, 'OTHER_VARIABLE'),
+  };
+  const ci = {
+    same: gated('pnpm check:package'),
+    runform: gated('pnpm run check:package'),
+    other: gated('pnpm check:package'),
+    inline: gated('pnpm check:package'),
+    nostep: gated('pnpm check:package'),
+    chained: gated('pnpm check:exports && pnpm size'),
+    unset: caller('      run-build: true\n'),
+    empty: caller("      package-gates-command: ''\n"),
+  };
+  releases.chained = template;
+  releases.unset = withGates(['pnpm size']);
+  releases.empty = withGates(['pnpm size']);
+  const fetch = (args) => {
+    const [, repo, rest = ''] = /^repos\/o\/([a-z]+)\/?(.*)$/.exec(args[1]);
+    if (rest === '') return 'main\n';
+    if (rest === 'commits/main') return `${sha}\n`;
+    if (rest.startsWith('contents/.github/workflows/release.yml')) return releases[repo];
+    if (repo in ci) return ci[repo];
+    throw new Error('404');
+  };
+  const names = Object.keys(ci);
+  const got = checkFamily(names.map((name) => `o/${name}`), SHA, fetch).map((r) => [r.repo, r.problems.map((p) => `${p.job}:${p.code}`)]);
+  assert.deepEqual(got, [
+    ['o/same', []],
+    ['o/runform', []],
+    ['o/other', ['ci:package-gates-differs']],
+    ['o/inline', ['ci:package-gates-differs']],
+    ['o/nostep', ['ci:package-gates-no-release-step']],
+    ['o/chained', ['ci:package-gates-not-a-script']],
+    ['o/unset', []],
+    ['o/empty', []],
+  ]);
+});

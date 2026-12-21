@@ -24,6 +24,10 @@
 # that job dispatches declares `workflow_dispatch` and calls mutation-full.yml, in jobs with no `if` and
 # no `needs`, with `inventory: enforce` and the same inventory Jest config and exempt list.
 #
+# A job that passes `package-gates-command` to node-lib-ci.yml passes one `package.json` script (`pnpm <script>`), and the
+# step of release.yml that reads `PACKAGE_TARBALL` calls that same script, so the gate a pull request runs and the one
+# the release runs cannot drift apart.
+#
 # Not a gate on pull requests: it reads other repositories, so a red run is the signal that an adopter
 # needs a pull request, most often after the template's pin moved.
 name: release-family-check
