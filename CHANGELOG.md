@@ -2,6 +2,12 @@
 
 Releases before 1.25.1 are described on the [releases page](https://github.com/bymaxone/.github/releases).
 
+## 1.25.8
+
+- The spec of the `check-api-surface` script template now opens with `@fileoverview` and `@layer` tags, so a library that recopies it passes its own `check-spec-headers` gate. A new test fails when any
+  `*.spec.ts` under `script-templates` lacks either tag. A library that already recopied the spec byte for byte takes
+  the new header with its next recopy.
+
 ## 1.25.7
 
 - `node-lib-ci.yml` takes an optional input `package-gates-command` (default empty). When it is set, a new job
