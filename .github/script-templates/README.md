@@ -38,7 +38,7 @@ A script or a spec that every library copies, kept here once so that a copy that
 ## check-api-surface
 
 Compares the built public declarations (`dist/**/*.d.ts` and `.d.cts`) with those of the previous published version,
-after both are normalized (comments, formatting, a redundant export alias and how export lists are grouped are ignored), and always prints what
+after both are normalized (comments, formatting, the quote style of a string literal, a redundant export alias and how export lists are grouped are ignored), and always prints what
 differs. A difference fails unless the CHANGELOG section of the released version holds an "Apply to a derived backend"
 note. A package never published (`npm view` answers E404) has nothing to compare against and passes. The baseline is the
 highest stable version strictly below the one in `package.json`: the gate runs on the release PR, where that version is

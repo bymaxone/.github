@@ -114,6 +114,31 @@ describe('check-api-surface', () => {
     expect([run.status, run.stdout, run.stderr]).toEqual([0, '', ''])
   })
 
+  describe('the quote style of a string literal', () => {
+    const LITERAL = [
+      "export declare const mode: 'ready';",
+      "export declare function pick(key: 'a\\'b'): \"\\u00e9\\n\";",
+      ''
+    ].join('\n')
+
+    // Scenario: a formatter re-quotes literals, escaped quotes and escapes included.
+    // Rule: the types are unchanged, so the release passes with no note.
+    it('is not a change to the declarations', () => {
+      const requoted = LITERAL.replace("'ready'", '"ready"').replace("'a\\'b'", `"a'b"`)
+      const { status, output } = checkPair(LITERAL, requoted)
+      expect(status).toBe(0)
+      expect(output).toContain('no difference')
+    })
+
+    // Scenario: only the text between the quotes changes.
+    // Rule: a changed literal is a changed type, so the gate still fails without a note.
+    it('does not hide a changed literal value', () => {
+      const { status, output } = checkPair(LITERAL, LITERAL.replace("'ready'", '"waiting"'))
+      expect(status).toBe(1)
+      expect(output).toContain('Apply to a derived backend')
+    })
+  })
+
   describe('a change to the public declarations with no CHANGELOG note fails', () => {
     // Scenario: each row alters the type surface of a release. Rule: with no CHANGELOG note the gate fails.
     it.each([
