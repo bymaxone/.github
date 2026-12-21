@@ -95,8 +95,34 @@ function fullRunCodes(repo, sha, fetch, perPush, dispatcher) {
   return differs ? ['full-run-inventory-differs'] : [];
 }
 
+// A command that is one package.json script: `pnpm <script>` or `pnpm run <script>`.
+const SCRIPT_CALL = /^\s*pnpm\s+(?:run\s+)?([A-Za-z0-9:_.-]+)\s*$/;
+
+/** The package.json scripts the gate steps of a release workflow call: the steps that read `PACKAGE_TARBALL`. */
+function releaseGateScripts(release) {
+  const steps = Object.values(release?.jobs ?? {}).flatMap((job) => (Array.isArray(job?.steps) ? job.steps : []));
+  const gates = steps.filter((step) => String(step?.run ?? '').includes('PACKAGE_TARBALL'));
+  const called = gates.flatMap((step) => String(step.run).split('\n').map((line) => SCRIPT_CALL.exec(line)?.[1]));
+  return { gates: gates.length, scripts: new Set(called.filter(Boolean)) };
+}
+
+/**
+ * What is wrong with the `package-gates-command` a ci.yml job passes to node-lib-ci.yml: it must be one
+ * package.json script, and the release workflow's gate step on the tarball must call that same script, so
+ * the gate a pull request runs and the one the release runs cannot drift apart.
+ */
+function packageGatesCodes(job, release) {
+  const command = String(job.with?.['package-gates-command'] ?? '').trim();
+  if (command === '') return [];
+  const script = SCRIPT_CALL.exec(command)?.[1];
+  if (script === undefined) return ['package-gates-not-a-script'];
+  const { gates, scripts } = releaseGateScripts(release);
+  if (gates === 0) return ['package-gates-no-release-step'];
+  return scripts.has(script) ? [] : ['package-gates-differs'];
+}
+
 /** What is wrong, by job, with the way a ci.yml runs mutation through node-lib-ci.yml. */
-function checkCi(repo, sha, fetch) {
+function checkCi(repo, sha, fetch, release) {
   let text;
   try {
     text = readAt(repo, CI_PATH, sha, fetch);
@@ -114,8 +140,10 @@ function checkCi(repo, sha, fetch) {
         [job.needs].flat().includes(id) &&
         condition(job) === `!cancelled() && needs.${id}.outputs.mutation-full-needed == 'true'`,
     );
-  return jobs
-    .filter(([, job]) => String(job?.uses ?? '').startsWith(LIB_CI) && String(job.with?.['run-mutation']) === 'true')
+  const callers = jobs.filter(([, job]) => String(job?.uses ?? '').startsWith(LIB_CI));
+  const gateProblems = callers.flatMap(([id, job]) => packageGatesCodes(job, release).map((code) => ({ job: clean(id), code })));
+  const mutationProblems = callers
+    .filter(([, job]) => String(job.with?.['run-mutation']) === 'true')
     .flatMap(([id, job]) => {
       const codes = [];
       if (job.with['mutation-inventory'] !== 'enforce') codes.push('inventory-not-enforced');
@@ -124,6 +152,7 @@ function checkCi(repo, sha, fetch) {
       else codes.push(...new Set(dispatchers(id).flatMap(([, dispatcher]) => fullRunCodes(repo, sha, fetch, job, dispatcher))));
       return codes.map((code) => ({ job: clean(id), code }));
     });
+  return [...mutationProblems, ...gateProblems];
 }
 
 /** One result per repository: `{ repo, sha, problems }`. */
@@ -137,7 +166,7 @@ export function checkFamily(repos, expectedSha, fetch = gh, forward = null, egre
       parsed.error !== undefined
         ? [{ job: '-', code: 'unparseable', detail: clean(parsed.error) }]
         : checkRelease(parsed.workflow, expectedSha, forward, egress, telemetry, ownShape.includes(repo));
-    return { repo, sha: got.sha, ownShape: ownShape.includes(repo), problems: [...release, ...checkCi(repo, got.sha, fetch)] };
+    return { repo, sha: got.sha, ownShape: ownShape.includes(repo), problems: [...release, ...checkCi(repo, got.sha, fetch, parsed.error === undefined ? parsed.workflow : null)] };
   });
 }
 

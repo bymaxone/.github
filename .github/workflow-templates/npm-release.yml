@@ -187,10 +187,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/gate"
           cp "$RUNNER_TEMP/package/$TARBALL" "$RUNNER_TEMP/gate/$TARBALL"
           export PACKAGE_TARBALL="$RUNNER_TEMP/gate/$TARBALL"
-          pnpm check:exports
-          pnpm check:runtime
-          node scripts/dogfood-smoke-test.mjs
-          pnpm size
+          # Adapt: one package.json script that runs them all, so the caller's CI can pass the same script as
+          # `package-gates-command` to node-lib-ci.yml and a stale gate fails the pull request, not the release.
+          pnpm check:package
 
       - name: Upload the package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -2,6 +2,20 @@
 
 Releases before 1.25.1 are described on the [releases page](https://github.com/bymaxone/.github/releases).
 
+## 1.25.7
+
+- `node-lib-ci.yml` takes an optional input `package-gates-command` (default empty). When it is set, a new job
+  `package-gates` builds, packs the checked-out commit with `npm pack --ignore-scripts` as a release does, puts a copy
+  of the tarball at `PACKAGE_TARBALL` and runs the command. The gates of a release workflow that read the tarball (type
+  resolution, the dogfood smoke test, the size budget) ran nowhere else, so one that went stale passed every pull
+  request and failed the release. A library points both its release step and this input at one `package.json` script.
+  The release family check reports an adopter whose `ci.yml` sets the input to a script its `release.yml` gate step does
+  not call (`package-gates-differs`). No existing job, input or check name changes, and a caller that does not set the
+  input gets no new job.
+- The gate step of `workflow-templates/npm-release.yml` now runs `pnpm check:package` instead of four commands. A library
+  that recopies the template must define `check:package` in the same pull request, running its old `check:exports`,
+  `check:runtime`, dogfood smoke test and `size` commands in that order, or its release fails.
+
 ## 1.25.6
 
 - `check-api-surface` ignores the quote style of a string literal. The printer keeps the quotes of the source, so a
