@@ -517,7 +517,8 @@ console.log(String(previousVersion(['1.0.0'], '1.0.0')))`
       const bin = mkdtempSync(join(tmpdir(), 'api-surface-npm-'))
       roots.push(bin)
       writeFileSync(join(bin, 'npm'), `#!/bin/sh\necho '${stderr}' >&2\nexit 1\n`, { mode: 0o755 })
-      return { ...process.env, PATH: `${bin}:${process.env['PATH'] ?? ''}` }
+      const { PATH: inherited = '' } = process.env
+      return { ...process.env, PATH: `${bin}:${inherited}` }
     }
 
     // Scenario: a package never published has nothing to compare against. Rule: that is not a failure.
