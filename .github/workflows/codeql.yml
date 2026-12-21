@@ -143,7 +143,7 @@ jobs:
         # init action — but this one gates whether a security step executes at all,
         # and the bracket form removes the question rather than settling it.
         if: ${{ inputs['harden-runner'] }}
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           # Blocked only where the hosts were read from real runs: the `javascript-typescript` and
           # `actions` legs with `build-mode: none`, which fetches nothing of the caller's. Any other
