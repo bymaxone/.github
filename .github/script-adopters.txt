@@ -147,3 +147,4 @@ bymaxone/nest-storage check-api-surface
 bymaxone/nest-telemetry check-api-surface
 bymaxone/nest-notification check-api-surface
 bymaxone/nest-subscription check-api-surface
+bymaxone/nest-subscription check-test-comments
