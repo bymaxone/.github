@@ -2,6 +2,11 @@
 
 Releases before 1.25.1 are described on the [releases page](https://github.com/bymaxone/.github/releases).
 
+## 1.25.14
+
+- The `extract-release-notes` script-template takes the corrected header comment from nest-realtime: the workflow runs the
+  script after the verify step and before the pack and the publish. Comment only; the code is unchanged.
+
 ## 1.25.13
 
 - New script-template `extract-release-notes`, the script the `npm-release` workflow template already called and that
