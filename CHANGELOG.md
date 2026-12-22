@@ -6,8 +6,9 @@ Releases before 1.25.1 are described on the [releases page](https://github.com/b
 
 - `mutation-full.yml` warns, in the plan job, when the last default-branch run's slowest shard of the same call took 80% or more of
   `timeout-minutes` (`mutation-shards/last-run-timing.mjs`). At 95% or more, or when the timeout cut a shard short, the
-  warning also suggests a higher `shards` count. A warning only, never a failure; with no run or timings to compare it
-  prints one plain line instead (#319).
+  warning also names a higher `shards` count, or says to raise `timeout-minutes` when no count would fit. A warning
+  only, never a failure; without a warning it prints one plain line saying what was compared, or that nothing could be
+  (#319).
 - The shards also run Stryker's `progress-append-only` reporter, so a shard the timeout cancels shows in its log how far
   it got. No input, job or check name changes.
 
