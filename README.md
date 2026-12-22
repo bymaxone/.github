@@ -509,6 +509,11 @@ after `@`, `+` fails the plan, since no encoding makes those literal.
 Dispatch it on the default branch: on any other ref every job would be skipped, so a `guard` job fails the run
 with a message instead. Use scoped Stryker on the changed files for a pre-merge check.
 
+When `shards` is above 1, the plan job also compares the slowest shard of the last default-branch run, among the jobs of the same
+calling job, with `timeout-minutes`. It warns at 80% or more, and at 95% or more, or when the timeout cancelled a shard, it names
+the `shards` count that would bring the slowest shard back under 80%. It is a warning and never fails the run. A call with
+`shards` at 1 is not covered.
+
 The split is balanced by the time the last run that left a report measured (the newest recent completed run on the default branch that left one, whatever its conclusion): per file, the sum of the durations of
 its mutants that ran tests, plus a fixed cost for each mutant that is not `Ignored` (the type checker and the runner,
 which a duration does not hold). A mutant's `duration` is in the report of Stryker 10; a report without
