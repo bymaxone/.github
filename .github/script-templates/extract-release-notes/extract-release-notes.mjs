@@ -3,9 +3,9 @@
  * Release notes of one version, taken from the changelog (zero external dependencies).
  *
  * The GitHub Release body is the tag's own changelog section, so the notes a reader sees are the
- * ones reviewed in the release pull request. The release workflow runs this before the gates and the
- * publish: a version with no section stops the release before anything reaches the registry, and
- * there is no fallback text.
+ * ones reviewed in the release pull request. The release workflow runs this after the verify step
+ * and before the pack and the publish: a version with no section stops the release before anything
+ * reaches the registry, and there is no fallback text.
  *
  * The section is the lines under the heading that opens with `## [<version>]`, up to the next line
  * that opens with `## [`. The version is matched as a literal, so the dots in `1.2.5` match only
