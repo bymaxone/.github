@@ -137,11 +137,13 @@ jobs:
 
       - name: Verify (typecheck, lint, test, build)
         # Adapt: the script that runs the repository's own gates on the source tree and then builds
-        # from clean. The pack step runs no lifecycle script, so what this step builds is what is packed.
-        run: pnpm verify
+        # from clean. `prepublishOnly` is the script npm names for that purpose, and the pack step runs
+        # no lifecycle script, so what this step builds is what is packed.
+        run: pnpm prepublishOnly
 
       - name: Extract the release notes
-        # Before the pack step, which makes the directory read-only.
+        # Before the pack step, which makes the directory read-only. The script-template
+        # `extract-release-notes` writes the notes; an equivalent step of your own is fine.
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/package"

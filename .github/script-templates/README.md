@@ -254,6 +254,17 @@ empty baseline, so the change that introduces the file may list no suppression. 
 that already exist, remove them first, or merge the file with the gate wired without `--base` and add `--base` in a
 later change. A library copies the template byte for byte.
 
+## extract-release-notes
+
+Writes the notes of one version to standard output, taken from the changelog: the lines under the heading that opens
+with `## [<version>]`, up to the next line that opens with `## [`. The `npm-release` workflow template runs it before
+the pack step and writes the output to a file, so the GitHub Release body is the section reviewed in the release pull
+request and nothing inside the changelog reaches a shell. The version is matched as a literal (`1.2.1` does not open
+`1.2.14`, a dot matches only a dot) and only a heading's first bracket names its version. A version with no non-empty
+section, or a changelog that cannot be read, stops the release before anything reaches the registry, and the error
+never names the version, which comes from a tag name. Plain Node with no dependencies. Run it as
+`node scripts/extract-release-notes.mjs "${GITHUB_REF_NAME#v}" > "$RUNNER_TEMP/package/release-notes.md"`.
+
 ## check-test-comments
 
 Fails when a test call (`it`, `test`, with `.only`, `.skip`, `.todo`, `.concurrent`, `.failing` or `.each`) in a tracked
@@ -402,6 +413,7 @@ reads the `file` of each entry; the reason is the line below.
 | `check-spec-headers` | `src/check-spec-headers.spec.ts` | Runs `scripts/check-spec-headers.mjs` as a child process and imports nothing from `src/`, so it judges no mutant. |
 | `stryker-scope` | `src/stryker-scope.spec.ts` | Reads the repository's tsup and Stryker configuration and its source closure as files and imports nothing it mutates, so it judges no mutant. |
 | `check-suppressions-baseline` | none | Its test is `scripts/check-suppressions-baseline.test.mjs`, not a `src/` spec, so the mutation inventory does not list it. |
+| `extract-release-notes` | none | Its test is `extract-release-notes.test.mjs`, not a `src/` spec, so the mutation inventory does not list it. |
 | `check-test-comments` | none | Its test is `scripts/check-test-comments.test.mjs`, not a `src/` spec, so the mutation inventory does not list it. |
 | `commitlint-no-ai-attribution` | none | It ships a plugin and no spec, so the mutation inventory lists nothing for it. |
 | `no-ai-attribution-caller` | none | It ships a workflow and no spec, so the mutation inventory lists nothing for it. |

@@ -39,6 +39,16 @@ const ALLOWED = [
     'one fixed line when there is nothing to check'
   ],
   [
+    'script-templates/extract-release-notes/extract-release-notes.mjs',
+    "console.error('Usage: node scripts/extract-release-notes.mjs <version> [changelog]')",
+    'a usage error prints one short line before exit 2'
+  ],
+  [
+    'script-templates/extract-release-notes/extract-release-notes.mjs',
+    "console.error('The changelog has no non-empty section for this version.')",
+    'one fixed line when the version has no notes, and nothing was written to standard output'
+  ],
+  [
     'script-templates/check-dist-fresh/check-dist-fresh.mjs',
     ';(status === 0 ? console.log : console.error)(status === 0 ? message : `✖ ${message}`)',
     'the gate prints exactly one message line, whatever its status'
