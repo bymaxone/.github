@@ -122,3 +122,11 @@ test('without a call prefix nothing is compared', () => {
   assert.deepEqual(jobsOfCall(jobs, ''), []);
   assert.deepEqual(jobsOfCall(jobs, undefined), []);
 });
+
+test('a shard cancelled early, by hand say, keeps its measured duration and gives no timeout advice', () => {
+  const jobs = [{ name: 'full / Mutation shard (1)', conclusion: 'cancelled', minutes: 2 }];
+  const found = assessLastRun(jobs, 350, 12);
+  assert.equal(found.tier, 'none');
+  assert.equal(found.cutShort, false);
+  assert.equal(found.minutes, 2);
+});

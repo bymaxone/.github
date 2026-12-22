@@ -22,12 +22,13 @@ export const STRONG_AT = 0.95;
 export const MAX_SHARDS = 20;
 
 const MUTATION_JOB = /Mutation shard \(\d+\)|Full mutation run/;
-const CUT_SHORT = new Set(['cancelled', 'timed_out']);
 
 /**
  * `jobs` is `[{ name, conclusion, minutes }]` for the jobs of one run. Returns null when the run says nothing
  * (no mutation job, or no usable timeout), else `{ tier: 'none' | 'warn' | 'strong', job, minutes, timeoutMinutes,
- * cutShort, shardsToFit }`. A job cancelled or timed out counts as exactly the timeout, the least it can have cost.
+ * cutShort, shardsToFit }`. A job that timed out, or was cancelled after STRONG_AT of the timeout, counts as exactly the
+ * timeout, the least it can have cost; one cancelled earlier (by hand, say) keeps its measured duration, since nothing
+ * shows the timeout was the cause.
  * `shardsToFit` is null when no `shards` count up to MAX_SHARDS brings the slowest shard under WARN_AT.
  */
 export function assessLastRun(jobs, timeoutMinutes, shards) {
@@ -35,7 +36,8 @@ export function assessLastRun(jobs, timeoutMinutes, shards) {
   const mutation = jobs.filter((j) => MUTATION_JOB.test(j.name) && Number.isFinite(j.minutes));
   if (mutation.length === 0) return null;
   const measured = mutation.map((j) => {
-    const cutShort = CUT_SHORT.has(j.conclusion);
+    const cutShort =
+      j.conclusion === 'timed_out' || (j.conclusion === 'cancelled' && j.minutes >= STRONG_AT * timeoutMinutes);
     return { job: j.name, cutShort, minutes: cutShort ? timeoutMinutes : j.minutes };
   });
   const slowest = measured.reduce((a, b) => (b.minutes > a.minutes ? b : a));
