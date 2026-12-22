@@ -273,7 +273,7 @@ test('buildShardConfig removes only the break threshold and keeps the rest of th
   assert.equal(config.testRunner, 'jest');
   assert.equal(config.incrementalFile, 'reports/stryker-shard-2.json');
   assert.equal(config.jsonReporter.fileName, 'reports/mutation/shard-2.json');
-  assert.deepEqual(config.reporters, ['json', 'clear-text']);
+  assert.deepEqual(config.reporters, ['json', 'clear-text', 'progress-append-only']);
   assert.equal(config.force, true);
   assert.deepEqual(base.thresholds, { high: 90, low: 80, break: 100 }, 'the caller config is not mutated');
   assert.equal(buildShardConfig(base, { files: [] }, 1, 0).concurrency, 4, '0 keeps the caller value');

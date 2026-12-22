@@ -12,7 +12,9 @@
 //                   already holds (the per-pull-request job restores a baseline into it)
 //   incrementalFile one file per shard, so shards never share state
 //   jsonReporter    one report per shard
-//   reporters       json plus clear-text: no html, which nothing downstream reads
+//   reporters       json, clear-text and progress-append-only (a line with the mutants tested and the time
+//                   elapsed per step of progress, so a shard cancelled by the timeout shows where it stopped):
+//                   no html, which nothing downstream reads
 //   thresholds      `break` removed: a slice scores only itself, and the caller's break is
 //                   enforced once, on the merged score
 import { writeFileSync, existsSync, realpathSync } from 'node:fs';
@@ -27,7 +29,7 @@ export function buildShardConfig(base, slice, index, concurrency, warm = false) 
   else config.force = true;
   config.incrementalFile = `reports/stryker-shard-${index}.json`;
   config.jsonReporter = { ...(base.jsonReporter ?? {}), fileName: `reports/mutation/shard-${index}.json` };
-  config.reporters = ['json', 'clear-text'];
+  config.reporters = ['json', 'clear-text', 'progress-append-only'];
   if (base.thresholds) {
     const { break: _break, ...rest } = base.thresholds;
     config.thresholds = rest;
