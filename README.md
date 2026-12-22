@@ -510,8 +510,8 @@ Dispatch it on the default branch: on any other ref every job would be skipped, 
 with a message instead. Use scoped Stryker on the changed files for a pre-merge check.
 
 The split is balanced by the time the last run that left a report measured (the newest recent completed run on the default branch that left one, whatever its conclusion): per file, the sum of the durations of
-its mutants that ran tests, plus 4 s for each mutant that is not `Ignored` (the type checker and the runner, which a
-duration does not hold: on one run, shards of equal summed duration took 1h27 to over 5h50). A mutant's `duration` is in the report of Stryker 10; a report without
+its mutants that ran tests, plus a fixed cost for each mutant that is not `Ignored` (the type checker and the runner,
+which a duration does not hold). A mutant's `duration` is in the report of Stryker 10; a report without
 durations (Stryker 9) is balanced by the test executions its mutants cost (`testsCompleted`), and a
 report with neither by the number of mutants that cost a test run. With durations or test executions,
 a file the report gives no weight takes the median of the others.

@@ -4,11 +4,10 @@ Releases before 1.25.1 are described on the [releases page](https://github.com/b
 
 ## 1.25.12
 
-- `mutation-full.yml` balances the shards by the last run's summed mutant duration plus a fixed 4 s for every mutant
+- `mutation-full.yml` balances the shards by the last run's summed mutant duration plus a fixed cost for every mutant
   that is not `Ignored` (`MUTANT_OVERHEAD_MS` in `mutation-shards/plan.mjs`), and weighs the ranges of a split file in
   the same unit. The duration alone omitted what each mutant costs the checker and the runner, so shards of equal
-  weight ran 1h27 to over 5h50 (#317). On the shard reports of three libraries the blend predicted wall time with a
-  lower mean error than the duration or the mutant count alone. No input, job or check name changes.
+  summed duration ran very different wall times (#317). No input, job or check name changes.
 
 ## 1.25.11
 
