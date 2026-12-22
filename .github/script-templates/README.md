@@ -263,9 +263,7 @@ request and nothing inside the changelog reaches a shell. The version is matched
 `1.2.14`, a dot matches only a dot) and only a heading's first bracket names its version. A version with no non-empty
 section, or a changelog that cannot be read, stops the release before anything reaches the registry, and the error
 never names the version, which comes from a tag name. Plain Node with no dependencies. Run it as
-`node scripts/extract-release-notes.mjs "${GITHUB_REF_NAME#v}" > "$RUNNER_TEMP/package/release-notes.md"`. A library
-whose own step does the same may keep it: the template lists only the script, so `script-family-check` compares that
-one file, and the test in the template directory is for this repository's suite and an adopter that wants it.
+`node scripts/extract-release-notes.mjs "${GITHUB_REF_NAME#v}" > "$RUNNER_TEMP/package/release-notes.md"`.
 
 ## check-test-comments
 
@@ -415,7 +413,7 @@ reads the `file` of each entry; the reason is the line below.
 | `check-spec-headers` | `src/check-spec-headers.spec.ts` | Runs `scripts/check-spec-headers.mjs` as a child process and imports nothing from `src/`, so it judges no mutant. |
 | `stryker-scope` | `src/stryker-scope.spec.ts` | Reads the repository's tsup and Stryker configuration and its source closure as files and imports nothing it mutates, so it judges no mutant. |
 | `check-suppressions-baseline` | none | Its test is `scripts/check-suppressions-baseline.test.mjs`, not a `src/` spec, so the mutation inventory does not list it. |
-| `extract-release-notes` | none | Its test is `extract-release-notes.test.mjs` in the template and `src/extract-release-notes.spec.ts` in its adopter, not a template-wide `src/` spec, so the mutation inventory does not list it. |
+| `extract-release-notes` | none | Its test is `extract-release-notes.test.mjs`, not a `src/` spec, so the mutation inventory does not list it. |
 | `check-test-comments` | none | Its test is `scripts/check-test-comments.test.mjs`, not a `src/` spec, so the mutation inventory does not list it. |
 | `commitlint-no-ai-attribution` | none | It ships a plugin and no spec, so the mutation inventory lists nothing for it. |
 | `no-ai-attribution-caller` | none | It ships a workflow and no spec, so the mutation inventory lists nothing for it. |
