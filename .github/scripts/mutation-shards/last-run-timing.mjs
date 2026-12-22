@@ -1,9 +1,11 @@
 // Warns when the last run of mutation-full came close to its timeout. Layer: CI tooling for mutation-full.yml.
 //
-//   node last-run-timing.mjs --workflow <file> --branch <name> --timeout-minutes <n> --shards <n>
+//   node last-run-timing.mjs --workflow <file> --branch <name> --timeout-minutes <n> --shards <n> --call <prefix>
 //
 // Reads the job durations of the newest completed run of the workflow on the default branch, whatever its
-// conclusion, and compares its slowest shard (or the single job, with `shards` at 1) with `timeout-minutes`:
+// conclusion, and compares the slowest shard of this call with `timeout-minutes`. A caller may run several scoped calls in
+// one workflow, each with its own timeout, and every job's name starts with the name of the job that called it: only the
+// jobs under `--call` count. Without it nothing can be told apart, so nothing is compared.
 //   at 80% or more of the timeout   a warning: "slowest shard took M of T min";
 //   at 95% or more, or a shard the timeout cancelled   a stronger warning that names the `shards` count that
 //                                   would bring the slowest shard back under 80%.
@@ -43,6 +45,12 @@ export function assessLastRun(jobs, timeoutMinutes, shards) {
   else if (ratio >= WARN_AT) tier = 'warn';
   const wanted = Math.ceil((Math.max(1, shards) * slowest.minutes) / (WARN_AT * timeoutMinutes));
   return { tier, ...slowest, timeoutMinutes, shardsToFit: wanted > MAX_SHARDS ? null : wanted };
+}
+
+/** The jobs of one call: those whose name starts with the calling job's name and a slash. None without a prefix. */
+export function jobsOfCall(jobs, call) {
+  if (!call) return [];
+  return jobs.filter((j) => j.name.startsWith(`${call} / `));
 }
 
 /** The workflow-command line for an assessment, or null when there is nothing to say. */
@@ -92,7 +100,7 @@ export function main(argv, env = process.env) {
   let found = null;
   try {
     const jobs = lastRunJobs(env.GITHUB_REPOSITORY, args.workflow, args.branch);
-    found = assessLastRun(jobs, Number(args['timeout-minutes']), shards);
+    found = assessLastRun(jobsOfCall(jobs, args.call), Number(args['timeout-minutes']), shards);
   } catch {
     found = null;
   }

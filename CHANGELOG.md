@@ -4,7 +4,7 @@ Releases before 1.25.1 are described on the [releases page](https://github.com/b
 
 ## 1.25.15
 
-- `mutation-full.yml` warns, in the plan job, when the last default-branch run's slowest shard took 80% or more of
+- `mutation-full.yml` warns, in the plan job, when the last default-branch run's slowest shard of the same call took 80% or more of
   `timeout-minutes` (`mutation-shards/last-run-timing.mjs`). At 95% or more, or when the timeout cut a shard short, the
   warning also suggests a higher `shards` count. A warning only, never a failure; with no run or timings to compare it
   prints one plain line instead (#319).

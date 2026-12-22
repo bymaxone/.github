@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { assessLastRun, warningLine, plainLine, WARN_AT, STRONG_AT } from './last-run-timing.mjs';
+import { assessLastRun, jobsOfCall, warningLine, plainLine, WARN_AT, STRONG_AT } from './last-run-timing.mjs';
 
 // Job durations of three real runs, trimmed to name, conclusion and minutes.
 const run = (name) => JSON.parse(readFileSync(new URL(`./fixtures/last-run-${name}.json`, import.meta.url), 'utf8')).jobs;
@@ -103,4 +103,22 @@ test('an unwritable step summary does not fail the step either', async () => {
   });
   assert.equal(r.status, 0);
   assert.match(r.stdout, /No timings of the last run/);
+});
+
+test('scoped calls in one workflow are told apart by the calling job: another call\'s slow shard does not count', () => {
+  const jobs = [
+    { name: 'Scoped call, sharded / Mutation shard (1)', conclusion: 'success', minutes: 10 },
+    { name: 'Scoped call, single job / Mutation shard (1)', conclusion: 'success', minutes: 190 },
+    { name: 'Scoped call, sharded or not / Mutation shard (1)', conclusion: 'success', minutes: 190 },
+  ];
+  const mine = jobsOfCall(jobs, 'Scoped call, sharded');
+  assert.deepEqual(mine.map((j) => j.name), ['Scoped call, sharded / Mutation shard (1)']);
+  assert.equal(assessLastRun(mine, 100, 2).tier, 'none');
+  assert.equal(assessLastRun(jobs, 100, 2).tier, 'strong', 'unfiltered, the neighbour call would have raised it');
+});
+
+test('without a call prefix nothing is compared', () => {
+  const jobs = [{ name: 'full / Mutation shard (1)', conclusion: 'cancelled', minutes: 350 }];
+  assert.deepEqual(jobsOfCall(jobs, ''), []);
+  assert.deepEqual(jobsOfCall(jobs, undefined), []);
 });
