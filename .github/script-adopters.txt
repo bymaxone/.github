@@ -148,3 +148,4 @@ bymaxone/nest-telemetry check-api-surface
 bymaxone/nest-notification check-api-surface
 bymaxone/nest-subscription check-api-surface
 bymaxone/nest-subscription check-test-comments
+bymaxone/nest-realtime extract-release-notes

@@ -1,0 +1,8 @@
+{
+  "files": [
+    {
+      "source": "extract-release-notes.mjs",
+      "target": "scripts/extract-release-notes.mjs"
+    }
+  ]
+}

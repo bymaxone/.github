@@ -2,6 +2,14 @@
 
 Releases before 1.25.1 are described on the [releases page](https://github.com/bymaxone/.github/releases).
 
+## 1.25.13
+
+- New script-template `extract-release-notes`, the script the `npm-release` workflow template already called and that
+  `.github` did not ship. Its adopter is nest-realtime, the one library that has it; the others keep an inline step.
+- The `npm-release` workflow template runs `pnpm prepublishOnly` where it ran `pnpm verify`, the script name the
+  libraries define, and `references.test.mjs` follows. Templates are copied, not referenced: no caller changes, and no
+  input, job or check name changes.
+
 ## 1.25.12
 
 - `mutation-full.yml` balances the shards by the last run's summed mutant duration plus a fixed cost for every mutant

@@ -64,7 +64,7 @@ test('the npm release template builds without a credential and packs once', () =
   assert.doesNotMatch(build, /id-token|contents: write/);
   // No lifecycle script runs at pack time, so the build is the verify step's, ahead of the pack.
   assert.match(build, /npm pack --ignore-scripts --pack-destination/);
-  assert.match(build, /\n {6}- name: Verify \(typecheck, lint, test, build\)\n[\s\S]*run: pnpm verify\n[\s\S]*- name: Pack once/);
+  assert.match(build, /\n {6}- name: Verify \(typecheck, lint, test, build\)\n[\s\S]*run: pnpm prepublishOnly\n[\s\S]*- name: Pack once/);
   assert.match(build, /export PACKAGE_TARBALL="\$RUNNER_TEMP\/gate\/\$TARBALL"/, 'the gates are given a copy of the tarball');
   assert.match(build, /cp "\$RUNNER_TEMP\/package\/\$TARBALL" "\$RUNNER_TEMP\/gate\/\$TARBALL"/);
   assert.ok(build.indexOf('SHA256SUMS') < build.indexOf('chmod -R a-w "$out"'), 'the pack directory is read-only once hashed');
