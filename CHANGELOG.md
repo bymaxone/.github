@@ -2,6 +2,15 @@
 
 Releases before 1.25.1 are described on the [releases page](https://github.com/bymaxone/.github/releases).
 
+## 1.25.15
+
+- `mutation-full.yml` warns, in the plan job, when the last default-branch run's slowest shard took 80% or more of
+  `timeout-minutes` (`mutation-shards/last-run-timing.mjs`). At 95% or more, or when the timeout cancelled a shard, the
+  warning names the `shards` count that would bring it under 80%. A warning only, never a failure, and silent when the
+  run or its timings are missing (#319).
+- The shards also run Stryker's `progress-append-only` reporter, so a shard the timeout cancels shows in its log how far
+  it got. No input, job or check name changes.
+
 ## 1.25.14
 
 - The `extract-release-notes` script-template takes the corrected header comment from nest-realtime.

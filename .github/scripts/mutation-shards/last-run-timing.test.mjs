@@ -1,0 +1,95 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { assessLastRun, warningLine, plainLine, WARN_AT, STRONG_AT } from './last-run-timing.mjs';
+
+// Job durations of three real runs, trimmed to name, conclusion and minutes.
+const run = (name) => JSON.parse(readFileSync(new URL(`./fixtures/last-run-${name}.json`, import.meta.url), 'utf8')).jobs;
+
+test('a shard the timeout cancelled gets the strong warning, naming the shards count that fits (nest-ai-tokens, run 50893767058)', () => {
+  const found = assessLastRun(run('cancelled'), 350, 12);
+  assert.equal(found.tier, 'strong');
+  assert.equal(found.cutShort, true);
+  assert.equal(found.job, 'full / Mutation shard (12)');
+  // 12 shards at 350 min of the slowest: 12 * 350 / (0.8 * 350) = 15
+  assert.equal(found.shardsToFit, 15);
+  const line = warningLine(found, 12);
+  assert.match(line, /^::warning /);
+  assert.match(line, /was cut short by the timeout/);
+  assert.match(line, /Raise shards from 12 to 15 or more/);
+});
+
+test('a shard at 97% of the timeout gets the strong warning though it finished (nest-ai-tokens, 338 of 350 min)', () => {
+  const found = assessLastRun(run('slow'), 350, 12);
+  assert.equal(found.tier, 'strong');
+  assert.equal(found.cutShort, false);
+  assert.ok(found.minutes / 350 >= STRONG_AT);
+  assert.match(warningLine(found, 12), /took 338 of 350 min/);
+});
+
+test('a shard at 63% of the timeout is silent (nest-storage, 223 of 355 min)', () => {
+  const found = assessLastRun(run('calm'), 355, 8);
+  assert.equal(found.tier, 'none');
+  assert.equal(warningLine(found, 8), null);
+  assert.equal(plainLine(found), 'The slowest shard of the last run took 223 of 355 min, under 80% of the timeout.');
+});
+
+test('between 80% and 95% it warns without naming a shards count', () => {
+  const jobs = [{ name: 'full / Mutation shard (1)', conclusion: 'success', minutes: 90 }];
+  const found = assessLastRun(jobs, 100, 4);
+  assert.equal(found.tier, 'warn');
+  assert.ok(90 / 100 >= WARN_AT);
+  const line = warningLine(found, 4);
+  assert.match(line, /took 90 of 100 min/);
+  assert.doesNotMatch(line, /Raise shards/);
+});
+
+test('the edges: 80% warns, just under it is silent, 95% is strong', () => {
+  const at = (minutes) => assessLastRun([{ name: 'full / Mutation shard (1)', conclusion: 'success', minutes }], 100, 2).tier;
+  assert.equal(at(79.9), 'none');
+  assert.equal(at(80), 'warn');
+  assert.equal(at(94.9), 'warn');
+  assert.equal(at(95), 'strong');
+});
+
+test('a timed-out job counts as the whole timeout even when its own wall time is shorter', () => {
+  const found = assessLastRun([{ name: 'full / Full mutation run', conclusion: 'timed_out', minutes: 12 }], 169, 1);
+  assert.equal(found.tier, 'strong');
+  assert.equal(found.minutes, 169);
+});
+
+test('with no shards count up to 20 that fits, it says to raise the timeout', () => {
+  const found = assessLastRun([{ name: 'full / Mutation shard (1)', conclusion: 'cancelled', minutes: 300 }], 300, 20);
+  assert.equal(found.shardsToFit, null);
+  assert.match(warningLine(found, 20), /No shards count up to 20.*raise timeout-minutes/);
+});
+
+test('it says nothing when there is nothing to measure', () => {
+  const jobs = [{ name: 'full / plan', conclusion: 'success', minutes: 3 }];
+  assert.equal(assessLastRun([], 350, 12), null);
+  assert.equal(assessLastRun(jobs, 350, 12), null, 'no mutation job');
+  const shard = [{ name: 'full / Mutation shard (1)', conclusion: 'success', minutes: 340 }];
+  assert.equal(assessLastRun(shard, undefined, 1), null, 'no timeout');
+  assert.equal(assessLastRun(shard, NaN, 1), null);
+  assert.equal(assessLastRun(shard, 0, 1), null);
+  assert.equal(warningLine(null, 1), null);
+});
+
+test('only the mutation jobs count: a slow merge or plan job does not raise the tier', () => {
+  const jobs = [
+    { name: 'full / Merge', conclusion: 'success', minutes: 340 },
+    { name: 'full / Mutation shard (1)', conclusion: 'success', minutes: 60 },
+  ];
+  assert.equal(assessLastRun(jobs, 350, 2).tier, 'none');
+});
+
+test('a warning never fails the step: the script exits 0 when gh is unavailable', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const script = new URL('./last-run-timing.mjs', import.meta.url).pathname;
+  const r = spawnSync(process.execPath, [script, '--workflow', 'x.yml', '--branch', 'main', '--timeout-minutes', '350', '--shards', '12'], {
+    env: { PATH: '/nonexistent', GITHUB_REPOSITORY: 'o/r' },
+    encoding: 'utf8',
+  });
+  assert.equal(r.status, 0);
+  assert.match(r.stdout, /No timings of the last run; the timeout check is skipped\./);
+});
