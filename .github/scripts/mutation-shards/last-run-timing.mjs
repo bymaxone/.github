@@ -99,7 +99,11 @@ export function main(argv, env = process.env) {
   const warning = warningLine(found, shards);
   const line = warning ?? plainLine(found);
   console.log(line);
-  if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, `${line.replace(/^::warning[^:]*::/, '')}\n`);
+  try {
+    if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, `${line.replace(/^::warning[^:]*::/, '')}\n`);
+  } catch {
+    // The summary is a courtesy: the line is already in the log, and nothing here may fail the plan step.
+  }
   return line;
 }
 

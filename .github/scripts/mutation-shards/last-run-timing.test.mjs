@@ -93,3 +93,14 @@ test('a warning never fails the step: the script exits 0 when gh is unavailable'
   assert.equal(r.status, 0);
   assert.match(r.stdout, /No timings of the last run; the timeout check is skipped\./);
 });
+
+test('an unwritable step summary does not fail the step either', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const script = new URL('./last-run-timing.mjs', import.meta.url).pathname;
+  const r = spawnSync(process.execPath, [script, '--workflow', 'x.yml', '--branch', 'main', '--timeout-minutes', '350', '--shards', '12'], {
+    env: { PATH: '/nonexistent', GITHUB_REPOSITORY: 'o/r', GITHUB_STEP_SUMMARY: '/nonexistent/dir/summary' },
+    encoding: 'utf8',
+  });
+  assert.equal(r.status, 0);
+  assert.match(r.stdout, /No timings of the last run/);
+});
