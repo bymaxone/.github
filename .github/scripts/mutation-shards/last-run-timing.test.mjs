@@ -58,10 +58,10 @@ test('a timed-out job counts as the whole timeout even when its own wall time is
   assert.equal(found.minutes, 169);
 });
 
-test('with no shards count up to 20 that fits, it says to raise the timeout', () => {
-  const found = assessLastRun([{ name: 'full / Mutation shard (1)', conclusion: 'cancelled', minutes: 300 }], 300, 20);
+test('with no shards count up to 30 that fits, it says to raise the timeout', () => {
+  const found = assessLastRun([{ name: 'full / Mutation shard (1)', conclusion: 'cancelled', minutes: 300 }], 300, 30);
   assert.equal(found.shardsToFit, null);
-  assert.match(warningLine(found, 20), /No shards count up to 20.*raise timeout-minutes/);
+  assert.match(warningLine(found, 30), /No shards count up to 30.*raise timeout-minutes/);
 });
 
 test('it says nothing when there is nothing to measure', () => {
@@ -129,4 +129,11 @@ test('a shard cancelled early, by hand say, keeps its measured duration and give
   assert.equal(found.tier, 'none');
   assert.equal(found.cutShort, false);
   assert.equal(found.minutes, 2);
+});
+
+test('it names a shards count of 30 when that is the one that fits, and none when 31 would be needed', () => {
+  // wanted = ceil(shards * minutes / (WARN_AT * timeout)); with minutes = timeout, 24 shards want 30 and 25 want 32.
+  const at = (shards) => assessLastRun([{ name: 'full / Mutation shard (1)', conclusion: 'success', minutes: 300 }], 300, shards);
+  assert.equal(at(24).shardsToFit, 30, 'the cap itself is a count that can be named');
+  assert.equal(at(25).shardsToFit, null, 'a count of 32 is above the cap');
 });

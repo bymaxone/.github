@@ -2,6 +2,12 @@
 
 Releases before 1.25.1 are described on the [releases page](https://github.com/bymaxone/.github/releases).
 
+## 1.25.16
+
+- `mutation-full.yml` accepts `shards` up to 30, where the plan refused anything above 20. The last-run warning names a
+  higher count up to 30 as well (`mutation-shards/plan.mjs`, `last-run-timing.mjs`). No input, job or check name changes;
+  a caller that passes 20 or less plans the same shards as before.
+
 ## 1.25.15
 
 - `mutation-full.yml` warns, in the plan job, when the last default-branch run's slowest shard of the same call took 80% or more of
