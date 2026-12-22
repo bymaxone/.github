@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { matchesGlob } from 'node:path';
 import test from 'node:test';
-import { assertPlan, expandMutate, partition, planSummary, weightFunction, weightsFromReport } from './plan.mjs';
+import { MUTANT_OVERHEAD_MS, assertPlan, expandMutate, partition, planSummary, weightFunction, weightsFromReport } from './plan.mjs';
 import { chooseRun } from './weights-run.mjs';
 import { buildShardConfig } from './shard-config.mjs';
 import { encodeMutateEntry, holdsUnsafeGlob } from './lib.mjs';
@@ -60,7 +60,7 @@ test('weightsFromReport counts only mutants that cost a test run when the report
 
 // The time a mutant took is what the runner paid for it. Killed, Survived, Timeout (capped at the
 // timeout) and RuntimeError ran tests; NoCoverage, CompileError and Ignored did not, so whatever
-// duration they carry is not counted.
+// duration they carry is not counted. Every mutant but an Ignored one also pays the fixed overhead.
 test('weightsFromReport sums the duration of the mutants that ran tests, Timeout included', () => {
   const timed = (id, status, duration) => ({ ...mutant(id, status, 1), duration });
   const report = {
@@ -80,7 +80,7 @@ test('weightsFromReport sums the duration of the mutants that ran tests, Timeout
   };
   const { source, weights } = weightsFromReport(report);
   assert.equal(source, 'duration');
-  assert.equal(weights.get('a.ts'), 2340);
+  assert.equal(weights.get('a.ts'), 2340 + 6 * MUTANT_OVERHEAD_MS, 'six mutants are not Ignored');
 });
 
 // A reused (incremental) mutant keeps the duration of the run that measured it, or none. The rule is
@@ -96,7 +96,7 @@ test('weightsFromReport uses the durations present and leaves out a file that ha
   };
   const { source, weights } = weightsFromReport(report);
   assert.equal(source, 'duration');
-  assert.equal(weights.get('a.ts'), 100, 'the duration that is there');
+  assert.equal(weights.get('a.ts'), 100 + 2 * MUTANT_OVERHEAD_MS, 'the duration that is there, and both mutants pay the overhead');
   assert.equal(weights.has('b.ts'), false, 'no duration: the median rule applies');
   assert.equal(weights.has('c.ts'), false, 'a duration on a mutant that ran no test is not a weight');
 });
@@ -124,7 +124,24 @@ test('weightsFromReport keeps durations when they exist, whatever else the repor
   };
   const { source, weights } = weightsFromReport(report);
   assert.equal(source, 'duration');
-  assert.deepEqual([...weights], [['a.ts', 40]], 'only the file with a duration is weighed, the other takes the median');
+  assert.deepEqual([...weights], [['a.ts', 40 + MUTANT_OVERHEAD_MS]], 'only the file with a duration is weighed, the other takes the median');
+});
+
+// Measured on nest-ai-tokens: twelve shards of equal summed duration took 1h27 to over 5h50, because wall
+// time also pays the checker and the runner for every mutant, a CompileError one included.
+test('weightsFromReport weighs a file of many cheap mutants above a file of one slow mutant of the same duration', () => {
+  const timed = (id, status, duration) => ({ ...mutant(id, status, 1), duration });
+  const many = Array.from({ length: 50 }, (_, i) => timed(String(i), i % 2 ? 'CompileError' : 'Killed', i % 2 ? 0 : 40));
+  const report = { files: { 'many.ts': { mutants: many }, 'slow.ts': { mutants: [timed('0', 'Killed', 1000)] } } };
+  const { weights } = weightsFromReport(report);
+  assert.ok(weights.get('many.ts') > weights.get('slow.ts'), 'same 1000 ms of tests, fifty mutants against one');
+  assert.equal(weights.get('many.ts') - weights.get('slow.ts'), 49 * MUTANT_OVERHEAD_MS);
+});
+
+test('weightsFromReport charges nothing for an Ignored mutant', () => {
+  const timed = (id, status) => ({ ...mutant(id, status, 1), duration: 10 });
+  const report = { files: { 'a.ts': { mutants: [timed('0', 'Killed'), timed('1', 'Ignored'), timed('2', 'Ignored')] } } };
+  assert.equal(weightsFromReport(report).weights.get('a.ts'), 10 + MUTANT_OVERHEAD_MS);
 });
 
 test('weightsFromReport counts when neither durations nor test executions are in the report', () => {

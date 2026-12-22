@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FINGERPRINT_KEY, mutantSetFingerprint, strykerVersions } from './lib.mjs';
-import { assertPlan, chooseCuts, lastLine, splitHeavyFiles, toSlices, weightFunction, weightsFromReport } from './plan.mjs';
+import { MUTANT_OVERHEAD_MS, assertPlan, chooseCuts, lastLine, splitHeavyFiles, toSlices, weightFunction, weightsFromReport } from './plan.mjs';
 import { buildShardConfig } from './shard-config.mjs';
 import { mergeReports } from './merge.mjs';
 import { callerInstrumenter, instrumentHeavy, sameMutants } from './instrument.mjs';
@@ -70,7 +70,8 @@ test('a file heavier than a shard share is cut into ranges that cover its lines 
   const slices = toSlices(units, shards);
   assertPlan(files, slices, splits);
   const heaviest = Math.max(...slices.map((s) => s.weight));
-  assert.ok(heaviest <= 300, `no shard carries the 700 ms file whole (heaviest ${heaviest})`);
+  const whole = 7 * (100 + MUTANT_OVERHEAD_MS);
+  assert.ok(heaviest <= whole / 3, `no shard carries the ${whole} ms file whole (heaviest ${heaviest})`);
   assert.deepEqual(toSlices(units, shards), slices, 'the same answer twice');
 });
 
@@ -144,8 +145,8 @@ test('an edited heavy file is split from its current source, weighted by mutant 
   assert.equal(split.lines, 41);
   for (const m of editedMutants) assert.equal(containing(split.ranges, m).length, 1, `mutant at line ${m.location.start.line}`);
   const ranges = result.units.filter((u) => u.range);
-  // The file weighs 700 ms in the report; its ranges share that by count, so they stay comparable with light.ts.
-  assert.ok(Math.abs(ranges.reduce((n, u) => n + u.weight, 0) - 700) <= ranges.length, 'the ranges share the file weight');
+  // The file weighs 7 mutants of 100 ms plus the overhead in the report; its ranges share that by count, so they stay comparable with light.ts.
+  assert.ok(Math.abs(ranges.reduce((n, u) => n + u.weight, 0) - 7 * (100 + MUTANT_OVERHEAD_MS)) <= ranges.length, 'the ranges share the file weight');
   assert.match(result.notes.join('\n'), /heavy\.ts is split into .*8 mutants, weighted by mutant count/);
   assertPlan(result.files, toSlices(result.units, result.shards), result.splits);
   assert.deepEqual(result.asked, ['light.ts', 'heavy.ts'], 'an unchanged file is instrumented as the control');
@@ -154,11 +155,11 @@ test('an edited heavy file is split from its current source, weighted by mutant 
 
 test('an unchanged heavy file is cut by the report\'s durations, and is its own control', async () => {
   // One slow mutant at the top: by duration the cut follows it, by count it would be the middle.
-  const heavy = lines(6).map((m, i) => ({ ...m, duration: i === 0 ? 500 : 100 }));
+  const heavy = lines(6).map((m, i) => ({ ...m, duration: i === 0 ? 20000 : 100 }));
   const report = reportOf(heavy);
   const result = await instrumentedPlan({ report, shards: 2, mutantsOf: (f) => report.files[f].mutants });
   assert.deepEqual(result.splits['heavy.ts'].ranges, [{ start: 1, end: 5 }, { start: 6, end: 40 }]);
-  assert.deepEqual(result.units.filter((u) => u.range).map((u) => u.weight), [500, 500]);
+  assert.deepEqual(result.units.filter((u) => u.range).map((u) => u.weight), [20000 + MUTANT_OVERHEAD_MS, 5 * (100 + MUTANT_OVERHEAD_MS)]);
   assert.match(result.notes.join('\n'), /6 mutants, weighted by the report's cost of each mutant/);
   assert.deepEqual(result.asked, ['heavy.ts']);
   assert.match(result.control, /control passed: .* heavy\.ts\./);
