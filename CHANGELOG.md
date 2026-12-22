@@ -2,6 +2,13 @@
 
 Releases before 1.25.1 are described on the [releases page](https://github.com/bymaxone/.github/releases).
 
+## 1.25.12
+
+- `mutation-full.yml` balances the shards by the last run's summed mutant duration plus a fixed cost for every mutant
+  that is not `Ignored` (`MUTANT_OVERHEAD_MS` in `mutation-shards/plan.mjs`), and weighs the ranges of a split file in
+  the same unit. The duration alone omitted what each mutant costs the checker and the runner, so shards of equal
+  summed duration ran very different wall times (#317). No input, job or check name changes.
+
 ## 1.25.11
 
 - `script-adopters.txt` lists nest-subscription as an adopter of `check-test-comments`, so `script-family-check` compares

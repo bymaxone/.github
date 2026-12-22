@@ -7,7 +7,7 @@
 //
 // The split is deterministic: the same files and weights give the same slices, so a rerun of one
 // failed shard sees the slice it had. Weight is the time the previous merged report measured for
-// the mutants of the file; when it has no durations, the test executions those mutants cost
+// the mutants of the file plus a fixed overhead per mutant; when it has no durations, the test executions those mutants cost
 // (`testsCompleted`), then the number of mutants that cost a test run; and bytes of source where
 // there is no report. A file the report has no weight for takes the median.
 //
@@ -59,12 +59,22 @@ export function expandMutate(patterns, trackedFiles, minimatch, root = process.c
 // a test, so a duration they carry is not counted.
 const RAN_TESTS = new Set(['Killed', 'Survived', 'Timeout', 'RuntimeError']);
 
+// What a mutant costs on top of its `duration`, in ms: the type checker and the round trip to the runner,
+// which `duration` does not hold and which a CompileError mutant pays with a duration of zero. Fitted on the
+// shard reports of three libraries (4 to 16 shards each). On nest-ai-tokens, whose 12 shards of equal summed
+// duration took 1h27 to over 5h50, a shard's wall time correlated 0.52 with its summed durations and 0.91 with
+// its count of mutants that are not Ignored. Mean error of the predicted against the real wall time, in
+// seconds, by duration alone, by mutant count alone, and by duration plus this cost per mutant: nest-ai-tokens
+// 2294, 1546, 1406; nest-config 558, 601, 271; nest-logger 876, 1452, 685. The constant is fitted on three
+// libraries, and the blend still ranged 0.73 to 1.39 of the real wall time, so it narrows the spread, not removes it.
+export const MUTANT_OVERHEAD_MS = 4000;
+
 /**
  * What each file of a Stryker report cost, as `{ source, weights }`.
  *
- * `duration`: the sum, in milliseconds, of the durations of the mutants that ran tests. That is
- * measured time, which predicted the wall time of the shards of a real run (400 to 9000 s per
- * shard) with an error of about 700 s, where the count of mutants was off by about 1500 s. A reused
+ * `duration`: the sum, in milliseconds, of the durations of the mutants that ran tests, plus
+ * `MUTANT_OVERHEAD_MS` for every mutant that is not Ignored, because a mutant costs the checker and the
+ * runner a fixed time that its duration does not hold. A reused
  * (incremental) mutant keeps the duration of the run that measured it, or has none: the durations
  * that are present are used, and a file with none is left out, so the planner gives it the median.
  *
@@ -88,7 +98,10 @@ export function weightsFromReport(report) {
   for (const [file, data] of files) {
     const ran = data.mutants.filter((m) => RAN_TESTS.has(m.status));
     const durations = ran.filter((m) => Number.isFinite(m.duration));
-    if (durations.length > 0) timed.set(file, durations.reduce((sum, m) => sum + m.duration, 0));
+    if (durations.length > 0) {
+      const overhead = data.mutants.filter((m) => m.status !== 'Ignored').length * MUTANT_OVERHEAD_MS;
+      timed.set(file, durations.reduce((sum, m) => sum + m.duration, 0) + overhead);
+    }
     const tests = ran.filter((m) => Number.isFinite(m.testsCompleted)).reduce((sum, m) => sum + m.testsCompleted, 0);
     if (tests > 0) executed.set(file, tests);
   }
@@ -141,7 +154,8 @@ export function partition(files, weightOf, shards) {
 // What one mutant costs, in the unit the report's weights are in, so that the ranges of a split file
 // weigh what the file's own weight is made of.
 const MUTANT_COST = {
-  duration: (m) => (RAN_TESTS.has(m.status) && Number.isFinite(m.duration) ? m.duration : 0),
+  duration: (m) =>
+    m.status === 'Ignored' ? 0 : MUTANT_OVERHEAD_MS + (RAN_TESTS.has(m.status) && Number.isFinite(m.duration) ? m.duration : 0),
   tests: (m) => (RAN_TESTS.has(m.status) && Number.isFinite(m.testsCompleted) ? m.testsCompleted : 0),
   count: (m) => (TESTED.has(m.status) ? 1 : 0),
 };
