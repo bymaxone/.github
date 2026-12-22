@@ -60,21 +60,21 @@ export function expandMutate(patterns, trackedFiles, minimatch, root = process.c
 const RAN_TESTS = new Set(['Killed', 'Survived', 'Timeout', 'RuntimeError']);
 
 // What a mutant costs on top of its `duration`, in ms: the type checker and the round trip to the runner,
-// which `duration` does not hold and which a CompileError mutant pays with a duration of zero. Measured on
-// the shard reports of three libraries (12 to 16 shards of 2223 to 16302 s each), the sum of durations
-// tracked a shard's wall time with a correlation of 0.52 and the number of mutants with 0.91; four seconds a
-// mutant on top of the durations predicted the walls with the lowest mean error of the three (nest-ai-tokens
-// 1406 s against 2294 s by duration alone, nest-config 271 against 558, nest-logger 685 against 876).
+// which `duration` does not hold and which a CompileError mutant pays with a duration of zero. Fitted on the
+// shard reports of three libraries (4 to 16 shards each). On nest-ai-tokens, whose 12 shards of equal summed
+// duration took 1h27 to over 5h50, a shard's wall time correlated 0.52 with its summed durations and 0.91 with
+// its count of mutants that are not Ignored. Mean error of the predicted against the real wall time, in
+// seconds, by duration alone, by mutant count alone, and by duration plus this cost per mutant: nest-ai-tokens
+// 2294, 1546, 1406; nest-config 558, 601, 271; nest-logger 876, 1452, 685. The constant is fitted on three
+// libraries, and the blend still ranged 0.73 to 1.39 of the real wall time, so it narrows the spread, not removes it.
 export const MUTANT_OVERHEAD_MS = 4000;
 
 /**
  * What each file of a Stryker report cost, as `{ source, weights }`.
  *
  * `duration`: the sum, in milliseconds, of the durations of the mutants that ran tests, plus
- * `MUTANT_OVERHEAD_MS` for every mutant that is not Ignored. The durations alone predicted the wall time of
- * the shards of one real run (400 to 9000 s per shard) with an error of about 700 s, where the count of
- * mutants was off by about 1500 s; on a run of 12 shards that took 1h27 to over 5h50 they were off by up to
- * 6400 s, because a mutant costs the checker and the runner a fixed time that its duration does not hold. A reused
+ * `MUTANT_OVERHEAD_MS` for every mutant that is not Ignored, because a mutant costs the checker and the
+ * runner a fixed time that its duration does not hold. A reused
  * (incremental) mutant keeps the duration of the run that measured it, or has none: the durations
  * that are present are used, and a file with none is left out, so the planner gives it the median.
  *
