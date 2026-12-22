@@ -19,7 +19,7 @@ import { parseArgs } from './lib.mjs';
 
 export const WARN_AT = 0.8;
 export const STRONG_AT = 0.95;
-export const MAX_SHARDS = 20;
+export const MAX_SHARDS = 30;
 
 const MUTATION_JOB = /Mutation shard \(\d+\)|Full mutation run/;
 
@@ -65,7 +65,7 @@ export function warningLine(found, shards) {
   }
   const how = found.cutShort ? 'was cut short by the timeout' : `took ${took} of ${found.timeoutMinutes} min`;
   const fix = found.shardsToFit === null
-    ? 'No shards count up to 20 brings it under 80% of the timeout; raise timeout-minutes.'
+    ? `No shards count up to ${MAX_SHARDS} brings it under 80% of the timeout; raise timeout-minutes.`
     : `Raise shards from ${shards} to ${found.shardsToFit} or more to bring it under 80% of the timeout, or raise timeout-minutes.`;
   return `::warning title=mutation-full last run::The slowest shard ${how} in the last run (${name}), at the edge of the ${found.timeoutMinutes} min timeout. ${fix}`;
 }

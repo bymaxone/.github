@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { matchesGlob } from 'node:path';
 import test from 'node:test';
-import { MUTANT_OVERHEAD_MS, assertPlan, expandMutate, partition, planSummary, weightFunction, weightsFromReport } from './plan.mjs';
+import { MUTANT_OVERHEAD_MS, assertPlan, checkShards, expandMutate, partition, planSummary, weightFunction, weightsFromReport } from './plan.mjs';
 import { chooseRun } from './weights-run.mjs';
 import { buildShardConfig } from './shard-config.mjs';
 import { encodeMutateEntry, holdsUnsafeGlob } from './lib.mjs';
@@ -746,4 +746,13 @@ test('weights-run looks for the scope\'s report, and for mutation-full when no s
   const plain = runWeightsRun(runs);
   assert.match(plain.calls, /select\(\.name == "mutation-full" and/);
   assert.match(plain.calls, /--name mutation-full --dir /);
+});
+
+test('the plan accepts a shards count up to 30 and refuses 31, 0 and a fraction', () => {
+  assert.doesNotThrow(() => checkShards(1));
+  assert.doesNotThrow(() => checkShards(30));
+  assert.throws(() => checkShards(31, '31'), /shards must be an integer from 1 to 30, got '31'/);
+  assert.throws(() => checkShards(0, '0'), /from 1 to 30/);
+  assert.throws(() => checkShards(2.5, '2.5'), /from 1 to 30/);
+  assert.throws(() => checkShards(Number('x'), 'x'), /got 'x'/);
 });

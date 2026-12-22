@@ -18,6 +18,7 @@ import { appendFileSync, mkdirSync, readFileSync, statSync, writeFileSync, exist
 import { execFileSync } from 'node:child_process';
 import { join, resolve, sep } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
+import { MAX_SHARDS } from './last-run-timing.mjs';
 import { callerInstrumenter, instrumentHeavy, measuredAsNow, mutantKey, sameMutants } from './instrument.mjs';
 import { FINGERPRINT_KEY, TESTED, holdsUnsafeGlob, loadStrykerConfig, mutantSetFingerprint, parseArgs, readJson, resolveFromCaller, strykerVersions } from './lib.mjs';
 
@@ -362,12 +363,17 @@ export function assertPlan(files, slices, splits = {}) {
   }
 }
 
+/** Refuses a shard count the plan cannot honour; `given` is the value as typed, for the message. */
+export function checkShards(shards, given = shards) {
+  if (!Number.isInteger(shards) || shards < 1 || shards > MAX_SHARDS) {
+    throw new Error(`shards must be an integer from 1 to ${MAX_SHARDS}, got '${given}'.`);
+  }
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const shards = Number(args.shards);
-  if (!Number.isInteger(shards) || shards < 1 || shards > 20) {
-    throw new Error(`shards must be an integer from 1 to 20, got '${args.shards}'.`);
-  }
+  checkShards(shards, args.shards);
   const config = await loadStrykerConfig(args.config);
   const patterns = config.mutate ?? [];
   if (patterns.length === 0) throw new Error(`${args.config} has no mutate patterns to shard.`);
