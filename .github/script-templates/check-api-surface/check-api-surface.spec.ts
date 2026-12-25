@@ -525,7 +525,7 @@ describe('check-api-surface', () => {
      * one `Map` entry per pair of lines and stopped with `RangeError: Map maximum size exceeded`
      * before the gate could say anything. The bound is on memory, so the verdict must still be given.
      */
-    const names = Array.from({ length: 4500 }, (_, index) => `member${index}`)
+    const names = Array.from({ length: 4500 }, (_, index) => `member${String(index)}`)
     const declare = (type: string): string =>
       names.map((name) => `export declare const ${name}: ${type};\n`).join('')
     const result = checkPair(declare('string'), declare('number'))
