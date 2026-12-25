@@ -355,35 +355,154 @@ export function compareDist(previousDist, currentDist) {
   return differences
 }
 
-/** A line diff of two texts: `-` for removed lines, `+` for added ones, in file order. */
+/** The most table cells the exact line diff may allocate; a larger difference falls back to Myers. */
+const MAX_TABLE_CELLS = 2 ** 24
+
+/**
+ * A line diff of two texts: `-` for removed lines, `+` for added ones, in file order.
+ *
+ * The lines both texts share at the start are never compared again. What is left is diffed with a
+ * longest-common-subsequence table when it fits `MAX_TABLE_CELLS`. When it does not, the shared
+ * end is trimmed too, and a remainder that still does not fit goes to a linear-space Myers diff,
+ * so a large declaration file with many changes neither exhausts memory nor reaches the size
+ * limit of a `Map`. Every path gives a minimal diff.
+ */
 function lineDiff(left, right) {
   const a = left.split('\n')
   const b = right.split('\n')
-  // Longest-common-subsequence lengths of the suffixes a[i..] and b[j..], keyed "i,j".
-  const common = new Map()
-  const lcs = (i, j) => common.get(`${i},${j}`) ?? 0
+  let head = 0
+  while (head < a.length && head < b.length && a.at(head) === b.at(head)) head++
+  const lines = []
+  const fits = (n, m) => (n + 1) * (m + 1) <= MAX_TABLE_CELLS
+  if (fits(a.length - head, b.length - head)) {
+    tableDiff(a.slice(head), b.slice(head), lines)
+    return lines.join('\n')
+  }
+  let tail = 0
+  while (
+    tail < a.length - head &&
+    tail < b.length - head &&
+    a.at(a.length - 1 - tail) === b.at(b.length - 1 - tail)
+  ) {
+    tail++
+  }
+  const from = a.slice(head, a.length - tail)
+  const to = b.slice(head, b.length - tail)
+  if (fits(from.length, to.length)) tableDiff(from, to, lines)
+  else myersDiff(from, 0, from.length, to, 0, to.length, lines)
+  return lines.join('\n')
+}
+
+/** Appends the `-` and `+` lines of the exact longest-common-subsequence diff of two line lists. */
+function tableDiff(a, b, lines) {
+  const width = b.length + 1
+  // Longest-common-subsequence lengths of the suffixes a[i..] and b[j..], at i * width + j.
+  const common = new Uint32Array((a.length + 1) * width)
   for (let i = a.length - 1; i >= 0; i--) {
     for (let j = b.length - 1; j >= 0; j--) {
-      common.set(
-        `${i},${j}`,
-        a.at(i) === b.at(j) ? lcs(i + 1, j + 1) + 1 : Math.max(lcs(i + 1, j), lcs(i, j + 1))
-      )
+      common[i * width + j] =
+        a.at(i) === b.at(j)
+          ? common[(i + 1) * width + j + 1] + 1
+          : Math.max(common[(i + 1) * width + j], common[i * width + j + 1])
     }
   }
-  const lines = []
   let i = 0
   let j = 0
   while (i < a.length || j < b.length) {
     if (i < a.length && j < b.length && a.at(i) === b.at(j)) {
       i++
       j++
-    } else if (j < b.length && (i === a.length || lcs(i, j + 1) >= lcs(i + 1, j))) {
+    } else if (
+      j < b.length &&
+      (i === a.length || common[i * width + j + 1] >= common[(i + 1) * width + j])
+    ) {
       lines.push(`+ ${b.at(j++)}`)
     } else {
       lines.push(`- ${a.at(i++)}`)
     }
   }
-  return lines.join('\n')
+}
+
+/**
+ * Appends the `-` and `+` lines of a minimal diff of a[aLo..aHi) and b[bLo..bHi) in linear space:
+ * the middle snake of Myers' algorithm splits the problem in two, and each half is solved the same
+ * way until one side is empty.
+ */
+function myersDiff(a, aLo, aHi, b, bLo, bHi, lines) {
+  while (aLo < aHi && bLo < bHi && a.at(aLo) === b.at(bLo)) {
+    aLo++
+    bLo++
+  }
+  while (aLo < aHi && bLo < bHi && a.at(aHi - 1) === b.at(bHi - 1)) {
+    aHi--
+    bHi--
+  }
+  if (aLo === aHi) {
+    for (let j = bLo; j < bHi; j++) lines.push(`+ ${b.at(j)}`)
+    return
+  }
+  if (bLo === bHi) {
+    for (let i = aLo; i < aHi; i++) lines.push(`- ${a.at(i)}`)
+    return
+  }
+  const [x0, y0, x1, y1] = middleSnake(a, aLo, aHi, b, bLo, bHi)
+  myersDiff(a, aLo, aLo + x0, b, bLo, bLo + y0, lines)
+  myersDiff(a, aLo + x1, aHi, b, bLo + y1, bHi, lines)
+}
+
+/**
+ * The middle snake of a[aLo..aHi) against b[bLo..bHi), as `[x0, y0, x1, y1]` offsets from the two
+ * starts: the diagonal run of equal lines where the forward and the backward search first meet.
+ * Both searches keep only the furthest x of each diagonal, so the memory used is linear.
+ */
+function middleSnake(a, aLo, aHi, b, bLo, bHi) {
+  const n = aHi - aLo
+  const m = bHi - bLo
+  const delta = n - m
+  const odd = (delta & 1) === 1
+  const reach = Math.ceil((n + m) / 2)
+  const offset = reach + 1
+  const forward = new Int32Array(2 * reach + 3)
+  const backward = new Int32Array(2 * reach + 3)
+  for (let d = 0; d <= reach; d++) {
+    for (let k = -d; k <= d; k += 2) {
+      let x =
+        k === -d || (k !== d && forward[offset + k - 1] < forward[offset + k + 1])
+          ? forward[offset + k + 1]
+          : forward[offset + k - 1] + 1
+      let y = x - k
+      const startX = x
+      const startY = y
+      while (x < n && y < m && a.at(aLo + x) === b.at(bLo + y)) {
+        x++
+        y++
+      }
+      forward[offset + k] = x
+      const mirror = delta - k
+      if (odd && mirror >= -(d - 1) && mirror <= d - 1 && x + backward[offset + mirror] >= n) {
+        return [startX, startY, x, y]
+      }
+    }
+    for (let k = -d; k <= d; k += 2) {
+      let x =
+        k === -d || (k !== d && backward[offset + k - 1] < backward[offset + k + 1])
+          ? backward[offset + k + 1]
+          : backward[offset + k - 1] + 1
+      let y = x - k
+      const startX = x
+      const startY = y
+      while (x < n && y < m && a.at(aHi - 1 - x) === b.at(bHi - 1 - y)) {
+        x++
+        y++
+      }
+      backward[offset + k] = x
+      const mirror = delta - k
+      if (!odd && mirror >= -d && mirror <= d && x + forward[offset + mirror] >= n) {
+        return [n - x, m - y, n - startX, m - startY]
+      }
+    }
+  }
+  throw new Error('the diff of two line lists always has a middle snake')
 }
 
 /**
