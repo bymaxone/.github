@@ -521,9 +521,9 @@ describe('check-api-surface', () => {
   // Scenario: a change spread across a very large declaration file. Rule: the gate still gives its verdict.
   it('reports a change spread across a very large declaration file', () => {
     /*
-     * Scenario: 4500 declarations that each change type. The line diff of two such files used to keep
-     * one `Map` entry per pair of lines and stopped with `RangeError: Map maximum size exceeded`
-     * before the gate could say anything. The bound is on memory, so the verdict must still be given.
+     * Scenario: 4500 declarations that each change type. A table with one entry per pair of lines would
+     * pass the size limit of a `Map`, so the diff has to stay within bounded memory and still give its
+     * verdict.
      */
     const names = Array.from({ length: 4500 }, (_, index) => `member${String(index)}`)
     const declare = (type: string): string =>

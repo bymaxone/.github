@@ -76,7 +76,7 @@ test('the npm release template builds without a credential and packs once', () =
 });
 
 // A library's published-surface gate reads the tags (`git fetch --tags`, `git tag --list`) and fails on
-// a shallow clone. Each adopter used to have to notice that and add the depth itself.
+// a shallow clone, so the template supplies the depth rather than leaving each adopter to add it.
 test('the npm release template checks out the full history and still leaves no credential', () => {
   const { build } = jobs();
   const checkout = build.slice(build.indexOf('- name: Checkout'), build.indexOf('- name: Setup pnpm'));

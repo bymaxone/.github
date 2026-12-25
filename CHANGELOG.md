@@ -2,6 +2,12 @@
 
 Releases before 1.25.1 are described on the [releases page](https://github.com/bymaxone/.github/releases).
 
+## 1.25.18
+
+- Comment-only: the `check-api-surface` template spec, and three of this repository's own tests, state the constraint a test
+  protects instead of the failure it once fixed. No code, assertion or test title changes. An adopter's copy of the spec
+  differs from the template until it is recopied.
+
 ## 1.25.17
 
 - The `check-api-surface` template diffs large declaration files in bounded memory. Its line diff kept one `Map` entry

@@ -90,7 +90,7 @@ test('the fixture is far over the pipe buffer and the old pipeline skips on it',
   const { dir, before, sha } = bigDiffRepo();
   const size = execFileSync('git', ['diff', '--name-only', before, sha], { cwd: dir, maxBuffer: 1 << 28 }).length;
   assert.ok(size > 1_000_000, `the diff names ${size} bytes`);
-  // The control: the pipeline the workflows used to hold, so the cases below are not vacuous.
+  // The control: the unbounded pipeline form, which skips on this fixture, so the cases below are not vacuous.
   const old = `set -euo pipefail\nif git diff --name-only "${before}" "${sha}" | grep -qE -- "^(src/)"; then echo RUN; else echo SKIP; fi`;
   const r = spawnSync('bash', ['-c', old], { cwd: dir, encoding: 'utf8' });
   assert.equal(r.stdout.trim(), 'SKIP');

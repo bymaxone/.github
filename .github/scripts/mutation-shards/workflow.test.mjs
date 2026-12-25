@@ -193,8 +193,8 @@ function jobText(id) {
 
 const DEFAULT_BRANCH_ONLY = "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)";
 
-// A dispatch on another ref used to skip every job: no score, no failure, which reads as fine. The
-// guard job fails it instead, and the jobs that did the work keep their ids and check names.
+// A dispatch on another ref must not skip every job: no score and no failure reads as fine. The
+// guard job fails it, and the jobs that did the work keep their ids and check names.
 test('a run on another ref fails in a guard job rather than skipping silently', () => {
   const guard = jobText('guard');
   assert.match(guard, /if: github\.ref != format\('refs\/heads\/\{0\}', github\.event\.repository\.default_branch\)/);
