@@ -518,6 +518,22 @@ describe('check-api-surface', () => {
     expect(run.stdout).toContain('removed')
   })
 
+  // Scenario: a change spread across a very large declaration file. Rule: the gate still gives its verdict.
+  it('reports a change spread across a very large declaration file', () => {
+    /*
+     * Scenario: 4500 declarations that each change type. The line diff of two such files used to keep
+     * one `Map` entry per pair of lines and stopped with `RangeError: Map maximum size exceeded`
+     * before the gate could say anything. The bound is on memory, so the verdict must still be given.
+     */
+    const names = Array.from({ length: 4500 }, (_, index) => `member${String(index)}`)
+    const declare = (type: string): string =>
+      names.map((name) => `export declare const ${name}: ${type};\n`).join('')
+    const result = checkPair(declare('string'), declare('number'))
+    expect(result.status).toBe(1)
+    expect(result.output).toContain('The public declarations changed: member0, member1,')
+    expect(result.output).not.toContain('RangeError')
+  })
+
   // Scenario: the registry lists prereleases and later versions. Rule: only the highest stable one below counts.
   it('picks the highest stable version below the current one', () => {
     /*

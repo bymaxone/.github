@@ -2,6 +2,14 @@
 
 Releases before 1.25.1 are described on the [releases page](https://github.com/bymaxone/.github/releases).
 
+## 1.25.17
+
+- The `check-api-surface` template diffs large declaration files in bounded memory. Its line diff kept one `Map` entry
+  per pair of lines, so two large files that differ in many places stopped the gate with
+  `RangeError: Map maximum size exceeded` before it gave a verdict. It now uses a typed-array table while that fits,
+  and a linear-space Myers diff beyond it; the output is the same minimal diff. The template spec gains a case for it.
+  An adopter's copy differs from the template until it is recopied.
+
 ## 1.25.16
 
 - `mutation-full.yml` accepts `shards` up to 30, where the plan refused anything above 20. The last-run warning names a
