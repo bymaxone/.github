@@ -13,12 +13,20 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, readJson } from './lib.mjs';
 
+/** Written by run-shard.mjs next to a shard whose run was stopped; its presence means the shard has no score. */
+export const INCOMPLETE_PREFIX = 'shard-incomplete-';
+
 export function collect(shardCount, dir, suffix = '') {
   const present = existsSync(dir) ? readdirSync(dir) : [];
   const paths = [];
   const problems = [];
   for (let i = 1; i <= shardCount; i += 1) {
     const names = [`mutation-shard-${i}${suffix}`, `mutation-shard-${i}-retry${suffix}`];
+    const cut = names.find((n) => present.includes(n) && existsSync(join(dir, n, `${INCOMPLETE_PREFIX}${i}.json`)));
+    if (cut) {
+      problems.push(`shard ${i}: stopped before it finished (${cut} holds its incomplete marker); a shard that did not run to the end has no score`);
+      continue;
+    }
     const found = names.filter((n) => present.includes(n) && existsSync(join(dir, n, `stryker-shard-${i}.json`)));
     if (found.length === 0) {
       problems.push(`shard ${i}: no report; expected artifact ${names[0]} or ${names[1]}, found none with stryker-shard-${i}.json`);

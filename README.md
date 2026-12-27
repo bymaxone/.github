@@ -514,6 +514,13 @@ calling job, with `timeout-minutes` and warns when it came close; when it came v
 names the `shards` count that would bring it back under the warning threshold (the thresholds are in `last-run-timing.mjs`).
 It is a warning and never fails the run. A call with `shards` at 1 is not covered.
 
+When `shards` is above 1, each shard also stops Stryker 120 s before `timeout-minutes`, counted from the first step of the
+job, instead of letting the timeout cancel the job. Stryker writes its incremental file only when a run ends, so a shard the
+timeout cancels leaves nothing to read; a shard stopped here is red, has no score, and uploads a marker
+(`shard-incomplete-N.json`, with the mutants it tested and planned) and `shard-N.partial.ndjson`, one line per mutant it
+tested, next to its log. The aggregate does not run after a red shard and refuses a marker. A `timeout-minutes` of 2 or
+less is refused by the plan job, since it leaves no time to run. The reserve and what it covers are in `run-shard.mjs`.
+
 The split is balanced by the time the last run that left a report measured (the newest recent completed run on the default branch that left one, whatever its conclusion): per file, the sum of the durations of
 its mutants that ran tests, plus a fixed cost for each mutant that is not `Ignored` (the type checker and the runner,
 which a duration does not hold). A mutant's `duration` is in the report of Stryker 10; a report without
