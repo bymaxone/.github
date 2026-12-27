@@ -23,8 +23,9 @@
  * exported name), sorted and printed once, so the exported names, their aliases and their
  * type-only-ness still count.
  *
- * There is deliberately no override flag: a difference without its note is resolved by
- * writing the note, never by switching the check off.
+ * There is deliberately no flag that waives a difference: one without its note is resolved by
+ * writing the note, never by switching the check off. `--first-release` only answers a registry
+ * 404 for a package that has history on record, and never replaces a comparison npm can make.
  *
  * Necessary, not sufficient: declarations carry no behaviour and no default values, so a
  * pass here proves the type surface is unchanged and nothing else about the release.
@@ -33,6 +34,8 @@
  *   node scripts/check-api-surface.mjs                   previous version from the registry
  *   node scripts/check-api-surface.mjs --against <path>  a directory holding `dist/`, or a
  *                                                        package tarball (offline)
+ *   node scripts/check-api-surface.mjs --first-release   accept a registry 404 although the
+ *                                                        repository records earlier releases
  */
 
 import { spawnSync } from 'node:child_process'
@@ -542,21 +545,66 @@ function unpack(tarball) {
   return join(target, 'package', 'dist')
 }
 
-/** Resolves the `dist/` to compare against: `--against`, else the previous published version. */
-function resolvePrevious(name, current, against) {
+/**
+ * The tags of the repository the working directory belongs to, or none where git cannot list them
+ * (not a checkout, or no git). The variables of a git hook name the hook's repository, which is not
+ * necessarily this one, so none of them is passed on.
+ */
+function gitTags() {
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))
+  )
+  const result = spawnSync('git', ['tag', '--list'], { ...CHILD_LIMITS, env, encoding: 'utf8' })
+  return result.status === 0 ? result.stdout.split('\n').filter((tag) => tag !== '') : []
+}
+
+/**
+ * The latest stable release below `current` that the repository itself records: a git tag `x.y.z` or
+ * `vx.y.z`, or a CHANGELOG heading `## [x.y.z]`.
+ *
+ * @param {readonly string[]} tags - Every tag of the repository.
+ * @param {string} changelog - Contents of CHANGELOG.md, empty when there is none.
+ * @param {string} current - Version being released.
+ * @returns {string | undefined} That version, or `undefined` when the repository records none.
+ */
+export function recordedRelease(tags, changelog, current) {
+  const headings = [...changelog.matchAll(/^## \[(\d+\.\d+\.\d+)\]/gm)].map((match) => match[1])
+  return previousVersion([...tags.map((tag) => tag.replace(/^v/, '')), ...headings], current)
+}
+
+/**
+ * Resolves the `dist/` to compare against: `--against`, else the previous published version.
+ *
+ * @param {string} name - Package name.
+ * @param {string} current - Version being released.
+ * @param {string | undefined} against - A directory or tarball to compare against instead.
+ * @param {boolean} firstRelease - Accept a registry 404 although earlier releases are on record.
+ */
+function resolvePrevious(name, current, against, firstRelease) {
   if (against !== undefined) {
     const path = resolve(against)
     if (statSync(path).isDirectory()) return { dist: join(path, 'dist'), label: path }
     return { dist: unpack(path), label: path }
   }
-  // A package that has never been published answers `npm view` with E404. That is the state of the
-  // first release, where there is nothing to compare against, not a failure of the check.
+  // A package that has never been published answers `npm view` with E404, and that is the state of
+  // the first release: nothing to compare against. A wrong registry, a scope mapped elsewhere and a
+  // missing token answer the same, and there the gate would pass having compared nothing. So a 404
+  // counts as a first release only where the repository records no earlier one.
   let published
   try {
     published = JSON.parse(run('npm', ['view', name, 'versions', '--json']))
   } catch (error) {
-    if (error instanceof Error && error.message.includes('E404')) return undefined
-    throw error
+    if (!(error instanceof Error) || !error.message.includes('E404')) throw error
+    const changelog = existsSync('CHANGELOG.md') ? readFileSync('CHANGELOG.md', 'utf8') : ''
+    const recorded = firstRelease ? undefined : recordedRelease(gitTags(), changelog, current)
+    if (recorded === undefined) return undefined
+    throw new Error(
+      `npm answered E404 for ${name}, but this repository records release ${recorded} before ${current}, ` +
+        'so the 404 is not read as a first release. It also comes from the wrong registry, a scope mapped ' +
+        'to another one or a token without access: check `npm config get registry`, the scope registry ' +
+        `and the access of this job. If ${name} was in fact never published, run with --first-release.`,
+      { cause: error }
+    )
   }
   const previous = previousVersion(Array.isArray(published) ? published : [published], current)
   if (previous === undefined) return undefined
@@ -581,7 +629,12 @@ function main() {
   const flag = args.indexOf('--against')
   const against = flag === -1 ? undefined : args[flag + 1]
   const manifest = JSON.parse(readFileSync('package.json', 'utf8'))
-  const previous = resolvePrevious(manifest.name, manifest.version, against)
+  const previous = resolvePrevious(
+    manifest.name,
+    manifest.version,
+    against,
+    args.includes('--first-release')
+  )
   if (previous === undefined) {
     console.log(`No earlier published version of ${manifest.name}: nothing to compare against.`)
     return 0

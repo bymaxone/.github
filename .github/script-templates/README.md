@@ -40,7 +40,7 @@ A script or a spec that every library copies, kept here once so that a copy that
 Compares the built public declarations (`dist/**/*.d.ts` and `.d.cts`) with those of the previous published version,
 after both are normalized (comments, formatting, the quote style of a string literal, a redundant export alias and how export lists are grouped are ignored), and always prints what
 differs. A difference fails unless the CHANGELOG section of the released version holds an "Apply to a derived backend"
-note. A package never published (`npm view` answers E404) has nothing to compare against and passes. The baseline is the
+note. A package never published (`npm view` answers E404) has nothing to compare against and passes, unless the CHANGELOG or a git tag records an earlier release: a wrong registry, a scope mapped elsewhere or a token without access answer the same 404, so there the gate fails and names the release it found. `--first-release` accepts the 404 for a package that was released outside the registry. The baseline is the
 highest stable version strictly below the one in `package.json`: the gate runs on the release PR, where that version is
 not published yet. Run by hand between releases it compares against the version before the published one, a superset
 of what changed. `--against <dir or tarball>` names a baseline instead. The nested `npm pack` runs without
