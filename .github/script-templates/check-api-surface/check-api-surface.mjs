@@ -602,7 +602,8 @@ function resolvePrevious(name, current, against, firstRelease) {
       `npm answered E404 for ${name}, but this repository records release ${recorded} before ${current}, ` +
         'so the 404 is not read as a first release. It also comes from the wrong registry, a scope mapped ' +
         'to another one or a token without access: check `npm config get registry`, the scope registry ' +
-        `and the access of this job. If ${name} was in fact never published, run with --first-release.`
+        `and the access of this job. If ${name} was in fact never published, run with --first-release.`,
+      { cause: error }
     )
   }
   const previous = previousVersion(Array.isArray(published) ? published : [published], current)

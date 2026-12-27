@@ -590,8 +590,9 @@ console.log(String(previousVersion(['1.0.0'], '1.0.0')))`
       return { status: run.status, output: `${run.stdout}${run.stderr}` }
     }
 
-    const recordHistory = (root: string): void =>
+    const recordHistory = (root: string): void => {
       writeFileSync(join(root, 'CHANGELOG.md'), '## [1.4.0]\n\n## [1.3.0]\n\n## [1.2.0]\n')
+    }
 
     // Scenario: npm answers E404 for a package the CHANGELOG shows released before. Rule: a 404 also comes from a
     // wrong registry or a missing token, so with earlier releases on record it never reads as a first release.
@@ -628,9 +629,9 @@ console.log(String(previousVersion(['1.0.0'], '1.0.0')))`
 
     // Scenario: a CHANGELOG that only names the release being made and the pending section. Rule: that is a first release.
     it('still passes an E404 when the CHANGELOG records no earlier release', () => {
-      const { status, output } = runFirstRelease((root) =>
+      const { status, output } = runFirstRelease((root) => {
         writeFileSync(join(root, 'CHANGELOG.md'), '## [Unreleased]\n\n## [1.4.0]\n')
-      )
+      })
       expect(status).toBe(0)
       expect(output).toContain('nothing to compare against')
     })
