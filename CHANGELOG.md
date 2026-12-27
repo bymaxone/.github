@@ -2,6 +2,15 @@
 
 Releases before 1.25.1 are described on the [releases page](https://github.com/bymaxone/.github/releases).
 
+## 1.25.19
+
+- The `check-api-surface` template no longer reads every registry 404 as a first release. `npm view` also answers 404
+  for a wrong registry, a scope mapped to another one and a token without access, and then the gate passed having
+  compared nothing. A 404 now counts as a first release only where neither the CHANGELOG (`## [x.y.z]`) nor a git tag
+  records an earlier release; otherwise it fails and says what to check. `--first-release` accepts the 404 for a package
+  released outside the registry. The spec gains cases for both records, the flag and a previous version the registry
+  lists but cannot serve. An adopter's copy differs until it is recopied.
+
 ## 1.25.18
 
 - Comment-only: the `check-api-surface` template spec, and some of this repository's own tests, state the constraint a test

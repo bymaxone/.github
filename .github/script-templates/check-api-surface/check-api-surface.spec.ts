@@ -577,6 +577,96 @@ console.log(String(previousVersion(['1.0.0'], '1.0.0')))`
       expect(run.stdout).toContain('nothing to compare against')
     })
 
+    /** Runs the gate as 1.4.0 with `npm` answering E404 and `extra` as arguments, in a root `prepare` has filled. */
+    function runFirstRelease(prepare: (root: string) => void, extra: string[] = []): Result {
+      const current = layout('1.4.0', BASE)
+      prepare(current)
+      const run = spawnSync('node', [SCRIPT, ...extra], {
+        ...CHILD_LIMITS,
+        cwd: current,
+        encoding: 'utf8',
+        env: fakeNpm('npm error code E404')
+      })
+      return { status: run.status, output: `${run.stdout}${run.stderr}` }
+    }
+
+    const recordHistory = (root: string): void =>
+      writeFileSync(join(root, 'CHANGELOG.md'), '## [1.4.0]\n\n## [1.3.0]\n\n## [1.2.0]\n')
+
+    // Scenario: npm answers E404 for a package the CHANGELOG shows released before. Rule: a 404 also comes from a
+    // wrong registry or a missing token, so with earlier releases on record it never reads as a first release.
+    it('fails an E404 when the CHANGELOG records an earlier release', () => {
+      const { status, output } = runFirstRelease(recordHistory)
+      expect(status).not.toBe(0)
+      expect(output).toContain('E404')
+      expect(output).toContain('1.3.0')
+      expect(output).not.toContain('nothing to compare against')
+    })
+
+    // Scenario: the same E404 where only a git tag records the earlier release. Rule: the tag counts like the CHANGELOG.
+    it('fails an E404 when a git tag records an earlier release', () => {
+      const { status, output } = runFirstRelease((root) => {
+        // Without the variables of a git hook, which would name that hook's repository instead of this root.
+        const env = Object.fromEntries(
+          Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))
+        )
+        const git = (...args: string[]): void => {
+          spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], {
+            ...CHILD_LIMITS,
+            cwd: root,
+            env
+          })
+        }
+        git('init', '-q')
+        git('add', '-A')
+        git('commit', '-q', '-m', 'release')
+        git('tag', 'v1.3.0')
+      })
+      expect(status).not.toBe(0)
+      expect(output).toContain('1.3.0')
+    })
+
+    // Scenario: a CHANGELOG that only names the release being made and the pending section. Rule: that is a first release.
+    it('still passes an E404 when the CHANGELOG records no earlier release', () => {
+      const { status, output } = runFirstRelease((root) =>
+        writeFileSync(join(root, 'CHANGELOG.md'), '## [Unreleased]\n\n## [1.4.0]\n')
+      )
+      expect(status).toBe(0)
+      expect(output).toContain('nothing to compare against')
+    })
+
+    // Scenario: a package that was released only outside the registry, so its CHANGELOG has history. Rule: `--first-release` says so.
+    it('accepts an E404 with earlier releases on record when --first-release is given', () => {
+      const { status, output } = runFirstRelease(recordHistory, ['--first-release'])
+      expect(status).toBe(0)
+      expect(output).toContain('nothing to compare against')
+    })
+
+    // Scenario: the registry lists a previous version but cannot serve it, E404 included. Rule: that fails; it is never a first release.
+    it('fails when the previous version listed by the registry cannot be fetched', () => {
+      const bin = mkdtempSync(join(tmpdir(), 'api-surface-npm-'))
+      roots.push(bin)
+      const script = [
+        '#!/bin/sh',
+        'case "$1" in',
+        `  view) echo '["1.3.0"]' ;;`,
+        "  *) echo 'npm error code E404' >&2; exit 1 ;;",
+        'esac',
+        ''
+      ].join('\n')
+      writeFileSync(join(bin, 'npm'), script, { mode: 0o755 })
+      const { PATH: inherited = '' } = process.env
+      const current = layout('1.4.0', BASE)
+      const run = spawnSync('node', [SCRIPT], {
+        ...CHILD_LIMITS,
+        cwd: current,
+        encoding: 'utf8',
+        env: { ...process.env, PATH: `${bin}:${inherited}` }
+      })
+      expect(run.status).not.toBe(0)
+      expect(run.stderr).toContain('E404')
+    })
+
     // Scenario: npm fails with a code that is not E404. Rule: it fails the check, never reads as a first release.
     it('fails on any other registry error instead of reading it as a first release', () => {
       const current = layout('0.1.0', BASE)
