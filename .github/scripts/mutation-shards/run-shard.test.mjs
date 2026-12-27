@@ -31,9 +31,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /**
  * A fake Stryker. `mode`: `done` exits 0 at once after writing its report; `hang` runs until stopped;
  * `stubborn` is `hang` and ignores SIGTERM, with a child that ignores it too; `terminates-clean` writes
- * a complete report and exits 0 when it is sent SIGTERM; `slow-exit` exits 0 after `ms` on its own.
+ * a complete report and exits 0 when it is sent SIGTERM; `slow-exit` exits 0 after `ms` on its own;
+ * `leader-dies` exits on SIGTERM while a child with stdio `kidStdio` ignores it, as a package manager does.
  */
-function fake(dir, mode, ms = 0) {
+function fake(dir, mode, ms = 0, kidStdio = 'inherit') {
   const file = join(dir, 'fake.cjs');
   writeFileSync(
     file,
@@ -50,6 +51,11 @@ console.log('fake stryker output');
 if (mode === 'done') { report(); process.exit(0); }
 if (mode === 'slow-exit') setTimeout(() => { report(); process.exit(0); }, ${ms});
 if (mode === 'terminates-clean') process.on('SIGTERM', () => { report(); process.exit(0); });
+if (mode === 'leader-dies') {
+  process.on('SIGTERM', () => process.exit(0));
+  const kid = spawn(process.execPath, ['-e', "require('fs').appendFileSync(" + JSON.stringify(dir + '/pids') + ", process.pid + '\\\\n'); process.on('SIGTERM', () => {}); setInterval(() => {}, 1000);"], { stdio: ${JSON.stringify(kidStdio)} });
+  kid.unref();
+}
 if (mode === 'stubborn') {
   process.on('SIGTERM', () => {});
   const kid = spawn(process.execPath, ['-e', "require('fs').appendFileSync(" + JSON.stringify(dir + '/pids') + ", process.pid + '\\\\n'); process.on('SIGTERM', () => {}); setInterval(() => {}, 1000);"], { stdio: 'inherit' });
@@ -69,7 +75,8 @@ async function assertNoLiveProcess(dir) {
 
 /** Runs the CLI as the workflow does; `leftSeconds` is the time before the deadline, negative when it has passed. */
 function cli(dir, command, { leftSeconds, minutes = 3 }) {
-  const started = Math.floor(Date.now() / 1000) - (minutes * 60 - RESERVE_SECONDS - leftSeconds);
+  // Fractional on purpose: the CLI accepts it, and a whole second would leave between 0 and 1 s of the margin.
+  const started = Date.now() / 1000 - (minutes * 60 - RESERVE_SECONDS - leftSeconds);
   mkdirSync(join(dir, 'reports'), { recursive: true });
   writeFileSync(join(dir, 'reports', 'stryker-shard-1.json'), '{"files":{"old":1}}');
   return spawnSync(
@@ -130,7 +137,7 @@ test('race, finishing side: a command that exits on its own just before the dead
 
 test('race, stopped side: a command still running at the deadline is red even if it exits 0 on the signal', async () => {
   const dir = scratch();
-  const r = cli(dir, [process.execPath, fake(dir, 'terminates-clean')], { leftSeconds: 1 });
+  const r = cli(dir, [process.execPath, fake(dir, 'terminates-clean')], { leftSeconds: 3 });
   assert.equal(r.status, 1, 'a clean exit after the signal does not undo the stop');
   assert.equal(existsSync(join(dir, 'reports/stryker-shard-1.json')), false, 'its report is removed, so no score can come from it');
   const marker = markerOf(dir);
@@ -237,11 +244,33 @@ test('the reporter is appended to the caller\'s reporters and plugins, and Stryk
   assert.deepEqual(without.plugins, ['x'], 'without --partial-reporter nothing is added');
   assert.deepEqual(without.reporters, ['json', 'clear-text', 'progress-append-only']);
 });
+for (const stdio of ['ignore', 'inherit']) {
+  test(`a leader that exits on SIGTERM cannot leave a child that ignores it alive (child stdio ${stdio})`, async () => {
+    const dir = scratch();
+    const t0 = Date.now();
+    const result = await runUnderDeadline({
+      command: [process.execPath, fake(dir, 'leader-dies', 0, stdio)],
+      deadlineMs: Date.now() + 1000,
+      logFile: join(dir, 'log'),
+      partialFile: join(dir, 'partial'),
+      graceMs: 1500, // longer than the close wait, as with the real limits (10 s and 5 s)
+      closeWaitMs: 300,
+      env: { ...process.env, BYMAX_PARTIAL_FILE: join(dir, 'partial') },
+    });
+    assert.equal(result.cut, true);
+    assert.equal(pidsOf(dir).length, 2, 'the leader and its child both ran');
+    assert.ok(Date.now() - t0 >= 2300, 'the run is not settled before the grace has passed and the group was killed');
+    // A killed process lingers as a zombie until init reaps it; a survivor of the old code never goes away.
+    await assertNoLiveProcess(dir);
+    rmSync(dir, { recursive: true });
+  });
+}
 
 // The four barriers between a stopped shard and a score. Each test fails if its barrier is removed.
 test('barrier 1: a stopped shard leaves no incremental file behind', async () => {
   const dir = scratch();
-  cli(dir, [process.execPath, fake(dir, 'hang')], { leftSeconds: 1 });
+  cli(dir, [process.execPath, fake(dir, 'hang')], { leftSeconds: 3 });
+  assert.equal(existsSync(join(dir, 'started')), true, 'the command did start, so the stop path is the one under test');
   assert.equal(existsSync(join(dir, 'reports/stryker-shard-1.json')), false);
   await assertNoLiveProcess(dir);
   rmSync(dir, { recursive: true });

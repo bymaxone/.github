@@ -22,11 +22,11 @@
 // The reserve must cover, in order, the longest the job can still need after this script gives up:
 //   setup offset   <=   5 s   the first step runs this long after the job started, so the deadline is
 //                             that much later in the job's own time than it looks (measured 2-5 s)
-//   stop           <=  10 s   SIGTERM, then SIGKILL after GRACE_SECONDS, then at most CLOSE_WAIT_SECONDS
-//                             for the pipes to close
+//   stop           <=  15 s   SIGTERM, then SIGKILL after GRACE_SECONDS (10 s) unless the whole group is
+//                             gone sooner, then at most CLOSE_WAIT_SECONDS (5 s) for the pipes to close
 //   write          <=   8 s   marker, summaries and the first upload (measured 3-8 s after the run step)
 //   retry upload   <=  70 s   the 60 s wait and the second upload, when the first failed
-//   total          <=  93 s   of the 120 s reserve, leaving 27 s
+//   total          <=  98 s   of the 120 s reserve, leaving 22 s
 // Raising any term, or adding a step after the run, means raising RESERVE_SECONDS in the same change.
 import { spawn } from 'node:child_process';
 import { createWriteStream, existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -73,8 +73,9 @@ export function readProgress(file) {
 const signalGroup = (pid, signal) => {
   try {
     process.kill(-pid, signal);
+    return true;
   } catch {
-    // The group is already gone.
+    return false; // The group is already gone.
   }
 };
 
@@ -109,7 +110,7 @@ export function runUnderDeadline({ command, deadlineMs, logFile, partialFile, gr
       });
       stream.on('close', () => {
         open -= 1;
-        if (open === 0 && exited) finish();
+        if (open === 0 && exited && !cut) finish();
       });
     };
     pipe(child.stdout, process.stdout);
@@ -124,6 +125,7 @@ export function runUnderDeadline({ command, deadlineMs, logFile, partialFile, gr
       exited = true;
       code = c;
       signal = s;
+      if (cut) return; // a stopped command is settled by the stop sequence below, after its group is dealt with
       if (open === 0) finish();
       else timers.push(setTimeout(finish, closeWaitMs));
     });
@@ -134,12 +136,23 @@ export function runUnderDeadline({ command, deadlineMs, logFile, partialFile, gr
           if (exited) return;
           cut = true;
           signalGroup(child.pid, 'SIGTERM');
-          timers.push(
-            setTimeout(() => {
-              signalGroup(child.pid, 'SIGKILL'); // also what the command left behind when it exited on SIGTERM
-              timers.push(setTimeout(finish, closeWaitMs));
-            }, graceMs),
-          );
+          // The leader may exit on SIGTERM while a child of it (pnpm in front of Stryker) ignores it, so
+          // the shard is never settled before the group has been sent SIGKILL: wait for the group to
+          // empty, or for the grace to pass, and kill what is left.
+          const graceEnd = Date.now() + graceMs;
+          const sweep = () => {
+            const alive = signalGroup(child.pid, 0);
+            if (alive && Date.now() < graceEnd) {
+              timers.push(setTimeout(sweep, 50));
+              return;
+            }
+            if (alive) signalGroup(child.pid, 'SIGKILL'); // never into a group id that no process holds any more
+            const closed = () => open === 0 && exited;
+            const wait = Date.now() + closeWaitMs;
+            const settle = () => (closed() || Date.now() >= wait ? finish() : timers.push(setTimeout(settle, 25)));
+            settle();
+          };
+          sweep();
         },
         Math.max(0, deadlineMs - Date.now()),
       ),
