@@ -11,8 +11,7 @@ Releases before 1.25.1 are described on the [releases page](https://github.com/b
   for a wrong registry, a scope mapped to another one and a token without access, and then the gate passed having
   compared nothing. A 404 now counts as a first release only where neither the CHANGELOG (`## [x.y.z]`) nor a git tag
   records an earlier release; otherwise it fails and says what to check. `--first-release` accepts the 404 for a package
-  released outside the registry. The spec gains cases for both records, the flag and a previous version the registry
-  lists but cannot serve. An adopter's copy differs until it is recopied.
+  released outside the registry. An adopter's copy differs until it is recopied.
 
 ## 1.25.18
 
