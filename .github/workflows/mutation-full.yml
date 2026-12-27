@@ -818,6 +818,7 @@ jobs:
           echo "MUTATION_TOOLS=$tooling/.github/scripts/mutation-shards" >> "$GITHUB_ENV"
 
       - name: Refuse a timeout-minutes too short to stop a shard in
+        if: steps.changed.outputs.run == 'true'
         env:
           TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
         # Each shard stops Stryker before the ceiling and keeps a reserve for what comes after, so a ceiling
@@ -1078,7 +1079,7 @@ jobs:
           { time node "$tools/run-shard.mjs" --shard "$SHARD" --started "$MUTATION_JOB_STARTED" --timeout-minutes "$TIMEOUT_MINUTES" \
               --log "reports/shard-$SHARD.log" --partial "reports/shard-$SHARD.partial.ndjson" \
               --report "reports/stryker-shard-$SHARD.json" --marker "reports/shard-incomplete-$SHARD.json" \
-              -- pnpm exec stryker run ".stryker-shard-$SHARD.json"; } 2> "reports/shard-$SHARD.timing" || status=$?
+              -- pnpm exec stryker run ".stryker-shard-$SHARD.json" 2>&1; } 2> "reports/shard-$SHARD.timing" || status=$?
           cat "reports/shard-$SHARD.timing"
 
           peak=$(awk -F'rss_mib=' '{split($2, a, " "); if (a[1] + 0 > m) m = a[1] + 0} END {print m + 0}' "reports/shard-$SHARD.resources")

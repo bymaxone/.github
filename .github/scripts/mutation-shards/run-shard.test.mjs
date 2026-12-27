@@ -289,6 +289,7 @@ test('the shard job notes its start first, runs the command through run-shard, a
   assert.match(job, /MUTATION_JOB_STARTED=\$\(date \+%s\)/);
   assert.match(job, /node "\$tools\/run-shard\.mjs" --shard "\$SHARD" --started "\$MUTATION_JOB_STARTED" --timeout-minutes "\$TIMEOUT_MINUTES"/);
   assert.doesNotMatch(job, /\| tee "reports\/shard-\$SHARD\.log"/, 'no pipe is left to hold the end of the log');
+  assert.match(job, /-- pnpm exec stryker run "\.stryker-shard-\$SHARD\.json" 2>&1; \} 2> "reports\/shard-\$SHARD\.timing"/, 'the command\'s stderr joins its output, so the timing file holds only the time');
   assert.match(job, /--partial-reporter "\$tools\/partial-reporter\.cjs"/);
   for (const name of ['Upload this shard\'s report', 'Upload this shard\'s report again']) {
     const at = job.indexOf(`- name: ${name}\n`);
@@ -301,6 +302,8 @@ test('the shard job notes its start first, runs the command through run-shard, a
 test('the plan job refuses a timeout-minutes at or under the reserve, before it plans', () => {
   const start = workflow.indexOf('\n  plan:\n');
   const job = workflow.slice(start, workflow.indexOf('\n  shard:\n'));
+  const step = job.slice(job.indexOf('- name: Refuse a timeout-minutes too short'));
+  assert.match(step.slice(0, 200), /if: steps\.changed\.outputs\.run == 'true'/, 'it runs only where the tooling was fetched');
   const refuse = job.indexOf('run-shard.mjs" --check-timeout "$TIMEOUT_MINUTES"');
   assert.notEqual(refuse, -1);
   assert.ok(refuse < job.indexOf('Split the files into shards'));
