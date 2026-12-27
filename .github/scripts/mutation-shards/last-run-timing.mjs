@@ -19,7 +19,7 @@ import { parseArgs } from './lib.mjs';
 
 export const WARN_AT = 0.8;
 export const STRONG_AT = 0.95;
-export const MAX_SHARDS = 30;
+export const MAX_SHARDS = 60;
 
 const MUTATION_JOB = /Mutation shard \(\d+\)|Full mutation run/;
 
