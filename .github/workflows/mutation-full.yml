@@ -812,10 +812,17 @@ jobs:
           top=$(tar -tzf "$archive" | sed -n 1p)
           [[ "$top" =~ ^[^/]+-${WORKFLOW_SHA:0:7}/$ ]] || fail "The archive's top directory '$top' does not name commit ${WORKFLOW_SHA:0:7}."
           tar -xzf "$archive" -C "$tooling" --strip-components=1 "${top}.github/scripts/mutation-shards"
-          for script in plan.mjs last-run-timing.mjs instrument.mjs shard-config.mjs collect.mjs merge.mjs score.mjs memory.mjs sample.sh swap.sh; do
+          for script in plan.mjs last-run-timing.mjs instrument.mjs shard-config.mjs collect.mjs merge.mjs score.mjs memory.mjs sample.sh swap.sh run-shard.mjs partial-reporter.cjs; do
             [ -f "$tooling/.github/scripts/mutation-shards/$script" ] || fail "$script is not in the tooling at $WORKFLOW_SHA."
           done
           echo "MUTATION_TOOLS=$tooling/.github/scripts/mutation-shards" >> "$GITHUB_ENV"
+
+      - name: Refuse a timeout-minutes too short to stop a shard in
+        env:
+          TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
+        # Each shard stops Stryker before the ceiling and keeps a reserve for what comes after, so a ceiling
+        # at or under the reserve would stop it before it began. Refusing here costs the plan job, not a run.
+        run: node "$MUTATION_TOOLS/run-shard.mjs" --check-timeout "$TIMEOUT_MINUTES"
 
       - uses: bymaxone/.github/.github/actions/setup-node-pnpm@v1
         if: steps.changed.outputs.run == 'true'
@@ -895,6 +902,11 @@ jobs:
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
+      - name: Note when the job started
+        working-directory: ${{ github.workspace }}
+        # The run step's deadline counts from here: the first step of the job, 2-5 s after "Set up job".
+        run: echo "MUTATION_JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -1001,7 +1013,7 @@ jobs:
           top=$(tar -tzf "$archive" | sed -n 1p)
           [[ "$top" =~ ^[^/]+-${WORKFLOW_SHA:0:7}/$ ]] || fail "The archive's top directory '$top' does not name commit ${WORKFLOW_SHA:0:7}."
           tar -xzf "$archive" -C "$tooling" --strip-components=1 "${top}.github/scripts/mutation-shards"
-          for script in plan.mjs last-run-timing.mjs instrument.mjs shard-config.mjs collect.mjs merge.mjs score.mjs memory.mjs sample.sh swap.sh; do
+          for script in plan.mjs last-run-timing.mjs instrument.mjs shard-config.mjs collect.mjs merge.mjs score.mjs memory.mjs sample.sh swap.sh run-shard.mjs partial-reporter.cjs; do
             [ -f "$tooling/.github/scripts/mutation-shards/$script" ] || fail "$script is not in the tooling at $WORKFLOW_SHA."
           done
           echo "MUTATION_TOOLS=$tooling/.github/scripts/mutation-shards" >> "$GITHUB_ENV"
@@ -1030,6 +1042,7 @@ jobs:
           SHARD: ${{ matrix.shard }}
           CONCURRENCY: ${{ inputs.concurrency }}
           STRYKER_CONFIG: ${{ inputs.stryker-config }}
+          TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
         # The shard config carries its slice, its own incremental and report files, and no break
         # threshold: a slice scores only itself, so the caller's break is enforced once, on the
         # merged score. A run that fails here therefore failed for a real reason.
@@ -1038,7 +1051,7 @@ jobs:
           tools="$MUTATION_TOOLS"
           mkdir -p reports/mutation
           node "$tools/shard-config.mjs" --config "$STRYKER_CONFIG" --plan "$RUNNER_TEMP/mutation-plan/plan.json" \
-            --index "$SHARD" --concurrency "$CONCURRENCY" --out ".stryker-shard-$SHARD.json"
+            --index "$SHARD" --concurrency "$CONCURRENCY" --partial-reporter "$tools/partial-reporter.cjs" --out ".stryker-shard-$SHARD.json"
 
           # Memory and disk into the log every 15 s: a lost runner leaves no other trace.
           sample() {
@@ -1058,9 +1071,14 @@ jobs:
           printf '%s\n' "require('node:v8').setFlagsFromString('--no-json-stringify-fast-path')" > "$preload"
           export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--require=$preload"
 
+          # run-shard.mjs stops Stryker, with its whole process group, before the job's own ceiling cancels the
+          # job, so the steps below still run; see the reserve it keeps. A stopped shard is red and has no score.
           TIMEFORMAT='wall=%R user=%U sys=%S'
-          { time pnpm exec stryker run ".stryker-shard-$SHARD.json" 2>&1 | tee "reports/shard-$SHARD.log"; } \
-            2> "reports/shard-$SHARD.timing"
+          status=0
+          { time node "$tools/run-shard.mjs" --shard "$SHARD" --started "$MUTATION_JOB_STARTED" --timeout-minutes "$TIMEOUT_MINUTES" \
+              --log "reports/shard-$SHARD.log" --partial "reports/shard-$SHARD.partial.ndjson" \
+              --report "reports/stryker-shard-$SHARD.json" --marker "reports/shard-incomplete-$SHARD.json" \
+              -- pnpm exec stryker run ".stryker-shard-$SHARD.json"; } 2> "reports/shard-$SHARD.timing" || status=$?
           cat "reports/shard-$SHARD.timing"
 
           peak=$(awk -F'rss_mib=' '{split($2, a, " "); if (a[1] + 0 > m) m = a[1] + 0} END {print m + 0}' "reports/shard-$SHARD.resources")
@@ -1071,6 +1089,10 @@ jobs:
             echo "dry_run=$dry"
           } > "reports/shard-$SHARD.meta"
           echo "- shard $SHARD: $(cat "reports/shard-$SHARD.timing"), peak RSS ${peak} MiB. ${dry}" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f "reports/shard-incomplete-$SHARD.json" ]; then
+            echo "- shard $SHARD was stopped before it finished and has no score: $(tr -d '\n ' < "reports/shard-incomplete-$SHARD.json")" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
 
       - name: Write this shard's score and counts to the summary
         # Its own step, before the upload: if the artifact service fails, a finished shard still
@@ -1124,6 +1146,8 @@ jobs:
             ${{ steps.paths.outputs.prefix }}reports/shard-${{ matrix.shard }}.meta
             ${{ steps.paths.outputs.prefix }}reports/shard-${{ matrix.shard }}.resources
             ${{ steps.paths.outputs.prefix }}reports/shard-${{ matrix.shard }}.log
+            ${{ steps.paths.outputs.prefix }}reports/shard-${{ matrix.shard }}.partial.ndjson
+            ${{ steps.paths.outputs.prefix }}reports/shard-incomplete-${{ matrix.shard }}.json
 
       - name: Wait before retrying the upload
         if: always() && steps.upload.outcome == 'failure'
@@ -1141,6 +1165,8 @@ jobs:
             ${{ steps.paths.outputs.prefix }}reports/shard-${{ matrix.shard }}.meta
             ${{ steps.paths.outputs.prefix }}reports/shard-${{ matrix.shard }}.resources
             ${{ steps.paths.outputs.prefix }}reports/shard-${{ matrix.shard }}.log
+            ${{ steps.paths.outputs.prefix }}reports/shard-${{ matrix.shard }}.partial.ndjson
+            ${{ steps.paths.outputs.prefix }}reports/shard-incomplete-${{ matrix.shard }}.json
 
   aggregate:
     name: Aggregate mutation shards
@@ -1308,7 +1334,7 @@ jobs:
           top=$(tar -tzf "$archive" | sed -n 1p)
           [[ "$top" =~ ^[^/]+-${WORKFLOW_SHA:0:7}/$ ]] || fail "The archive's top directory '$top' does not name commit ${WORKFLOW_SHA:0:7}."
           tar -xzf "$archive" -C "$tooling" --strip-components=1 "${top}.github/scripts/mutation-shards"
-          for script in plan.mjs last-run-timing.mjs instrument.mjs shard-config.mjs collect.mjs merge.mjs score.mjs memory.mjs sample.sh swap.sh; do
+          for script in plan.mjs last-run-timing.mjs instrument.mjs shard-config.mjs collect.mjs merge.mjs score.mjs memory.mjs sample.sh swap.sh run-shard.mjs partial-reporter.cjs; do
             [ -f "$tooling/.github/scripts/mutation-shards/$script" ] || fail "$script is not in the tooling at $WORKFLOW_SHA."
           done
           echo "MUTATION_TOOLS=$tooling/.github/scripts/mutation-shards" >> "$GITHUB_ENV"

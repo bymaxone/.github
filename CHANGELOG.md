@@ -2,6 +2,15 @@
 
 Releases before 1.25.1 are described on the [releases page](https://github.com/bymaxone/.github/releases).
 
+## 1.25.20
+
+- Each shard of `mutation-full.yml` (`shards` above 1) stops Stryker 120 s before `timeout-minutes` instead of being
+  cancelled by it. Stryker writes its incremental file only when a run ends, so a cancelled shard left a log and no data.
+  A stopped shard is red and has no score: it removes its incremental file, uploads a marker `shard-incomplete-N.json`
+  (mutants tested and planned) and `shard-N.partial.ndjson` (one line per tested mutant, written by a reporter added after
+  the caller's own), and `collect.mjs` refuses a marker. The plan job refuses a `timeout-minutes` of 2 or less.
+  A call with `shards` at 1 is unchanged. No input, job or check name changes.
+
 ## 1.25.19
 
 - `mutation-full.yml` accepts `shards` up to 60, where the plan refused anything above 30. The last-run warning names a
