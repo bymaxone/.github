@@ -149,3 +149,13 @@ bymaxone/nest-notification check-api-surface
 bymaxone/nest-subscription check-api-surface
 bymaxone/nest-subscription check-test-comments
 bymaxone/nest-realtime extract-release-notes
+bymaxone/nest-ai-tokens mutate-const-tables
+bymaxone/nest-auth mutate-const-tables
+bymaxone/nest-cache mutate-const-tables
+bymaxone/nest-config mutate-const-tables
+bymaxone/nest-core mutate-const-tables
+bymaxone/nest-logger mutate-const-tables
+bymaxone/nest-notification mutate-const-tables
+bymaxone/nest-queue mutate-const-tables
+bymaxone/nest-subscription mutate-const-tables
+bymaxone/nest-telemetry mutate-const-tables

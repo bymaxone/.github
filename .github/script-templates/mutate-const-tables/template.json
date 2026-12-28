@@ -1,0 +1,6 @@
+{
+  "files": [
+    { "source": "mutate-const-tables.mjs", "target": "scripts/mutate-const-tables.mjs" },
+    { "source": "mutate-const-tables.test.mjs", "target": "scripts/mutate-const-tables.test.mjs", "inLint": true }
+  ]
+}

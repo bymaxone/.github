@@ -36,6 +36,74 @@ function expectedTimeout(file) {
   return /\.(test|spec)\.[cm]?[jt]s$/.test(file) ? 60_000 : 30_000
 }
 
+/**
+ * The calls that may carry a limit of their own instead of `CHILD_LIMITS`, one entry per call, never per file.
+ * An entry names the file, the starter and the function holding the call, and gives its reason. It admits the
+ * first such call there only if that function arms a `setTimeout` whose delay is the `limit` identifier and whose
+ * callback calls the `stop` function, and `stop` kills with the literal 'SIGKILL' and no other signal (read from the
+ * syntax tree, so a comment naming them does not count). A second unbounded call in the same function is refused,
+ * and an entry that matches no call is reported as stale.
+ */
+export const OWN_LIMIT = [
+  {
+    file: 'mutate-const-tables/mutate-const-tables.mjs',
+    starter: 'spawn',
+    within: 'runCommand',
+    limit: 'RUN_TIMEOUT_MS',
+    stop: 'stopRunning',
+    reason: "runs a library's own test command, which 30 s would kill while it is valid; bounded by RUN_TIMEOUT_MS (300 s, CONST_TABLES_TIMEOUT_MS) with SIGKILL to the process group"
+  }
+]
+
+/** Every node below `root`, `root` included, that satisfies `wanted`. */
+function nodesIn(root, wanted) {
+  const found = []
+  const walk = (node) => {
+    if (wanted(node)) found.push(node)
+    ts.forEachChild(node, walk)
+  }
+  walk(root)
+  return found
+}
+
+/** Whether a call is `kill(...)` or `x.kill(...)`. */
+const isKill = (node) =>
+  ts.isCallExpression(node) &&
+  ((ts.isIdentifier(node.expression) && node.expression.text === 'kill') ||
+    (ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'kill'))
+
+/**
+ * Whether `holder` arms a timer on the entry's limit whose callback calls the entry's stop function, and that
+ * function kills with 'SIGKILL' and sends no other signal.
+ */
+function boundsItself(tree, holder, entry) {
+  const armed = nodesIn(
+    holder,
+    (node) =>
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === 'setTimeout' &&
+      node.arguments.length >= 2 &&
+      ts.isIdentifier(node.arguments[1]) &&
+      node.arguments[1].text === entry.limit &&
+      nodesIn(
+        node.arguments[0],
+        (inner) => ts.isCallExpression(inner) && ts.isIdentifier(inner.expression) && inner.expression.text === entry.stop
+      ).length > 0
+  )
+  if (armed.length === 0) return false
+  const stop = nodesIn(tree, (node) => ts.isFunctionDeclaration(node) && node.name?.text === entry.stop)[0]
+  if (stop === undefined) return false
+  // The signal is the last argument of `x.kill(signal)` and of `process.kill(pid, signal)`; a call without one
+  // ends on the pid or on nothing, which sends SIGTERM, and a signal held in a variable cannot be read here.
+  const kills = nodesIn(stop, isKill)
+  const named = (call) => {
+    const signal = call.arguments.at(-1)
+    return signal !== undefined && ts.isStringLiteralLike(signal) && signal.text === 'SIGKILL'
+  }
+  return kills.length > 0 && kills.every(named)
+}
+
 /** A parsed source file, read as TypeScript when its name says so. */
 function parse(file, source) {
   const kind = /\.[cm]?ts$/.test(file) ? ts.ScriptKind.TS : ts.ScriptKind.JS
@@ -64,8 +132,15 @@ function holdsLimits(argument, file) {
 }
 
 /** What is wrong with the child processes a source file starts, one line each. */
-export function problemsIn(file, source) {
+export function problemsIn(file, source, own = OWN_LIMIT) {
   const tree = parse(file, source)
+  const unused = new Set(own.filter((entry) => entry.file === file))
+  const functionOf = (node) => {
+    for (let up = node.parent; up !== undefined; up = up.parent) {
+      if (ts.isFunctionDeclaration(up) && up.name !== undefined) return up
+    }
+    return undefined
+  }
   const problems = []
   const bound = new Set()
   let constant
@@ -91,13 +166,25 @@ export function problemsIn(file, source) {
       if (!called && !spelled) problems.push(`${at(node)}: ${node.text} is used without being called, so its calls cannot be found`)
     }
     if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && bound.has(node.expression.text)) {
-      if (!node.arguments.some((argument) => holdsLimits(argument, file))) {
+      const holder = functionOf(node)
+      const admitted = [...unused].find(
+        (entry) =>
+          entry.starter === node.expression.text &&
+          holder?.name.text === entry.within &&
+          boundsItself(tree, holder, entry)
+      )
+      if (admitted !== undefined && !node.arguments.some((argument) => holdsLimits(argument, file))) {
+        unused.delete(admitted)
+      } else if (!node.arguments.some((argument) => holdsLimits(argument, file))) {
         problems.push(`${at(node)}: ${node.expression.text} carries no CHILD_LIMITS, or something after it overrides one`)
       }
     }
     ts.forEachChild(node, visit)
   }
   visit(tree)
+  for (const entry of unused) {
+    problems.push(`${file}: the own-limit entry for ${entry.starter} in ${entry.within} matches no unbounded call, so it is stale`)
+  }
   if (bound.size === 0) return problems
   if (constant === undefined) return [...problems, `${file}: no CHILD_LIMITS constant`]
   let value = constant.initializer
@@ -335,3 +422,56 @@ for (const [name, args] of SCRIPTS) {
     }
   })
 }
+
+/** A source shaped like the registered script: `run` arms the timer, `halt` kills, and a comment names both. */
+const OWN = [{ file: 'x.mjs', starter: 'spawn', within: 'run', limit: 'RUN_MS', stop: 'halt', reason: 'a test' }]
+const source = ({ calls = "spawn('a', [], {})", delay = 'RUN_MS', callback = 'halt()', kill = "process.kill(-1, 'SIGKILL')", head = '' } = {}) =>
+  `import { spawn } from 'node:child_process'\nconst CHILD_LIMITS = { timeout: 30_000, killSignal: 'SIGKILL' }\nconst RUN_MS = 300_000\n${head}\nfunction halt() {\n  ${kill}\n}\nfunction run() {\n  setTimeout(() => { ${callback} }, ${delay})\n  ${calls}\n}\n`
+
+test('a registered call with a limit of its own is admitted, and only that call', () => {
+  assert.deepEqual(problemsIn('x.mjs', source(), OWN), [])
+  const second = problemsIn('x.mjs', source({ calls: "spawn('a', [], {})\n  spawn('b', [], {})" }), OWN)
+  assert.equal(second.length, 1)
+  assert.match(second[0], /x\.mjs:\d+: spawn carries no CHILD_LIMITS/)
+})
+
+test('a registered call is refused outside its function', () => {
+  assert.equal(problemsIn('x.mjs', source().replace('function run()', 'function other()'), OWN).length, 2)
+})
+
+test('a registered call is refused when the limit or SIGKILL is only in a comment', () => {
+  const comment = '// RUN_MS and SIGKILL'
+  assert.equal(problemsIn('x.mjs', source({ delay: '1', head: comment }), OWN).length, 2)
+  assert.equal(problemsIn('x.mjs', source({ kill: `process.kill(-1) ${comment}` }), OWN).length, 2)
+})
+
+test('a registered call is refused when the timer uses another delay or does not call the stop function', () => {
+  assert.equal(problemsIn('x.mjs', source({ delay: '1' }), OWN).length, 2)
+  assert.equal(problemsIn('x.mjs', source({ callback: 'noop()' }), OWN).length, 2)
+})
+
+test('a registered call is refused when the stop function sends a signal other than SIGKILL', () => {
+  assert.equal(problemsIn('x.mjs', source({ kill: "process.kill(-1, 'SIGTERM')" }), OWN).length, 2)
+  assert.equal(problemsIn('x.mjs', source({ kill: "process.kill(-1, 'SIGKILL'); child.kill('SIGTERM')" }), OWN).length, 2)
+})
+
+// A signal that is not written out cannot be read from the syntax tree, and a kill with no signal sends SIGTERM.
+test('a registered call is refused when a kill in the stop function does not name SIGKILL', () => {
+  const dynamic = "process.kill(-1, 'SIGKILL'); child.kill(signal)"
+  assert.equal(problemsIn('x.mjs', source({ kill: dynamic }), OWN).length, 2)
+  assert.equal(problemsIn('x.mjs', source({ kill: "process.kill(-1, 'SIGKILL'); child.kill()" }), OWN).length, 2)
+  assert.equal(problemsIn('x.mjs', source({ kill: "process.kill(-1, 'SIGKILL'); process.kill(-1)" }), OWN).length, 2)
+})
+
+test('an entry that matches no call is stale', () => {
+  const problems = problemsIn('x.mjs', source({ calls: "spawn('a', [], CHILD_LIMITS)" }), OWN)
+  assert.equal(problems.length, 1)
+  assert.match(problems[0], /stale/)
+})
+
+test('every own-limit entry names a file the scan reads and gives a reason', () => {
+  for (const entry of OWN_LIMIT) {
+    assert.ok(FILES.includes(entry.file), entry.file)
+    assert.ok(entry.reason.length > 20, entry.file)
+  }
+})

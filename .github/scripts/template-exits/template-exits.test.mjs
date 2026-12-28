@@ -49,6 +49,11 @@ const ALLOWED = [
     'one fixed line when the version has no notes, and nothing was written to standard output'
   ],
   [
+    'script-templates/mutate-const-tables/mutate-const-tables.mjs',
+    'process.stderr.write(INTERRUPTED)',
+    'the signal handler ends the run at once after one fixed line (the INTERRUPTED constant) that is the same whether or not a file was mutated'
+  ],
+  [
     'script-templates/check-dist-fresh/check-dist-fresh.mjs',
     ';(status === 0 ? console.log : console.error)(status === 0 ? message : `✖ ${message}`)',
     'the gate prints exactly one message line, whatever its status'
