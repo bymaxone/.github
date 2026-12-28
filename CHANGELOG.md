@@ -2,6 +2,17 @@
 
 Releases before 1.25.1 are described on the [releases page](https://github.com/bymaxone/.github/releases).
 
+## 1.25.21
+
+- The `check-function-length` template accepts `--scripts`, which adds the tracked `.ts`, `.tsx`, `.mjs`, `.cjs` and
+  `.js` files under `scripts/` to what the gate reads. It is off by default: without the flag nothing under `scripts/`
+  is read, so a copy that does not pass it behaves as before. A repository turns it on once nothing in `scripts/` is over
+  the limit. An adopter's copy differs from the template until it is recopied.
+- New script template `mutate-const-tables` (the script and its test), adopted by ten libraries. It mutates the entries
+  of the `as const` tables in `src/` one at a time and reports those no test notices. Each run of the test command is
+  limited to 300 s (`CONST_TABLES_TIMEOUT_MS`); a library that held an older copy gains that limit. A library's spec for
+  it stays its own. No workflow, input, job or check name changes.
+
 ## 1.25.20
 
 - Each shard of `mutation-full.yml` (`shards` above 1) stops Stryker 120 s before `timeout-minutes` instead of being
