@@ -16,9 +16,9 @@ A script or a spec that every library copies, kept here once so that a copy that
   `ETIMEDOUT`. SIGKILL reaches only the child it was sent to, so the script's limit sits under the spec's: a script
   whose `git` hangs fails at 30 s and kills that `git` itself, before the spec's 60 s would orphan it.
   `template-child-limits.test.mjs` fails a call without the constant, or one that loosens it.
-  One call is registered as bounded by a limit of its own: the `spawn` of the library's test command in
+  A call bounded by a limit of its own is registered: the `spawn` of the library's test command in
   `mutate-const-tables`, which runs the library's own Jest suite and would be killed at 30 s while valid. It is bounded
-  by `RUN_TIMEOUT_MS` (300 s, `CONST_TABLES_TIMEOUT_MS`) with SIGKILL to the process group. An entry in `OWN_LIMIT`
+  by `RUN_TIMEOUT_MS` with SIGKILL to the process group. An entry in `OWN_LIMIT`
   names the file, the starter and the function holding the call, never the whole file; a second unbounded call there is
   still refused, and an entry that matches no call fails as stale.
 - A copy is never reformatted to suit the library, since an edit breaks the comparison. A library whose Prettier or ESLint
@@ -229,21 +229,17 @@ A development tool, not a gate: it mutates the entries of the `as const` tables 
 removes the entry, and adds one to a plain integer) and runs the library's test command against each mutant, then lists
 the mutants no test noticed. A table entry that can be dropped or drifted with every test green is a case the suite does
 not pin. It reads the tracked source files through `git ls-files`, restores each file after its run (also on SIGINT or
-SIGTERM) and exits 0 when every mutant was killed, 1 when one survived, crashed without a test summary, failed to load or
-timed out, and 2 when the run could not be completed: a usage error, a file listing that fails, an `--only` that matches
-no table, a command that fails on an unmutated file, a file edited before its turn, or SIGINT or SIGTERM. The success line carries the counts. Each library
+SIGTERM) and reports its result in the exit code, which the script's header lists. Each library
 names its own command and wiring; the script's header holds the options.
 
 Each run of the library's test command is limited to 300 s, set with `CONST_TABLES_TIMEOUT_MS`; a run that outlives it
 has its process group killed and is listed as `TIMEOUT`, which is not a kill. `--forceExit` is added only to a command
 that runs jest. This limit is not the 30 s of `CHILD_LIMITS` above, because the child here is the library's own test suite;
-`OWN_LIMIT` in `template-child-limits.test.mjs` registers that one call.
+`OWN_LIMIT` in `template-child-limits.test.mjs` registers that call.
 
 The template ships the script and its own test (`scripts/mutate-const-tables.test.mjs`), which `pnpm lint` runs. The spec
 that pins the script from inside the library's Jest suite (`src/mutate-const-tables.spec.ts`, or the library's own
-tooling directory) is **not** a template: each library keeps its own, because its header convention and its cases differ,
-and the family check does not compare it. It runs the script as a child process and imports nothing from `src/`, so it
-takes an exempt entry (see the table at the end).
+tooling directory) is **not** a template: each library keeps its own, because its header convention and its cases differ.
 
 ## check-mutation-directives
 
