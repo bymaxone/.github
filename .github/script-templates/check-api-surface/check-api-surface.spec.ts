@@ -247,7 +247,7 @@ describe('check-api-surface', () => {
       ],
       ['a heading with an emoji', '### ⚠️ Apply to a derived backend\n\nNew method.'],
       ['a bold lead-in', '- **Apply to a derived backend:** a new method.'],
-      ['the older consumer spelling', '#### Apply to a consumer\n\nA new method.'],
+      ['the consumer spelling', '#### Apply to a consumer\n\nA new method.'],
       ['any letter case', '#### APPLY TO A DERIVED BACKEND\n\nA new method.'],
       ['a placeholder under the heading', '#### Apply to a derived backend\n\nNothing to apply.']
     ])('passes a changed declaration whose section carries the note as %s', (_name, note) => {
