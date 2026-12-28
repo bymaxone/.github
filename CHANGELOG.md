@@ -2,6 +2,12 @@
 
 Releases before 1.25.1 are described on the [releases page](https://github.com/bymaxone/.github/releases).
 
+## 1.25.22
+
+- The comment above the `--scripts` case in the `check-function-length` spec states the rule instead of narrating how
+  the flag came about. Only a comment changes: the script, the test titles and the assertions are the same, and a copy
+  of the spec differs from the template only in those two comment lines until it is recopied.
+
 ## 1.25.21
 
 - The `check-function-length` template accepts `--scripts`, which adds the tracked `.ts`, `.tsx`, `.mjs`, `.cjs` and
