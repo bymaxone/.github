@@ -211,6 +211,13 @@ while an offender that drops to the limit renumbers the same-named offenders aft
 `"check:function-length": "node scripts/check-function-length.mjs"`, with `--base origin/<default branch>` on pull requests.
 With `--base`, a revision without the baseline file counts as an empty baseline, so the change that introduces the file may list no entry.
 
+`--scripts` adds the tracked `.ts`, `.tsx`, `.mjs`, `.cjs` and `.js` files under `scripts/` to what the gate reads, for the check,
+for `--write-baseline` and for `--base`; the script is the same file in every repository, and the repository's `package.json` line
+says whether it applies (`"check:function-length": "node scripts/check-function-length.mjs --scripts"`). Without the flag nothing
+under `scripts/` is read, and a baseline that names a `scripts/` entry fails. A repository turns the flag on only with nothing over
+the limit in `scripts/`: `--base` refuses a baseline entry the base revision did not have, so the change that turns it on cannot
+list a long script function, and the functions are split first. A repository whose `AGENTS.md` does not cover `scripts/` leaves it off.
+
 ## check-mutation-directives
 
 Fails when a comment in a production source under `src/` that opens a Stryker directive is one Stryker cannot parse,
