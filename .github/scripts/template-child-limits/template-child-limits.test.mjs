@@ -94,8 +94,14 @@ function boundsItself(tree, holder, entry) {
   if (armed.length === 0) return false
   const stop = nodesIn(tree, (node) => ts.isFunctionDeclaration(node) && node.name?.text === entry.stop)[0]
   if (stop === undefined) return false
-  const signals = nodesIn(stop, isKill).flatMap((call) => call.arguments.filter(ts.isStringLiteralLike).map((argument) => argument.text))
-  return signals.includes('SIGKILL') && signals.every((signal) => signal === 'SIGKILL')
+  // The signal is the last argument of `x.kill(signal)` and of `process.kill(pid, signal)`; a call without one
+  // ends on the pid or on nothing, which sends SIGTERM, and a signal held in a variable cannot be read here.
+  const kills = nodesIn(stop, isKill)
+  const named = (call) => {
+    const signal = call.arguments.at(-1)
+    return signal !== undefined && ts.isStringLiteralLike(signal) && signal.text === 'SIGKILL'
+  }
+  return kills.length > 0 && kills.every(named)
 }
 
 /** A parsed source file, read as TypeScript when its name says so. */
@@ -447,6 +453,14 @@ test('a registered call is refused when the timer uses another delay or does not
 test('a registered call is refused when the stop function sends a signal other than SIGKILL', () => {
   assert.equal(problemsIn('x.mjs', source({ kill: "process.kill(-1, 'SIGTERM')" }), OWN).length, 2)
   assert.equal(problemsIn('x.mjs', source({ kill: "process.kill(-1, 'SIGKILL'); child.kill('SIGTERM')" }), OWN).length, 2)
+})
+
+// A signal that is not written out cannot be read from the syntax tree, and a kill with no signal sends SIGTERM.
+test('a registered call is refused when a kill in the stop function does not name SIGKILL', () => {
+  const dynamic = "process.kill(-1, 'SIGKILL'); child.kill(signal)"
+  assert.equal(problemsIn('x.mjs', source({ kill: dynamic }), OWN).length, 2)
+  assert.equal(problemsIn('x.mjs', source({ kill: "process.kill(-1, 'SIGKILL'); child.kill()" }), OWN).length, 2)
+  assert.equal(problemsIn('x.mjs', source({ kill: "process.kill(-1, 'SIGKILL'); process.kill(-1)" }), OWN).length, 2)
 })
 
 test('an entry that matches no call is stale', () => {
