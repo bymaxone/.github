@@ -475,22 +475,21 @@ const baseline = parseBaseline(readFileSync(baselinePath, 'utf8'), baselinePath)
 const unread = WITH_SCRIPTS
   ? []
   : [...baseline.keys()].filter((key) => SCRIPTS_SCOPE.test(pathOf(key)))
-if (unread.length > 0) {
-  for (const key of unread) {
-    console.error(
-      `✖ ${isKey(key) ? displayKey(key) : key} is on the baseline, but \`scripts/\` is not read without --scripts. Add the flag to the package.json script, or remove the entry.`
-    )
-  }
-  console.error(`\n${unread.length} function-length problem(s).`)
-  process.exit(1)
-}
 const baseRef = option('--base', undefined)
 const base = baseRef === undefined ? null : baselineAt(root, baseRef, baselinePath)
 
-const problems = [
-  ...problemsOf(functionsIn(root), baseline),
-  ...(base === null ? [] : widening(baseline, base))
-]
+// An entry for a file the run does not read can only be stale, so it is the whole report: measuring
+// the rest against it would add a second, misleading problem for each such entry.
+const problems =
+  unread.length > 0
+    ? unread.map(
+        (key) =>
+          `${isKey(key) ? displayKey(key) : key} is on the baseline, but \`scripts/\` is not read without --scripts. Add the flag to the package.json script, or remove the entry.`
+      )
+    : [
+        ...problemsOf(functionsIn(root), baseline),
+        ...(base === null ? [] : widening(baseline, base))
+      ]
 
 if (problems.length > 0) {
   for (const problem of problems) console.error(`✖ ${problem}`)
