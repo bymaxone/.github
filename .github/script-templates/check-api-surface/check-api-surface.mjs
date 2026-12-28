@@ -251,8 +251,8 @@ export function changelogSection(changelog, version) {
 }
 
 /**
- * The family's compatibility note: "Apply to a derived backend", or the older spelling "Apply to
- * a consumer", as a markdown heading of any level (an emoji may precede it) or as a bold
+ * The family's compatibility note: "Apply to a derived backend", or its alternative spelling
+ * "Apply to a consumer", as a markdown heading of any level (an emoji may precede it) or as a bold
  * lead-in, optionally after a list dash, at the start of a line.
  */
 const COMPATIBILITY_NOTE_RE =
