@@ -6,7 +6,7 @@ Releases before 1.25.1 are described on the [releases page](https://github.com/b
 
 - Comments in the `mutate-const-tables`, `check-function-length` and `check-api-surface` templates state the rule instead of
   narrating a change: the exit in the signal handler, the plain `path::name` baseline key and the alternative spelling of
-  the compatibility note. Only comments and two test titles change: the scripts, the assertions and the spec files'
+  the compatibility note. Only comments and test titles change: the scripts, the assertions and the spec files'
   behaviour are the same.
 
 ## 1.25.22
