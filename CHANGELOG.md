@@ -2,6 +2,12 @@
 
 Releases before 1.25.1 are described on the [releases page](https://github.com/bymaxone/.github/releases).
 
+## 1.25.24
+
+- `node-lib-ci.yml` gives the `unit`, `peer-latest` and `peer-floor` jobs 30 minutes instead of 20. Each runs the caller's
+  whole coverage suite, and on a hosted runner a large suite takes between 11 and 20 minutes. Only the time cap changes:
+  no test, threshold or check name does.
+
 ## 1.25.23
 
 - Comments in the `mutate-const-tables`, `check-function-length` and `check-api-surface` templates state the rule instead of
