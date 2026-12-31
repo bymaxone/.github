@@ -14,16 +14,18 @@ overrides:
   # GHSA-3924-r96c-gp9w (low, 11.0.10) and GHSA-p9q2-3w37-w9wr (medium, compile-time CPU use, affects
   # 11.0.0 up to 11.0.24, fixed in 11.0.25). The floor is 11.0.25.
   # `glob` 10 does NOT work on minimatch 11: it returns no matches and says nothing. So every
-  # parent that still pulls glob 10 moves off it instead: `test-exclude` 7 (jest coverage, through
-  # babel-plugin-istanbul) to the 8 line, which uses glob 13, and `glob@10` itself to 13. The
+  # parent that would pull glob 10 moves off it: `test-exclude` 7 (jest coverage, through
+  # babel-plugin-istanbul) goes to the 8 line below, and `glob@10` is forced to the glob floor. The
   # minimatch selector starts at 10 on purpose: forcing 11 onto 7 to 9 is what breaks glob 10.
   'minimatch@>=10.0.0 <11.0.25': '>=11.0.25'
   'test-exclude@^7': '^8'
-  # GHSA-3g3m-2fjr-6pw4 (medium): `glob` AbortSignal cancellation bypass, fixed in 14.0.2. Dev tooling
-  # only (jest and its coverage tooling). The parents' own ranges stop at glob 13, so only a floor
-  # above them moves the lockfile. Drop both entries once no parent ranges below 14.0.2.
-  'glob@10': '^14.0.2'
-  'glob@13': '^14.0.2'
+  # `glob` advisories, dev tooling only: GHSA-3g3m-2fjr-6pw4 (medium, AbortSignal cancellation bypass,
+  # fixed in 14.0.2) and GHSA-hp5p-9wvv-f553, GHSA-c2rc-mfgr-7g6v, GHSA-ph72-6qx5-m2gq (all fixed in
+  # 15.0.5). The parents are `@jest/reporters`, `jest-config`, `jest-runtime` and `test-exclude`; their
+  # own ranges stop at glob 13, so only a floor above them moves the lockfile. Drop both entries once
+  # no parent ranges below 15.0.5.
+  'glob@10': '^15.0.5'
+  'glob@13': '^15.0.5'
   # Floor the PACKAGE, never a window of it: a selector like `qs@>=6.11.1 <=6.15.1` stops matching
   # once the resolved version leaves the window, and the entry keeps reading as coverage.
   # GHSA-4mjr-xmp4-gh2g, GHSA-x5fp-wj9c-mxmx, GHSA-6pq8-jhm2-2vcw, GHSA-q8mj-m7cp-5q26: fixed in 6.16.1.
