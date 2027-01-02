@@ -111,7 +111,8 @@ on:
           always run. Above 1 the files are partitioned into balanced slices, each cold-run on its
           own runner, and one job merges the reports, scores them, enforces the break threshold and
           saves the baseline. Each shard pays its own dry run, so total CPU rises by about that much
-          per extra shard; the gain is that no runner holds the whole run, in time or in memory.
+          per extra shard; the gain is that no runner holds the whole run, in time or in memory. At most
+          256, the most jobs GitHub accepts in one job matrix.
         type: number
         default: 1
       concurrency:

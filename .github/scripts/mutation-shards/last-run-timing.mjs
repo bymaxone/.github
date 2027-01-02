@@ -19,7 +19,8 @@ import { parseArgs } from './lib.mjs';
 
 export const WARN_AT = 0.8;
 export const STRONG_AT = 0.95;
-export const MAX_SHARDS = 60;
+// The most jobs GitHub accepts in one job matrix, and so the most shards one call can run.
+export const MAX_SHARDS = 256;
 
 const MUTATION_JOB = /Mutation shard \(\d+\)|Full mutation run/;
 

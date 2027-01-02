@@ -748,12 +748,13 @@ test('weights-run looks for the scope\'s report, and for mutation-full when no s
   assert.match(plain.calls, /--name mutation-full --dir /);
 });
 
-test('the plan accepts a shards count up to 60 and refuses 61, 0 and a fraction', () => {
+test('the plan accepts a shards count up to 256 and refuses 257, 0 and a fraction', () => {
   assert.doesNotThrow(() => checkShards(1));
-  assert.doesNotThrow(() => checkShards(30));
   assert.doesNotThrow(() => checkShards(60));
-  assert.throws(() => checkShards(61, '61'), /shards must be an integer from 1 to 60, got '61'/);
-  assert.throws(() => checkShards(0, '0'), /from 1 to 60/);
-  assert.throws(() => checkShards(2.5, '2.5'), /from 1 to 60/);
+  assert.doesNotThrow(() => checkShards(61));
+  assert.doesNotThrow(() => checkShards(256));
+  assert.throws(() => checkShards(257, '257'), /shards must be an integer from 1 to 256, got '257'/);
+  assert.throws(() => checkShards(0, '0'), /from 1 to 256/);
+  assert.throws(() => checkShards(2.5, '2.5'), /from 1 to 256/);
   assert.throws(() => checkShards(Number('x'), 'x'), /got 'x'/);
 });

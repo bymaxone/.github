@@ -58,10 +58,10 @@ test('a timed-out job counts as the whole timeout even when its own wall time is
   assert.equal(found.minutes, 169);
 });
 
-test('with no shards count up to 60 that fits, it says to raise the timeout', () => {
-  const found = assessLastRun([{ name: 'full / Mutation shard (1)', conclusion: 'cancelled', minutes: 300 }], 300, 60);
+test('with no shards count up to 256 that fits, it says to raise the timeout', () => {
+  const found = assessLastRun([{ name: 'full / Mutation shard (1)', conclusion: 'cancelled', minutes: 300 }], 300, 256);
   assert.equal(found.shardsToFit, null);
-  assert.match(warningLine(found, 60), /No shards count up to 60.*raise timeout-minutes/);
+  assert.match(warningLine(found, 256), /No shards count up to 256.*raise timeout-minutes/);
 });
 
 test('it says nothing when there is nothing to measure', () => {
@@ -131,9 +131,16 @@ test('a shard cancelled early, by hand say, keeps its measured duration and give
   assert.equal(found.minutes, 2);
 });
 
-test('it names a shards count of 60 when that is the one that fits, and none when 62 would be needed', () => {
-  // wanted = ceil(shards * minutes / (WARN_AT * timeout)); with minutes = timeout, 48 shards want 60 and 49 want 62.
+test('it names a shards count of 256 when that is the one that fits, and none when 257 or more would be needed', () => {
+  // wanted = ceil(shards * minutes / (WARN_AT * timeout)); with minutes = 240 of 300, 256 shards want 256 and 200 shards want 200.
+  const at = (shards, minutes) => assessLastRun([{ name: 'full / Mutation shard (1)', conclusion: 'success', minutes }], 300, shards);
+  assert.equal(at(256, 240).shardsToFit, 256, 'the cap itself is a count that can be named');
+  assert.equal(at(200, 240).shardsToFit, 200);
+  assert.equal(at(256, 300).shardsToFit, null, 'a count of 320 is above the cap');
+});
+
+test('a count of 61 to 256 is named, where the cap used to end at 60', () => {
   const at = (shards) => assessLastRun([{ name: 'full / Mutation shard (1)', conclusion: 'success', minutes: 300 }], 300, shards);
-  assert.equal(at(48).shardsToFit, 60, 'the cap itself is a count that can be named');
-  assert.equal(at(49).shardsToFit, null, 'a count of 62 is above the cap');
+  assert.equal(at(50).shardsToFit, 63);
+  assert.equal(at(200).shardsToFit, 250);
 });
