@@ -636,7 +636,7 @@ test('chooseRun takes the newest of the first ten runs that has a report, whatev
 });
 
 /** Runs weights-run.mjs with a `gh` that answers from `runs` (id, conclusion, artifact: bool). */
-function runWeightsRun(runs, { downloadWritesReport = true, ghFails = false, extraArgs = [] } = {}) {
+function runWeightsRun(runs, { downloadWritesReport = true, ghFails = false, extraArgs = [], listedByNameOnly = false } = {}) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'weights-run-')));
   const bin = join(dir, 'bin');
   mkdirSync(bin);
@@ -652,7 +652,7 @@ JSON
 esac
 case "$1" in
   api) case "$2" in
-${runs.map((r) => `    */runs/${r.id}/artifacts) echo ${r.artifact ? 1 : 0} ;;`).join('\n')}
+${runs.map((r) => `    */runs/${r.id}/artifacts*) ${listedByNameOnly ? `case "$2" in *\\?name=*) echo ${r.artifact ? 1 : 0} ;; *) echo 0 ;; esac` : `echo ${r.artifact ? 1 : 0}`} ;;`).join('\n')}
   esac ;;
   run) if [ "$2" = "download" ]; then ${downloadWritesReport ? `mkdir -p "$9" && echo '{}' > "$9/mutation.json"` : 'mkdir -p "$9"'}; fi ;;
 esac
@@ -748,12 +748,22 @@ test('weights-run looks for the scope\'s report, and for mutation-full when no s
   assert.match(plain.calls, /--name mutation-full --dir /);
 });
 
-test('the plan accepts a shards count up to 60 and refuses 61, 0 and a fraction', () => {
+test('weights-run asks for the report by name, so a run with more than 30 artifacts still yields it', () => {
+  const found = runWeightsRun([{ id: 20, conclusion: 'success', artifact: true }], { listedByNameOnly: true });
+  assert.equal(found.status, 0);
+  assert.match(found.calls, /artifacts\?name=mutation-full /);
+  assert.match(found.summary, /Weighting the split by run 20/);
+  const scoped = runWeightsRun([{ id: 20, conclusion: 'success', artifact: true }], { listedByNameOnly: true, extraArgs: ['--artifact', 'mutation-full/web'] });
+  assert.match(scoped.calls, /artifacts\?name=mutation-full%2Fweb /);
+});
+
+test('the plan accepts a shards count up to 256 and refuses 257, 0 and a fraction', () => {
   assert.doesNotThrow(() => checkShards(1));
-  assert.doesNotThrow(() => checkShards(30));
   assert.doesNotThrow(() => checkShards(60));
-  assert.throws(() => checkShards(61, '61'), /shards must be an integer from 1 to 60, got '61'/);
-  assert.throws(() => checkShards(0, '0'), /from 1 to 60/);
-  assert.throws(() => checkShards(2.5, '2.5'), /from 1 to 60/);
+  assert.doesNotThrow(() => checkShards(61));
+  assert.doesNotThrow(() => checkShards(256));
+  assert.throws(() => checkShards(257, '257'), /shards must be an integer from 1 to 256, got '257'/);
+  assert.throws(() => checkShards(0, '0'), /from 1 to 256/);
+  assert.throws(() => checkShards(2.5, '2.5'), /from 1 to 256/);
   assert.throws(() => checkShards(Number('x'), 'x'), /got 'x'/);
 });

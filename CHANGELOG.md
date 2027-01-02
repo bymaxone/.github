@@ -2,6 +2,14 @@
 
 Releases before 1.25.1 are described on the [releases page](https://github.com/bymaxone/.github/releases).
 
+## 1.25.25
+
+- `mutation-full.yml` accepts `shards` up to 256, the most jobs GitHub accepts in one job matrix, where the plan refused
+  anything above 60. The last-run warning names a count up to 256 as well (`mutation-shards/plan.mjs`,
+  `last-run-timing.mjs`). The last-run timing reads every page of the run's jobs, and the weights step asks for its
+  report artifact by name, so a run with more than 100 jobs or 30 artifacts no longer hides its slowest shard or its
+  report. No input, job or check name changes; a caller that passes 60 or less plans the same shards as before.
+
 ## 1.25.24
 
 - `node-lib-ci.yml` gives the `unit`, `peer-latest` and `peer-floor` jobs 30 minutes instead of 20. Each runs the caller's
