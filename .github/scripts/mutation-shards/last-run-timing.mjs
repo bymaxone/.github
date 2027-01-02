@@ -85,11 +85,12 @@ function lastRunJobs(repository, workflow, branch) {
     '--limit', '1', '--json', 'databaseId',
   ]));
   if (runs.length === 0) return [];
+  // One job per line, whatever the page count: a run of more than 100 jobs spans several pages.
   const out = gh([
-    'api', `repos/${repository}/actions/runs/${runs[0].databaseId}/jobs?per_page=100`,
-    '--jq', '[.jobs[] | select(.started_at != null and .completed_at != null) | {name, conclusion, started_at, completed_at}]',
+    'api', '--paginate', `repos/${repository}/actions/runs/${runs[0].databaseId}/jobs?per_page=100`,
+    '--jq', '.jobs[] | select(.started_at != null and .completed_at != null) | {name, conclusion, started_at, completed_at} | tojson',
   ]);
-  return JSON.parse(out).map((j) => ({
+  return out.split('\n').filter((line) => line.trim() !== '').map((line) => JSON.parse(line)).map((j) => ({
     name: j.name,
     conclusion: j.conclusion,
     minutes: (Date.parse(j.completed_at) - Date.parse(j.started_at)) / 60000,

@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, chmodSync, realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { assessLastRun, jobsOfCall, warningLine, plainLine, WARN_AT, STRONG_AT } from './last-run-timing.mjs';
 
 // Job durations of three real runs, trimmed to name, conclusion and minutes.
@@ -139,8 +142,51 @@ test('it names a shards count of 256 when that is the one that fits, and none wh
   assert.equal(at(256, 300).shardsToFit, null, 'a count of 320 is above the cap');
 });
 
-test('a count of 61 to 256 is named, where the cap used to end at 60', () => {
+test('a count between 61 and 256 is named when it is the one that fits', () => {
   const at = (shards) => assessLastRun([{ name: 'full / Mutation shard (1)', conclusion: 'success', minutes: 300 }], 300, shards);
   assert.equal(at(50).shardsToFit, 63);
   assert.equal(at(200).shardsToFit, 250);
+});
+
+/** A `gh` whose jobs list spans `pages` (arrays of jobs): it returns every page only when asked to paginate, and applies --jq with jq as gh does. */
+function runWithJobPages(pages) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'last-run-')));
+  const bin = join(dir, 'bin');
+  mkdirSync(bin);
+  pages.forEach((jobs, i) => writeFileSync(join(dir, `page-${i}.json`), JSON.stringify({ jobs })));
+  writeFileSync(join(bin, 'gh'), `#!/bin/sh
+if [ "$1 $2" = "run list" ]; then echo '[{"databaseId":7}]'; exit 0; fi
+paginate=0; jq_filter=
+while [ $# -gt 0 ]; do
+  case "$1" in --paginate) paginate=1 ;; --jq) shift; jq_filter="$1" ;; esac
+  shift
+done
+for f in "${dir}"/page-*.json; do
+  jq -r "$jq_filter" "$f"
+  [ "$paginate" = 1 ] || break
+done
+`);
+  chmodSync(join(bin, 'gh'), 0o755);
+  const script = new URL('./last-run-timing.mjs', import.meta.url).pathname;
+  const r = spawnSync(process.execPath, [script, '--workflow', 'x.yml', '--branch', 'main', '--timeout-minutes', '350', '--shards', '120', '--call', 'full'], {
+    env: { PATH: `${bin}:${process.env.PATH}`, GITHUB_REPOSITORY: 'o/r' },
+    encoding: 'utf8',
+  });
+  return r;
+}
+
+const job = (n, minutes) => ({
+  name: `full / Mutation shard (${n})`,
+  conclusion: 'success',
+  started_at: '2027-01-01T00:00:00Z',
+  completed_at: new Date(Date.parse('2027-01-01T00:00:00Z') + minutes * 60000).toISOString(),
+});
+
+test('the slowest shard is found when the jobs of the last run span more than one page', () => {
+  const page1 = Array.from({ length: 100 }, (_, i) => job(i + 1, 20));
+  const page2 = [job(101, 340)];
+  const r = runWithJobPages([page1, page2]);
+  assert.equal(r.status, 0);
+  assert.match(r.stdout, /took 340 of 350 min.*\(Mutation shard \(101\)\)/);
+  assert.match(r.stdout, /^::warning /);
 });

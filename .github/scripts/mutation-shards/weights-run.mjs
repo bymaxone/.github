@@ -40,7 +40,8 @@ function listRuns(repository, workflow, branch, limit) {
 
 function hasArtifact(repository, run, artifact) {
   const out = gh([
-    'api', `repos/${repository}/actions/runs/${run.id}/artifacts`,
+    // Asked for by name: the list is paged at 30 and a run of 256 shards holds far more artifacts.
+    'api', `repos/${repository}/actions/runs/${run.id}/artifacts?name=${encodeURIComponent(artifact)}`,
     '--jq', `[.artifacts[] | select(.name == "${artifact}" and (.expired | not))] | length`,
   ]);
   return Number(out.trim()) > 0;
